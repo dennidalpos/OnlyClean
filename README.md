@@ -14,10 +14,36 @@ Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e
 | `crates/service` (`onlyclean-service`) | Servizio Windows (LocalSystem): trigger, pipe, storico, log. |
 | `crates/cli` (`onlyclean`) | Riga di comando: anteprima, pulizia, elenco categorie, configurazione, comandi al servizio. |
 
+## Installazione (MSI)
+
+```powershell
+msiexec /i OnlyClean-0.1.0-x64.msi                      # installazione normale (richiede UAC)
+msiexec /i OnlyClean-0.1.0-x64.msi /qn LEVEL=light      # silenziosa, per GPO/Intune/SCCM
+msiexec /x OnlyClean-0.1.0-x64.msi /qn                  # disinstallazione
+```
+
+L'MSI:
+- copia `onlyclean.exe` e `onlyclean-service.exe` in `C:\Program Files\OnlyClean` e aggiunge la cartella al `PATH` di sistema;
+- installa e avvia il servizio `OnlyClean` (LocalSystem, avvio automatico, riavvio automatico dopo 60 s in caso di arresto anomalo);
+- registra l'origine `OnlyClean` nel Registro eventi;
+- crea `%ProgramData%\OnlyClean` già con i permessi protetti, prima che il servizio parta;
+- `LEVEL` (`light` | `standard` | `deep`, predefinito `standard`) è il livello usato finché non esiste un `config.toml`; viene salvato in `HKLM\SOFTWARE\OnlyClean\DefaultLevel` e mantenuto negli aggiornamenti;
+- aggiorna le versioni precedenti senza doppioni; la disinstallazione lascia configurazione, storico e log in `%ProgramData%\OnlyClean`.
+
+Requisiti: Windows 10 1607+ / Windows Server 2016+, x64. Se avevi registrato il servizio a mano con `onlyclean-service install`, rimuovilo prima con `onlyclean-service uninstall`.
+
+Per compilare l'MSI (serve l'SDK .NET per WiX v5, installato come strumento locale da `dotnet-tools.json`):
+
+```powershell
+pwsh scripts\build-msi.ps1     # -> artifacts\OnlyClean-<versione>-x64.msi
+```
+
+WiX è fermo alla v5 di proposito: dalla v6 l'uso richiede di accettare la licenza "Open Source Maintenance Fee".
+
 ## Servizio
 
 ```powershell
-onlyclean-service install      # da amministratore: registra, avvia, crea %ProgramData%\OnlyClean
+onlyclean-service install      # alternativa all'MSI per lo sviluppo: registra, avvia, crea %ProgramData%\OnlyClean
 onlyclean-service uninstall    # da amministratore: ferma e rimuove (lascia configurazione e storico)
 onlyclean-service console --data-dir <cartella> [--boot] [--seconds N]   # prova in primo piano
 ```

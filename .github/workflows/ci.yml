@@ -19,11 +19,13 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
-      - name: Release build
-        run: cargo build --release -p onlyclean-cli -p onlyclean-service
+      - name: Release build and MSI
+        shell: pwsh
+        run: ./scripts/build-msi.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: onlyclean
           path: |
+            artifacts/*.msi
             target/release/onlyclean.exe
             target/release/onlyclean-service.exe

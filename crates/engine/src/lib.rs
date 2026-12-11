@@ -14,6 +14,38 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+/// Registry key written by the installer (`msiexec ... LEVEL=light`).
+pub const MACHINE_KEY: &str = r"SOFTWARE\OnlyClean";
+
+/// Defaults for this machine: [`onlyclean_core::Config::default`] with the
+/// level chosen at install time, when there is one.
+pub fn machine_defaults() -> onlyclean_core::Config {
+    let mut config = onlyclean_core::Config::default();
+    let level = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+        .open_subkey(MACHINE_KEY)
+        .and_then(|k| k.get_value::<String, _>("DefaultLevel"));
+    if let Ok(level) = level
+        && let Ok(level) = level.trim().parse()
+    {
+        config.level = level;
+    }
+    config
+}
+
+/// The configuration file, or the machine defaults when it does not exist.
+pub fn load_config(
+    path: &std::path::Path,
+) -> Result<onlyclean_core::Config, onlyclean_core::ConfigError> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => onlyclean_core::Config::from_toml(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(machine_defaults()),
+        Err(source) => Err(onlyclean_core::ConfigError::Read {
+            path: path.display().to_string(),
+            source,
+        }),
+    }
+}
+
 /// Whose profiles the per-user categories clean.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {

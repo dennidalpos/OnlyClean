@@ -154,7 +154,7 @@ fn real_main() -> Result<ExitCode> {
     let cli = Cli::parse();
     let config_path = cli.config.clone().unwrap_or_else(default_config_path);
     let load = || {
-        Config::load_or_default(&config_path)
+        onlyclean_engine::load_config(&config_path)
             .with_context(|| format!("config {}", config_path.display()))
     };
 
@@ -211,7 +211,7 @@ fn real_main() -> Result<ExitCode> {
                     if config_path.exists() {
                         bail!("{} esiste già", config_path.display());
                     }
-                    Config::default().save(&config_path)?;
+                    onlyclean_engine::machine_defaults().save(&config_path)?;
                     println!("Creato {}", config_path.display());
                 }
                 ConfigAction::Check { file } => {

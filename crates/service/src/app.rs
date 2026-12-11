@@ -132,16 +132,16 @@ impl App {
                         "{} appartiene a {owner}, non a un amministratore: ignorato, uso le impostazioni predefinite",
                         self.paths.config.display()
                     ));
-                    return Config::default();
+                    return onlyclean_engine::machine_defaults();
                 }
                 Err(e) => log::warn(&format!("proprietario di config.toml: {e}")),
             }
         }
-        match Config::load_or_default(&self.paths.config) {
+        match onlyclean_engine::load_config(&self.paths.config) {
             Ok(c) => c,
             Err(e) => {
                 log::error(&format!("{e}: uso le impostazioni predefinite"));
-                Config::default()
+                onlyclean_engine::machine_defaults()
             }
         }
     }

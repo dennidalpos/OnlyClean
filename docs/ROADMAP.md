@@ -6,5 +6,7 @@
    - Da verificare su macchina reale da amministratore: `install`, trigger all'avvio e al logon come LocalSystem, Registro eventi.
 4. **Tray + interfaccia Slint** (`onlyclean-tray`, senza privilegi) — Panoramica, Livelli e categorie, Pianificazione, Cartelle personalizzate, Anteprima, Registro, Storico. Salvare le impostazioni richiede un amministratore elevato: la tray rilancia sé stessa con UAC solo per quell'azione.
 5. **Registro (solo a richiesta)** — categorie conservative (disinstallazioni orfane, App Paths inesistenti, MRU, SharedDLLs mancanti, associazioni a eseguibili mancanti), anteprima obbligatoria, backup `.reg`, ripristino. Mai `HKLM\SYSTEM`, driver, servizi, COM.
-6. **Installer MSI (WiX)** — servizio, tray all'avvio, ACL su `%ProgramData%\OnlyClean`, installazione silenziosa con proprietà per il livello, disinstallazione pulita.
+6. **Installer MSI (WiX)** — servizio, tray all'avvio, ACL su `%ProgramData%\OnlyClean`, installazione silenziosa con proprietà per il livello, disinstallazione pulita. ✅ (anticipata prima della fase 4)
+   - Da verificare su macchina reale: installazione, aggiornamento, disinstallazione, `/qn LEVEL=...`.
+   - Quando arriverà la tray: aggiungerla all'MSI con avvio all'accesso.
 7. Pubblicazione e firma del codice.

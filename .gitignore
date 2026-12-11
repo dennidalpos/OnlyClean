@@ -2,3 +2,4 @@
 /artifacts
 *.msi
 *.wixpdb
+/.wix

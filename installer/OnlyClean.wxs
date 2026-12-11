@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  OnlyClean MSI (WiX v5). Build with scripts\build-msi.ps1.
+
+  Public properties:
+    LEVEL = light | standard | deep   cleaning level used while no config.toml
+                                      exists (default: standard, kept on upgrade)
+  Examples:
+    msiexec /i OnlyClean-0.1.0-x64.msi /qn LEVEL=light
+    msiexec /x OnlyClean-0.1.0-x64.msi /qn
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="OnlyClean"
+           Manufacturer="OnlyClean"
+           Version="$(Version)"
+           UpgradeCode="5E0C1B7A-3D2F-4C8E-9A61-0B7D4E2F9C13"
+           Scope="perMachine"
+           Language="1040"
+           Codepage="1252"
+           Compressed="yes">
+    <SummaryInformation Description="OnlyClean - pulizia di file temporanei e cache di Windows" />
+
+    <MajorUpgrade DowngradeErrorMessage="È già installata una versione più recente di OnlyClean." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPCOMMENTS" Value="Pulizia di file temporanei e cache di Windows" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <!-- Windows build number: 14393 = Windows 10 1607 / Windows Server 2016. -->
+    <Property Id="WINBUILD">
+      <RegistrySearch Id="WinBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentBuildNumber" Type="raw" />
+    </Property>
+
+    <!-- LEVEL: command line, else the value saved by a previous install, else standard. -->
+    <Property Id="SAVEDLEVEL">
+      <RegistrySearch Id="SavedLevel" Root="HKLM" Key="SOFTWARE\OnlyClean" Name="DefaultLevel" Type="raw" />
+    </Property>
+    <SetProperty Id="LEVEL" Action="SetLevelFromSaved" Value="[SAVEDLEVEL]" After="AppSearch"
+                 Sequence="first" Condition="NOT LEVEL AND SAVEDLEVEL" />
+    <SetProperty Id="LEVEL" Action="SetLevelDefault" Value="standard" After="SetLevelFromSaved"
+                 Sequence="first" Condition="NOT LEVEL" />
+
+    <Launch Condition="VersionNT64" Message="OnlyClean richiede Windows a 64 bit." />
+    <Launch Condition="Installed OR (WINBUILD &gt;= 14393)"
+            Message="OnlyClean richiede Windows 10 versione 1607, Windows Server 2016 o successivi." />
+    <Launch Condition="Installed OR LEVEL=&quot;light&quot; OR LEVEL=&quot;standard&quot; OR LEVEL=&quot;deep&quot;"
+            Message="LEVEL deve essere light, standard o deep." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="OnlyClean" />
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="OnlyClean" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="Programs" Directory="INSTALLFOLDER">
+      <Component Id="Cli">
+        <File Id="CliExe" Source="$(BinDir)\onlyclean.exe" KeyPath="yes" />
+        <!-- `onlyclean` from any prompt. -->
+        <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set"
+                     System="yes" Permanent="no" />
+      </Component>
+
+      <Component Id="Service">
+        <File Id="ServiceExe" Source="$(BinDir)\onlyclean-service.exe" KeyPath="yes" />
+        <ServiceInstall Id="OnlyCleanService"
+                        Name="OnlyClean"
+                        DisplayName="OnlyClean"
+                        Description="Pulisce file temporanei e cache di Windows all'avvio, all'accesso degli utenti o a intervalli."
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal"
+                        Account="LocalSystem"
+                        Vital="yes">
+          <util:ServiceConfig FirstFailureActionType="restart"
+                              SecondFailureActionType="restart"
+                              ThirdFailureActionType="none"
+                              RestartServiceDelayInSeconds="60"
+                              ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="OnlyCleanServiceControl" Name="OnlyClean"
+                        Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Machine">
+      <!-- Event log source; event id 0 of the .NET 4 message file is "%1". -->
+      <Component Id="EventSource" Directory="INSTALLFOLDER">
+        <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\EventLog\Application\OnlyClean"
+                     ForceDeleteOnUninstall="yes">
+          <RegistryValue Name="EventMessageFile" Type="expandable"
+                         Value="%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll" KeyPath="yes" />
+          <RegistryValue Name="TypesSupported" Type="integer" Value="7" />
+        </RegistryKey>
+      </Component>
+
+      <!-- Read by the service and the CLI while no config.toml exists. -->
+      <Component Id="MachineSettings" Directory="INSTALLFOLDER">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\OnlyClean" ForceDeleteOnUninstall="yes">
+          <RegistryValue Name="DefaultLevel" Type="string" Value="[LEVEL]" KeyPath="yes" />
+          <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
+          <RegistryValue Name="Version" Type="string" Value="$(Version)" />
+        </RegistryKey>
+      </Component>
+
+      <!-- Data folder created with its final permissions before the service
+           starts, so no user can plant a config.toml first. Left in place
+           on uninstall when it still holds configuration or history. -->
+      <Component Id="DataFolder" Directory="DATAFOLDER" Guid="8B3E6F21-74C9-4A0D-B5E2-1F6C9D3A7E48">
+        <CreateFolder>
+          <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)" />
+        </CreateFolder>
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="OnlyClean" AllowAbsent="no">
+      <ComponentGroupRef Id="Programs" />
+      <ComponentGroupRef Id="Machine" />
+    </Feature>
+  </Package>
+</Wix>
