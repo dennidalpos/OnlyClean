@@ -321,20 +321,21 @@ impl EventLog {
         use windows_sys::Win32::System::EventLog::{
             EVENTLOG_ERROR_TYPE, EVENTLOG_INFORMATION_TYPE, EVENTLOG_WARNING_TYPE, ReportEventW,
         };
-        let ty = match kind {
-            EventKind::Info => EVENTLOG_INFORMATION_TYPE,
-            EventKind::Warning => EVENTLOG_WARNING_TYPE,
-            EventKind::Error => EVENTLOG_ERROR_TYPE,
+        // Event ids of the message table embedded by build.rs: each is "%1".
+        let (ty, id) = match kind {
+            EventKind::Info => (EVENTLOG_INFORMATION_TYPE, 1),
+            EventKind::Warning => (EVENTLOG_WARNING_TYPE, 2),
+            EventKind::Error => (EVENTLOG_ERROR_TYPE, 3),
         };
         let w = wide(message);
         let strings = [w.as_ptr()];
-        // SAFETY: one valid string; event id 0 maps to "%1" in the message file.
+        // SAFETY: one valid string for the message's single insert.
         unsafe {
             ReportEventW(
                 self.0,
                 ty,
                 0,
-                0,
+                id,
                 std::ptr::null_mut(),
                 1,
                 0,

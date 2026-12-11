@@ -261,7 +261,14 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
             (Request::Clean(r), a.json, a.verbose)
         }
     };
-    match call(&request)? {
+    let progress = match (&request, json) {
+        (Request::Clean(_), false) => Some(Progress::start("Pulizia")),
+        (Request::Scan(_), false) => Some(Progress::start("Analisi")),
+        _ => None,
+    };
+    let response = call(&request);
+    drop(progress);
+    match response? {
         Response::Status(s) => {
             println!(
                 "Servizio OnlyClean {} (protocollo {})",
@@ -367,14 +374,6 @@ fn run(config: &Config, args: &RunArgs, dry_run: bool) -> Result<ExitCode> {
 }
 
 fn print_report(report: &Report, verbose: bool) {
-    let system_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-    if let Some((free, total)) = fsx::free_space(&PathBuf::from(format!("{system_drive}\\"))) {
-        println!(
-            "Spazio libero su {system_drive}: {} di {}",
-            format_bytes(free),
-            format_bytes(total)
-        );
-    }
     println!(
         "{}\n",
         if report.dry_run {
@@ -446,5 +445,67 @@ fn print_report(report: &Report, verbose: bool) {
     }
     for n in &report.notes {
         println!("\nNota: {n}");
+    }
+    // Measured after the run, so after a clean it shows the space gained.
+    let system_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    if let Some((free, total)) = fsx::free_space(&PathBuf::from(format!("{system_drive}\\"))) {
+        println!(
+            "\nSpazio libero su {system_drive}{}: {} di {}",
+            if report.dry_run {
+                ""
+            } else {
+                " dopo la pulizia"
+            },
+            format_bytes(free),
+            format_bytes(total)
+        );
+    }
+}
+
+/// While a request runs in the service, shows "Pulizia in corso" with the
+/// elapsed time on stderr (only on a console, so redirected or JSON output
+/// stays clean). The line is erased when the answer arrives.
+struct Progress {
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Progress {
+    fn start(label: &'static str) -> Progress {
+        use std::io::{IsTerminal, Write};
+        use std::sync::atomic::Ordering;
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let thread = std::io::stderr().is_terminal().then(|| {
+            let done = std::sync::Arc::clone(&done);
+            std::thread::spawn(move || {
+                let started = std::time::Instant::now();
+                let frames = ['|', '/', '-', '\\'];
+                let mut i = 0;
+                let mut err = std::io::stderr();
+                while !done.load(Ordering::SeqCst) {
+                    let _ = write!(
+                        err,
+                        "\r{} {label} in corso... {} s ",
+                        frames[i % frames.len()],
+                        started.elapsed().as_secs()
+                    );
+                    let _ = err.flush();
+                    i += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                }
+                let _ = write!(err, "\r{:60}\r", "");
+                let _ = err.flush();
+            })
+        });
+        Progress { done, thread }
+    }
+}
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        self.done.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
     }
 }

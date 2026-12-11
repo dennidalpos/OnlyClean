@@ -83,6 +83,18 @@ pub struct ProviderDef {
     pub action: Action,
     /// Built-in providers cannot be edited, only enabled or disabled.
     pub builtin: bool,
+    /// A machine-wide (`System`) category that standard users may also clean
+    /// through the service. Only custom rules set it, by the administrator's
+    /// choice in the configuration; per-user categories ignore it.
+    #[serde(default)]
+    pub allow_users: bool,
+}
+
+impl ProviderDef {
+    /// Whether a standard (non-administrator) caller may clean it via the service.
+    pub fn standard_user_may_clean(&self) -> bool {
+        self.scope == Scope::PerUser || self.allow_users
+    }
 }
 
 /// Variables that are expanded once per user profile.
@@ -156,6 +168,7 @@ impl B {
             min_level: self.min_level,
             action: Action::Delete,
             builtin: true,
+            allow_users: false,
         }
     }
 }

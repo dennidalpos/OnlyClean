@@ -17,9 +17,6 @@ use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 const DISPLAY_NAME: &str = "OnlyClean";
 const DESCRIPTION: &str = "Pulisce file temporanei e cache di Windows all'avvio, all'accesso degli utenti o a intervalli.";
 const EVENT_SOURCE_KEY: &str = r"SYSTEM\CurrentControlSet\Services\EventLog\Application\OnlyClean";
-/// Generic message file shipped with .NET Framework 4: every event id is "%1".
-const EVENT_MESSAGE_FILE: &str =
-    r"%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll";
 
 pub fn install() -> Result<()> {
     if !onlyclean_engine::fsx::is_elevated() {
@@ -70,18 +67,8 @@ pub fn install() -> Result<()> {
     let key = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
         .create_subkey(EVENT_SOURCE_KEY)?
         .0;
-    key.set_raw_value(
-        "EventMessageFile",
-        &winreg::RegValue {
-            bytes: EVENT_MESSAGE_FILE
-                .encode_utf16()
-                .chain([0])
-                .flat_map(u16::to_le_bytes)
-                .collect::<Vec<u8>>()
-                .into(),
-            vtype: winreg::enums::RegType::REG_EXPAND_SZ,
-        },
-    )?;
+    // The service executable carries its own message table (see build.rs).
+    key.set_value("EventMessageFile", &exe.as_os_str())?;
     key.set_value("TypesSupported", &7u32)?;
 
     let dir = Paths::default_dir();

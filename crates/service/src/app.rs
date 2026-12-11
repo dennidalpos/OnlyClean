@@ -443,13 +443,12 @@ impl App {
         };
         let mut notes = Vec::new();
         if !caller.is_admin && !dry_run {
-            let before = providers.len();
-            providers.retain(|p| p.scope == Scope::PerUser);
-            if providers.len() < before {
-                notes.push(
-                    "Le categorie di sistema sono state saltate: richiedono un amministratore."
-                        .to_string(),
-                );
+            let skipped = keep_user_cleanable(&mut providers);
+            if !skipped.is_empty() {
+                notes.push(format!(
+                    "Categorie di sistema saltate (richiedono un amministratore): {}.",
+                    skipped.join(", ")
+                ));
             }
         }
         let own_profile = all_profiles()
@@ -481,6 +480,19 @@ impl App {
     }
 }
 
+/// What a standard user may clean through the service: their own profile and
+/// the fixed folders the administrator marked `allow_users`. Returns the
+/// names of the categories removed.
+fn keep_user_cleanable(providers: &mut Vec<ProviderDef>) -> Vec<String> {
+    let skipped = providers
+        .iter()
+        .filter(|p| !p.standard_user_may_clean())
+        .map(|p| p.name.clone())
+        .collect();
+    providers.retain(ProviderDef::standard_user_may_clean);
+    skipped
+}
+
 /// Standard users see sizes for system categories, not other people's file
 /// names (e.g. in C:\Windows\Temp).
 fn hide_system_paths(report: &mut Report, providers: &[ProviderDef]) {
@@ -492,5 +504,34 @@ fn hide_system_paths(report: &mut Report, providers: &[ProviderDef]) {
             cat.largest.clear();
             cat.errors.clear();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use onlyclean_core::CustomRule;
+
+    #[test]
+    fn standard_users_keep_profile_and_allowed_folders() {
+        let rule = |name: &str, path: &str, allow_users| {
+            CustomRule {
+                name: name.into(),
+                path: path.into(),
+                allow_users,
+                ..CustomRule::default()
+            }
+            .to_provider()
+        };
+        let mut providers = onlyclean_core::builtin_providers();
+        providers.push(rule("Log app", r"C:\AppLogs", true));
+        providers.push(rule("Solo admin", r"C:\Private", false));
+        let skipped = keep_user_cleanable(&mut providers);
+        let ids: Vec<&str> = providers.iter().map(|p| p.id.as_str()).collect();
+        assert!(ids.contains(&"user_temp"));
+        assert!(ids.contains(&"custom:log_app"));
+        assert!(!ids.contains(&"custom:solo_admin"));
+        assert!(!ids.contains(&"windows_temp"));
+        assert!(skipped.contains(&"Solo admin".to_string()));
     }
 }

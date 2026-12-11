@@ -50,7 +50,7 @@ onlyclean-service console --data-dir <cartella> [--boot] [--seconds N]   # prova
 
 - **Trigger** (sezione `[triggers]`): all'avvio di Windows (entro 15 minuti dall'accensione), all'accesso di ogni utente (solo le categorie del suo profilo, anche su Remote Desktop), ogni N ore, sotto una soglia di spazio libero su `%SystemDrive%` (al massimo ogni 6 ore).
 - **Dati**: `%ProgramData%\OnlyClean\` con permessi protetti (SYSTEM e Administrators scrittura, Users sola lettura): `config.toml`, `state.json`, `history.jsonl`, `logs\service.log`. Un `config.toml` il cui proprietario non è un amministratore viene ignorato.
-- **Registro eventi**: avvio, arresto, riepilogo di ogni pulizia, avvisi ed errori nel registro Applicazione, origine `OnlyClean`.
+- **Registro eventi**: avvio, arresto, riepilogo di ogni pulizia, avvisi ed errori nel registro Applicazione, origine `OnlyClean` (ID evento 1 informazione, 2 avviso, 3 errore). I testi stanno in `onlyclean-service.exe` stesso (tabella messaggi generata da `crates/service/build.rs`), senza dipendere da .NET.
 - **Permessi sulla pipe**: chiunque abbia fatto l'accesso al PC può leggere stato, configurazione e storico e pulire il **proprio** profilo. Modificare le impostazioni, sospendere, pulire le categorie di sistema o tutti gli utenti richiede un **amministratore elevato** (con UAC, "Esegui come amministratore"). Il servizio riconosce il chiamante dalla pipe, mai dal contenuto del messaggio; le connessioni di rete sono rifiutate.
 - **Anti-impostore**: il servizio crea la pipe con proprietario SYSTEM e tray/CLI verificano il proprietario prima di inviare qualsiasi richiesta. Se il servizio è fermo e un altro utente crea `\\.\pipe\OnlyClean`, il client rifiuta la connessione. CLI e servizio vanno aggiornati insieme (l'MSI lo fa): un client nuovo non parla con un servizio 0.1.0/0.1.1.
 - **Console di sviluppo**: `onlyclean-service console` non gira come SYSTEM, quindi la sua pipe ha un altro proprietario. Solo le build debug dei client la accettano, con `$env:ONLYCLEAN_DEV_PIPE = '1'`; le build release mai.
@@ -71,7 +71,7 @@ onlyclean service resume               # amministratore
 |---|---|
 | `light` | Temp utente e di Windows (> 24 h), miniature |
 | `standard` (predefinito) | Cache Internet, Edge/Chrome/Firefox, shader DirectX, segnalazione errori, Ottimizzazione recapito, log di sistema > 30 giorni |
-| `deep` | Download di Windows Update > 10 giorni, dump di arresti, cestino |
+| `deep` | Download di Windows Update > 10 giorni (saltati se il servizio Windows Update è attivo), dump di arresti, cestino |
 
 `prefetch` non è mai attivo per livello: solo se abilitato a mano. Ogni categoria si può forzare in `[providers]`.
 
@@ -118,7 +118,7 @@ remove_empty_dirs = false
 action = "recycle_bin"              # delete | recycle_bin | report_only (predefinito)
 ```
 
-Un percorso con `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%`, `%TEMP%` o `%USERSID%` viene applicato a ogni profilo utente.
+Un percorso con `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%`, `%TEMP%` o `%USERSID%` viene applicato a ogni profilo utente, e ogni utente può pulirlo per sé tramite il servizio. Una regola con percorso fisso (es. `C:\AppLogs`) è di sistema: tramite il servizio la pulisce solo un amministratore elevato, a meno che la regola non abbia `allow_users = true` (predefinito `false`). In quel caso anche un utente standard può pulirla, ma non ne vede i nomi dei file.
 
 ## Sicurezza
 

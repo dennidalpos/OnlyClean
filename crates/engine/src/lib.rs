@@ -131,6 +131,14 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         if provider.scope == Scope::PerUser && profiles.is_empty() {
             continue;
         }
+        if skip_while_service_active(provider, options.dry_run, fsx::service_active) {
+            report.notes.push(format!(
+                "{} saltata: il servizio Windows Update è attivo e potrebbe usare quei file. \
+                 Riprova più tardi.",
+                provider.name
+            ));
+            continue;
+        }
         let mut cat = CategoryReport::new(&provider.id, &provider.name);
         match provider.kind {
             Kind::RecycleBin => recycle_bin(&target, &profiles, &guard, &run_opts, &mut cat),
@@ -170,6 +178,24 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         ));
     }
     report
+}
+
+/// Categories that must not be cleaned while a Windows service uses them:
+/// `(provider id, service name)`.
+const SERVICE_OWNED: &[(&str, &str)] = &[("wu_download", "wuauserv")];
+
+/// True when a clean (not a scan) of this provider must be skipped because
+/// the service that owns its files is active. A service that cannot be
+/// queried counts as active, to stay on the safe side.
+fn skip_while_service_active(
+    provider: &ProviderDef,
+    dry_run: bool,
+    service_active: impl Fn(&str) -> Option<bool>,
+) -> bool {
+    !dry_run
+        && SERVICE_OWNED
+            .iter()
+            .any(|(id, service)| provider.id == *id && service_active(service).unwrap_or(true))
 }
 
 /// Expands the provider's templates into existing folders.
@@ -246,5 +272,40 @@ fn recycle_bin(
                 Err(reason) => cat.refused.push(reason),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod service_owned_tests {
+    use super::*;
+
+    fn provider(id: &str) -> ProviderDef {
+        onlyclean_core::builtin_providers()
+            .into_iter()
+            .find(|p| p.id == id)
+            .unwrap()
+    }
+
+    #[test]
+    fn wu_download_waits_for_windows_update() {
+        let wu = provider("wu_download");
+        assert!(skip_while_service_active(&wu, false, |_| Some(true)));
+        assert!(!skip_while_service_active(&wu, false, |_| Some(false)));
+        assert!(
+            skip_while_service_active(&wu, false, |_| None),
+            "unknown state = active"
+        );
+        assert!(
+            !skip_while_service_active(&wu, true, |_| Some(true)),
+            "a scan is always allowed"
+        );
+        let temp = provider("user_temp");
+        assert!(!skip_while_service_active(&temp, false, |_| Some(true)));
+    }
+
+    #[test]
+    fn queries_real_services() {
+        assert!(fsx::service_active("wuauserv").is_some());
+        assert_eq!(fsx::service_active("OnlyClean-no-such-service"), None);
     }
 }

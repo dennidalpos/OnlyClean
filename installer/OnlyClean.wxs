@@ -88,12 +88,13 @@
     </ComponentGroup>
 
     <ComponentGroup Id="Machine">
-      <!-- Event log source; event id 0 of the .NET 4 message file is "%1". -->
+      <!-- Event log source; onlyclean-service.exe embeds its own message
+           table (ids 1-3 = "%1", see crates/service/build.rs). -->
       <Component Id="EventSource" Directory="INSTALLFOLDER">
         <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\EventLog\Application\OnlyClean"
                      ForceDeleteOnUninstall="yes">
-          <RegistryValue Name="EventMessageFile" Type="expandable"
-                         Value="%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll" KeyPath="yes" />
+          <RegistryValue Name="EventMessageFile" Type="string"
+                         Value="[INSTALLFOLDER]onlyclean-service.exe" KeyPath="yes" />
           <RegistryValue Name="TypesSupported" Type="integer" Value="7" />
         </RegistryKey>
       </Component>

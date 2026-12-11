@@ -64,6 +64,11 @@ pub struct CustomRule {
     pub recursive: bool,
     pub remove_empty_dirs: bool,
     pub action: Action,
+    /// Fixed (machine-wide) path that standard users may clean through the
+    /// service too. Without it only elevated administrators clean it.
+    /// Ignored for paths inside user profiles, which everyone cleans for
+    /// themselves.
+    pub allow_users: bool,
 }
 
 impl Default for CustomRule {
@@ -79,6 +84,7 @@ impl Default for CustomRule {
             recursive: true,
             remove_empty_dirs: false,
             action: Action::ReportOnly,
+            allow_users: false,
         }
     }
 }
@@ -100,15 +106,17 @@ impl CustomRule {
     }
 
     pub fn to_provider(&self) -> ProviderDef {
+        let scope = if is_per_user_template(&self.path) {
+            Scope::PerUser
+        } else {
+            Scope::System
+        };
         ProviderDef {
             id: self.id(),
             name: self.name.clone(),
             description: format!("Cartella personalizzata: {}", self.path),
-            scope: if is_per_user_template(&self.path) {
-                Scope::PerUser
-            } else {
-                Scope::System
-            },
+            scope,
+            allow_users: self.allow_users && scope == Scope::System,
             kind: Kind::Folders,
             roots: vec![self.path.clone()],
             filter: Filter {
@@ -374,6 +382,42 @@ action = "recycle_bin"
         let p = rule.to_provider();
         assert_eq!(p.scope, Scope::PerUser);
         assert_eq!(p.filter.min_age_hours, 60 * 24);
+        assert_eq!(Config::from_toml(&c.to_toml()).unwrap(), c);
+    }
+
+    #[test]
+    fn allow_users_only_for_fixed_paths() {
+        let text = r#"
+[[custom_rule]]
+name = "Log app"
+path = 'C:\AppLogs'
+allow_users = true
+
+[[custom_rule]]
+name = "Cache condivisa"
+path = 'C:\Shared\Cache'
+
+[[custom_rule]]
+name = "Miei download"
+path = '%USERPROFILE%\Downloads'
+allow_users = true
+"#;
+        let c = Config::from_toml(text).unwrap();
+        let p: Vec<ProviderDef> = c.custom_rules.iter().map(CustomRule::to_provider).collect();
+        assert_eq!(p[0].scope, Scope::System);
+        assert!(p[0].allow_users && p[0].standard_user_may_clean());
+        assert!(
+            !p[1].allow_users && !p[1].standard_user_may_clean(),
+            "default is admin only"
+        );
+        assert_eq!(p[2].scope, Scope::PerUser);
+        assert!(!p[2].allow_users && p[2].standard_user_may_clean());
+        assert!(
+            builtin_providers()
+                .iter()
+                .filter(|b| b.scope == Scope::System)
+                .all(|b| !b.standard_user_may_clean())
+        );
         assert_eq!(Config::from_toml(&c.to_toml()).unwrap(), c);
     }
 

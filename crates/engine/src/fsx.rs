@@ -162,3 +162,31 @@ pub fn send_to_recycle_bin(path: &Path) -> std::io::Result<()> {
         )))
     }
 }
+
+/// Whether a Windows service is anything but stopped (running, starting,
+/// stopping, paused). `None` when it does not exist or cannot be queried.
+pub fn service_active(name: &str) -> Option<bool> {
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
+        SERVICE_QUERY_STATUS, SERVICE_STATUS, SERVICE_STOPPED,
+    };
+    let name = wide(OsStr::new(name));
+    // SAFETY: handles are checked and closed; buffers are valid.
+    unsafe {
+        let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+        if scm.is_null() {
+            return None;
+        }
+        let svc = OpenServiceW(scm, name.as_ptr(), SERVICE_QUERY_STATUS);
+        let result = if svc.is_null() {
+            None
+        } else {
+            let mut status: SERVICE_STATUS = std::mem::zeroed();
+            let ok = QueryServiceStatus(svc, &mut status) != 0;
+            CloseServiceHandle(svc);
+            ok.then_some(status.dwCurrentState != SERVICE_STOPPED)
+        };
+        CloseServiceHandle(scm);
+        result
+    }
+}
