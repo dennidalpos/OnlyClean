@@ -159,6 +159,21 @@ impl Config {
         Ok(config)
     }
 
+    /// Like [`Config::from_toml`], but a file without `level` gets
+    /// `default_level` (the level chosen at install time) instead of
+    /// [`Level::Standard`].
+    pub fn from_toml_with_default_level(
+        text: &str,
+        default_level: Level,
+    ) -> Result<Config, ConfigError> {
+        let mut config = Config::from_toml(text)?;
+        let table: toml::Table = toml::from_str(text)?;
+        if !table.contains_key("level") {
+            config.level = default_level;
+        }
+        Ok(config)
+    }
+
     pub fn to_toml(&self) -> String {
         toml::to_string_pretty(self).expect("config is always serializable")
     }
@@ -374,6 +389,16 @@ action = "recycle_bin"
             "[[custom_rule]]\nname='a'\npath='C:\\x'\n[[custom_rule]]\nname='A'\npath='C:\\y'";
         assert!(Config::from_toml(dup).is_err());
         assert!(Config::from_toml("[triggers]\nlow_disk_free_percent = 0").is_err());
+    }
+
+    #[test]
+    fn missing_level_uses_install_default() {
+        let text = "[triggers]\non_boot = true\non_logon = true\n";
+        let c = Config::from_toml_with_default_level(text, Level::Light).unwrap();
+        assert_eq!(c.level, Level::Light);
+        assert!(c.triggers.on_logon);
+        let c = Config::from_toml_with_default_level("level = \"deep\"", Level::Light).unwrap();
+        assert_eq!(c.level, Level::Deep, "an explicit level wins");
     }
 
     #[test]

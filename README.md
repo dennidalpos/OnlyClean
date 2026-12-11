@@ -17,9 +17,9 @@ Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e
 ## Installazione (MSI)
 
 ```powershell
-msiexec /i OnlyClean-0.1.0-x64.msi                      # installazione normale (richiede UAC)
-msiexec /i OnlyClean-0.1.0-x64.msi /qn LEVEL=light      # silenziosa, per GPO/Intune/SCCM
-msiexec /x OnlyClean-0.1.0-x64.msi /qn                  # disinstallazione
+msiexec /i OnlyClean-0.1.1-x64.msi                      # installazione normale (richiede UAC)
+msiexec /i OnlyClean-0.1.1-x64.msi /qn LEVEL=light      # silenziosa, per GPO/Intune/SCCM
+msiexec /x OnlyClean-0.1.1-x64.msi /qn                  # disinstallazione
 ```
 
 L'MSI:

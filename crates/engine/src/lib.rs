@@ -37,7 +37,9 @@ pub fn load_config(
     path: &std::path::Path,
 ) -> Result<onlyclean_core::Config, onlyclean_core::ConfigError> {
     match std::fs::read_to_string(path) {
-        Ok(text) => onlyclean_core::Config::from_toml(&text),
+        Ok(text) => {
+            onlyclean_core::Config::from_toml_with_default_level(&text, machine_defaults().level)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(machine_defaults()),
         Err(source) => Err(onlyclean_core::ConfigError::Read {
             path: path.display().to_string(),
