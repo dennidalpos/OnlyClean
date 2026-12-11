@@ -1,0 +1,141 @@
+use serde::{Deserialize, Serialize};
+
+/// Result of one category, for a scan (preview) or a clean.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CategoryReport {
+    pub id: String,
+    pub name: String,
+    /// Expanded folders that exist and were analysed.
+    pub roots: Vec<String>,
+    /// Files that match the rules.
+    pub files: u64,
+    pub bytes: u64,
+    /// Files actually removed (0 for a scan or report-only rule).
+    pub deleted_files: u64,
+    pub deleted_bytes: u64,
+    pub removed_dirs: u64,
+    /// Files in use, skipped or scheduled for deletion at restart.
+    pub locked_files: u64,
+    pub scheduled_on_reboot: u64,
+    /// Folders refused by the safety guard, with the reason.
+    pub refused: Vec<String>,
+    /// Other errors (access denied, ...), capped to keep reports small.
+    pub errors: Vec<String>,
+    pub error_count: u64,
+    /// Largest matching files, for the preview.
+    pub largest: Vec<(String, u64)>,
+}
+
+pub const MAX_ERRORS: usize = 20;
+pub const MAX_LARGEST: usize = 10;
+
+impl CategoryReport {
+    pub fn new(id: &str, name: &str) -> Self {
+        CategoryReport {
+            id: id.into(),
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    pub fn error(&mut self, message: String) {
+        self.error_count += 1;
+        if self.errors.len() < MAX_ERRORS {
+            self.errors.push(message);
+        }
+    }
+
+    pub fn consider_largest(&mut self, path: &str, size: u64) {
+        if self.largest.len() == MAX_LARGEST && self.largest.last().is_some_and(|(_, s)| *s >= size)
+        {
+            return;
+        }
+        let at = self.largest.partition_point(|(_, s)| *s >= size);
+        self.largest.insert(at, (path.to_string(), size));
+        self.largest.truncate(MAX_LARGEST);
+    }
+
+    pub fn merge(&mut self, other: CategoryReport) {
+        self.roots.extend(other.roots);
+        self.files += other.files;
+        self.bytes += other.bytes;
+        self.deleted_files += other.deleted_files;
+        self.deleted_bytes += other.deleted_bytes;
+        self.removed_dirs += other.removed_dirs;
+        self.locked_files += other.locked_files;
+        self.scheduled_on_reboot += other.scheduled_on_reboot;
+        self.refused.extend(other.refused);
+        self.error_count += other.error_count;
+        for e in other.errors {
+            if self.errors.len() < MAX_ERRORS {
+                self.errors.push(e);
+            }
+        }
+        for (p, s) in other.largest {
+            self.consider_largest(&p, s);
+        }
+    }
+}
+
+/// A whole run.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    pub dry_run: bool,
+    pub categories: Vec<CategoryReport>,
+    /// Notes such as "system categories skipped: not elevated".
+    pub notes: Vec<String>,
+}
+
+impl Report {
+    pub fn total_bytes(&self) -> u64 {
+        self.categories.iter().map(|c| c.bytes).sum()
+    }
+    pub fn total_files(&self) -> u64 {
+        self.categories.iter().map(|c| c.files).sum()
+    }
+    pub fn deleted_bytes(&self) -> u64 {
+        self.categories.iter().map(|c| c.deleted_bytes).sum()
+    }
+    pub fn deleted_files(&self) -> u64 {
+        self.categories.iter().map(|c| c.deleted_files).sum()
+    }
+}
+
+/// Human-readable size: 1.5 GB, 320 KB, ...
+pub fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_only_the_largest_sorted() {
+        let mut r = CategoryReport::new("x", "x");
+        for i in 0..50u64 {
+            r.consider_largest(&format!("f{i}"), (i * 7) % 50);
+        }
+        assert_eq!(r.largest.len(), MAX_LARGEST);
+        assert!(r.largest.windows(2).all(|w| w[0].1 >= w[1].1));
+        assert_eq!(r.largest[0].1, 49);
+    }
+
+    #[test]
+    fn formats_sizes() {
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(1536), "1.5 KB");
+        assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.0 GB");
+    }
+}

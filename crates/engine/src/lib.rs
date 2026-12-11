@@ -1,0 +1,193 @@
+//! OnlyClean engine: turns the active providers into folders, checks them
+//! with the safety [`guard::Guard`] and scans or cleans them.
+
+pub mod clean;
+pub mod context;
+pub mod fsx;
+pub mod guard;
+
+use clean::{Matcher, RunOptions, process_root};
+use context::{Profile, expand_template, resolve_wildcards};
+use guard::Guard;
+use onlyclean_core::{Action, CategoryReport, Filter, Kind, ProviderDef, Report, Scope};
+use std::path::PathBuf;
+
+/// Whose profiles the per-user categories clean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// Only the account running the process.
+    CurrentUser,
+    /// Every real user profile of the machine (needs elevation).
+    AllUsers,
+    /// No profile: system categories only (e.g. at boot, if chosen).
+    SystemOnly,
+}
+
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub dry_run: bool,
+    pub target: Target,
+    pub schedule_locked_on_reboot: bool,
+}
+
+/// One concrete folder to process.
+struct Job {
+    root: PathBuf,
+    filter: Filter,
+}
+
+/// Scans (`dry_run`) or cleans the given providers.
+pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
+    let elevated = fsx::is_elevated();
+    let mut report = Report {
+        dry_run: options.dry_run,
+        ..Report::default()
+    };
+
+    let mut target = options.target;
+    if target == Target::AllUsers && !elevated {
+        report.notes.push(
+            "Tutti gli utenti richiede privilegi di amministratore: pulito solo l'utente corrente."
+                .into(),
+        );
+        target = Target::CurrentUser;
+    }
+    let profiles: Vec<Profile> = match target {
+        Target::CurrentUser => Profile::current().into_iter().collect(),
+        Target::AllUsers => context::all_profiles(),
+        Target::SystemOnly => Vec::new(),
+    };
+    let guard = Guard::new(&profiles);
+    let run_opts = RunOptions {
+        dry_run: options.dry_run,
+        schedule_locked_on_reboot: options.schedule_locked_on_reboot && elevated,
+    };
+
+    let mut skipped_system = Vec::new();
+    for provider in providers {
+        // Built-in system categories are pointless without elevation; custom
+        // folders run with whatever access the caller has.
+        if provider.builtin && provider.scope == Scope::System && !elevated {
+            skipped_system.push(provider.name.clone());
+            continue;
+        }
+        if provider.scope == Scope::PerUser && profiles.is_empty() {
+            continue;
+        }
+        let mut cat = CategoryReport::new(&provider.id, &provider.name);
+        match provider.kind {
+            Kind::RecycleBin => recycle_bin(target, &profiles, &guard, &run_opts, &mut cat),
+            Kind::Folders => {
+                let matcher = match Matcher::new(&provider.filter) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        cat.error(e);
+                        report.categories.push(cat);
+                        continue;
+                    }
+                };
+                for job in jobs(provider, &profiles, &mut cat) {
+                    match guard.check_root(&job.root) {
+                        Ok(root) => {
+                            cat.roots.push(root.display().to_string());
+                            process_root(
+                                &root,
+                                &job.filter,
+                                &matcher,
+                                provider.action,
+                                &run_opts,
+                                &mut cat,
+                            );
+                        }
+                        Err(reason) => cat.refused.push(reason),
+                    }
+                }
+            }
+        }
+        report.categories.push(cat);
+    }
+    if !skipped_system.is_empty() {
+        report.notes.push(format!(
+            "Categorie di sistema saltate (servono privilegi di amministratore): {}.",
+            skipped_system.join(", ")
+        ));
+    }
+    report
+}
+
+/// Expands the provider's templates into existing folders.
+fn jobs(provider: &ProviderDef, profiles: &[Profile], cat: &mut CategoryReport) -> Vec<Job> {
+    let contexts: Vec<Option<&Profile>> = match provider.scope {
+        Scope::System => vec![None],
+        Scope::PerUser => profiles.iter().map(Some).collect(),
+    };
+    let mut out: Vec<Job> = Vec::new();
+    for profile in contexts {
+        for template in &provider.roots {
+            match expand_template(template, profile) {
+                Ok(path) => {
+                    for root in resolve_wildcards(&path) {
+                        if !out.iter().any(|j| j.root == root) {
+                            out.push(Job {
+                                root,
+                                filter: provider.filter.clone(),
+                            });
+                        }
+                    }
+                }
+                Err(e) => cat.error(e),
+            }
+        }
+    }
+    out
+}
+
+fn recycle_bin(
+    target: Target,
+    profiles: &[Profile],
+    guard: &Guard,
+    opts: &RunOptions,
+    cat: &mut CategoryReport,
+) {
+    if target == Target::CurrentUser {
+        cat.roots
+            .push("Cestino dell'utente corrente (tutti i dischi)".into());
+        let Some((bytes, items)) = fsx::recycle_bin_query() else {
+            return cat.error("impossibile leggere il cestino".into());
+        };
+        cat.files = items;
+        cat.bytes = bytes;
+        if !opts.dry_run && items > 0 {
+            match fsx::recycle_bin_empty() {
+                Ok(()) => {
+                    cat.deleted_files = items;
+                    cat.deleted_bytes = bytes;
+                }
+                Err(e) => cat.error(format!("svuotamento cestino: {e}")),
+            }
+        }
+        return;
+    }
+    // All users: walk each profile's own folder in every drive's $Recycle.Bin.
+    let filter = Filter {
+        exclude: vec!["desktop.ini".into()],
+        remove_empty_dirs: true,
+        ..Filter::default()
+    };
+    let matcher = Matcher::new(&filter).expect("static patterns are valid");
+    for drive in fsx::fixed_drives() {
+        for sid in profiles.iter().filter_map(|p| p.sid.as_deref()) {
+            let root = drive.join("$Recycle.Bin").join(sid);
+            if !root.is_dir() {
+                continue;
+            }
+            match guard.check_root(&root) {
+                Ok(root) => {
+                    cat.roots.push(root.display().to_string());
+                    process_root(&root, &filter, &matcher, Action::Delete, opts, cat);
+                }
+                Err(reason) => cat.refused.push(reason),
+            }
+        }
+    }
+}

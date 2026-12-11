@@ -1,0 +1,16 @@
+[package]
+name = "onlyclean-core"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+toml = "1.2.3"
+
+[dev-dependencies]
+serde_json = "1.0.157"
