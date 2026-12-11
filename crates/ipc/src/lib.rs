@@ -164,6 +164,11 @@ pub enum IpcError {
     Json(#[from] serde_json::Error),
     #[error("messaggio troppo grande ({0} byte)")]
     TooLarge(u32),
+    #[error(
+        "la pipe OnlyClean non è del servizio (proprietario {0}): richiesta non inviata; \
+         riavvia il servizio OnlyClean"
+    )]
+    Untrusted(String),
 }
 
 pub fn write_message<W: Write, T: Serialize>(w: &mut W, value: &T) -> Result<(), IpcError> {
@@ -192,8 +197,76 @@ pub fn read_message<R: Read, T: DeserializeOwned>(r: &mut R) -> Result<T, IpcErr
     Ok(serde_json::from_slice(&body)?)
 }
 
+/// Environment variable that, in debug builds only, lets the client talk to a
+/// pipe that is not owned by LocalSystem (`onlyclean-service console`).
+pub const DEV_PIPE_ENV: &str = "ONLYCLEAN_DEV_PIPE";
+
+/// SID string of the owner of a kernel object handle.
+fn handle_owner(handle: windows_sys::Win32::Foundation::HANDLE) -> std::io::Result<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, GetSecurityInfo, SE_KERNEL_OBJECT,
+    };
+    use windows_sys::Win32::Security::OWNER_SECURITY_INFORMATION;
+    let mut owner: *mut std::ffi::c_void = std::ptr::null_mut();
+    let mut sd: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: valid handle and out-pointers; `sd` is freed with LocalFree and
+    // `owner` points into it, so it is only used before that.
+    unsafe {
+        let rc = GetSecurityInfo(
+            handle,
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut sd,
+        );
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc as i32));
+        }
+        let mut s: *mut u16 = std::ptr::null_mut();
+        let ok = ConvertSidToStringSidW(owner, &mut s) != 0;
+        let err = std::io::Error::last_os_error();
+        LocalFree(sd);
+        if !ok {
+            return Err(err);
+        }
+        let len = (0..).take_while(|&i| *s.add(i) != 0).count();
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(s, len));
+        LocalFree(s.cast());
+        Ok(sid)
+    }
+}
+
+/// Fails unless the pipe instance we connected to is owned by LocalSystem.
+///
+/// The service creates the pipe with an explicit `O:SY` owner. A standard
+/// user who creates `\\.\pipe\OnlyClean` while the service is stopped can
+/// only own it as themselves (setting another owner needs a privilege), so
+/// their fake server is refused before any request leaves the client.
+pub fn verify_server(pipe: &std::fs::File) -> Result<(), IpcError> {
+    use std::os::windows::io::AsRawHandle;
+    let owner = handle_owner(pipe.as_raw_handle())?;
+    if owner == "S-1-5-18" {
+        Ok(())
+    } else {
+        Err(IpcError::Untrusted(owner))
+    }
+}
+
+/// Debug builds accept a non-LocalSystem pipe when [`DEV_PIPE_ENV`] is `1`.
+fn dev_pipe_allowed() -> bool {
+    cfg!(debug_assertions) && std::env::var(DEV_PIPE_ENV).is_ok_and(|v| v == "1")
+}
+
 /// Sends one request to the service and waits for the answer.
 pub fn call(request: &Request) -> Result<Response, IpcError> {
+    call_pipe(PIPE_NAME, request, !dev_pipe_allowed())
+}
+
+fn call_pipe(name: &str, request: &Request, verify: bool) -> Result<Response, IpcError> {
     use std::os::windows::fs::OpenOptionsExt;
     // SECURITY_SQOS_PRESENT | SecurityIdentification: the service may learn
     // who we are, but can never act as us.
@@ -208,7 +281,7 @@ pub fn call(request: &Request) -> Result<Response, IpcError> {
         match std::fs::OpenOptions::new()
             .access_mode(PIPE_CLIENT_ACCESS)
             .security_qos_flags(SECURITY_IDENTIFICATION)
-            .open(PIPE_NAME)
+            .open(name)
         {
             Ok(p) => break p,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(IpcError::NotRunning),
@@ -219,6 +292,9 @@ pub fn call(request: &Request) -> Result<Response, IpcError> {
             Err(e) => return Err(e.into()),
         }
     };
+    if verify {
+        verify_server(&pipe)?;
+    }
     write_message(&mut pipe, request)?;
     read_message(&mut pipe)
 }
@@ -271,6 +347,65 @@ mod tests {
             read_message::<_, Request>(&mut buf.as_slice()),
             Err(IpcError::TooLarge(_))
         ));
+    }
+
+    /// A fake server owned by the current (non-SYSTEM) user, as an attacker
+    /// would create it while the service is stopped. Serves one client and
+    /// returns the request it received, if any.
+    fn fake_server(name: &str) -> std::thread::JoinHandle<Option<Request>> {
+        use std::os::windows::io::FromRawHandle;
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW};
+        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: valid name; default security (owner = current user).
+        let h =
+            unsafe { CreateNamedPipeW(wide.as_ptr(), 0x3, 0, 1, 4096, 4096, 0, std::ptr::null()) };
+        assert_ne!(
+            h,
+            INVALID_HANDLE_VALUE,
+            "{}",
+            std::io::Error::last_os_error()
+        );
+        let h = h as usize;
+        std::thread::spawn(move || {
+            let h = h as windows_sys::Win32::Foundation::HANDLE;
+            // SAFETY: we own the pipe handle; `File` closes it.
+            unsafe { ConnectNamedPipe(h, std::ptr::null_mut()) };
+            let mut file = unsafe { std::fs::File::from_raw_handle(h) };
+            let request = read_message::<_, Request>(&mut file).ok();
+            if request.is_some() {
+                let _ = write_message(&mut file, &Response::Ok);
+            }
+            request
+        })
+    }
+
+    fn test_pipe(tag: &str) -> String {
+        format!(r"\\.\pipe\OnlyClean-test-{tag}-{}", std::process::id())
+    }
+
+    #[test]
+    fn refuses_a_pipe_not_owned_by_local_system() {
+        let name = test_pipe("spoof");
+        let server = fake_server(&name);
+        let result = call_pipe(&name, &Request::Resume, true);
+        assert!(
+            matches!(&result, Err(IpcError::Untrusted(owner)) if owner != "S-1-5-18"),
+            "{result:?}"
+        );
+        // The fake server never saw the request.
+        assert_eq!(server.join().unwrap(), None);
+    }
+
+    #[test]
+    fn unverified_call_reaches_the_fake_server() {
+        // Control test: the fake server works, so the refusal above comes
+        // from the owner check and not from a broken pipe.
+        let name = test_pipe("dev");
+        let server = fake_server(&name);
+        let result = call_pipe(&name, &Request::Resume, false).unwrap();
+        assert_eq!(result, Response::Ok);
+        assert_eq!(server.join().unwrap(), Some(Request::Resume));
     }
 
     #[test]

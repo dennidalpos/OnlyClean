@@ -19,6 +19,18 @@ use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 /// instances of their own (no squatting).
 const PIPE_SDDL: &str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)(A;;0x12008B;;;IU)";
 
+/// As LocalSystem the pipe gets an explicit SYSTEM owner: clients check it
+/// (`onlyclean_ipc::verify_server`) and a standard user cannot fake it. In
+/// console mode (not SYSTEM) that owner cannot be assigned, so it is left to
+/// the default and debug clients need `ONLYCLEAN_DEV_PIPE=1`.
+fn pipe_sddl() -> String {
+    if win::running_as_system() {
+        format!("O:SY{PIPE_SDDL}")
+    } else {
+        PIPE_SDDL.to_string()
+    }
+}
+
 const PIPE_ACCESS_DUPLEX: u32 = 0x3;
 const FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x0008_0000;
 const PIPE_REJECT_REMOTE_CLIENTS: u32 = 0x8;
@@ -74,7 +86,7 @@ fn wait_for_client(pipe: &Handle) -> std::io::Result<()> {
 
 /// Runs until `stop` is set and [`wake`] is called.
 pub fn serve(app: Arc<App>, stop: Arc<AtomicBool>) {
-    let sd = match SecurityDescriptor::from_sddl(PIPE_SDDL) {
+    let sd = match SecurityDescriptor::from_sddl(&pipe_sddl()) {
         Ok(sd) => sd,
         Err(e) => return log::error(&format!("descrittore di sicurezza della pipe: {e}")),
     };

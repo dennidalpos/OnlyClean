@@ -201,6 +201,19 @@ pub fn pipe_caller(pipe: HANDLE) -> Option<Caller> {
     }
 }
 
+/// True when this process runs as LocalSystem.
+pub fn running_as_system() -> bool {
+    use windows_sys::Win32::Security::TOKEN_QUERY;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: pseudo-handle of this process and a valid out-pointer.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return false;
+    }
+    let token = Handle(token);
+    token_user(token.0).is_some_and(|(sid, _)| sid == "S-1-5-18")
+}
+
 /// The user logged on in a session (needs LocalSystem).
 pub fn session_user(session_id: u32) -> Option<(String, String)> {
     use windows_sys::Win32::System::RemoteDesktop::WTSQueryUserToken;

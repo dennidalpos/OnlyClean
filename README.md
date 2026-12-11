@@ -52,6 +52,8 @@ onlyclean-service console --data-dir <cartella> [--boot] [--seconds N]   # prova
 - **Dati**: `%ProgramData%\OnlyClean\` con permessi protetti (SYSTEM e Administrators scrittura, Users sola lettura): `config.toml`, `state.json`, `history.jsonl`, `logs\service.log`. Un `config.toml` il cui proprietario non è un amministratore viene ignorato.
 - **Registro eventi**: avvio, arresto, riepilogo di ogni pulizia, avvisi ed errori nel registro Applicazione, origine `OnlyClean`.
 - **Permessi sulla pipe**: chiunque abbia fatto l'accesso al PC può leggere stato, configurazione e storico e pulire il **proprio** profilo. Modificare le impostazioni, sospendere, pulire le categorie di sistema o tutti gli utenti richiede un **amministratore elevato** (con UAC, "Esegui come amministratore"). Il servizio riconosce il chiamante dalla pipe, mai dal contenuto del messaggio; le connessioni di rete sono rifiutate.
+- **Anti-impostore**: il servizio crea la pipe con proprietario SYSTEM e tray/CLI verificano il proprietario prima di inviare qualsiasi richiesta. Se il servizio è fermo e un altro utente crea `\\.\pipe\OnlyClean`, il client rifiuta la connessione. CLI e servizio vanno aggiornati insieme (l'MSI lo fa): un client nuovo non parla con un servizio 0.1.0/0.1.1.
+- **Console di sviluppo**: `onlyclean-service console` non gira come SYSTEM, quindi la sua pipe ha un altro proprietario. Solo le build debug dei client la accettano, con `$env:ONLYCLEAN_DEV_PIPE = '1'`; le build release mai.
 
 ```powershell
 onlyclean service status
