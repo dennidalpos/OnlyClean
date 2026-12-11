@@ -58,6 +58,7 @@
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="OnlyClean" />
     </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
     <StandardDirectory Id="CommonAppDataFolder">
       <Directory Id="DATAFOLDER" Name="OnlyClean" />
     </StandardDirectory>
@@ -72,6 +73,24 @@
 
       <Component Id="License">
         <File Id="LicenseTxt" Source="$(LicenseTxt)" Name="LICENSE.txt" KeyPath="yes" />
+      </Component>
+
+      <!-- Per-user tray: started at every logon, never elevated. -->
+      <Component Id="Tray">
+        <File Id="TrayExe" Source="$(BinDir)\onlyclean-tray.exe" KeyPath="yes" />
+
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+                       Name="OnlyClean" Type="string" Value="&quot;[INSTALLFOLDER]onlyclean-tray.exe&quot;" />
+        <!-- Identity of the toasts and of the Start menu shortcut. -->
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\AppUserModelId\DannyPerondi.OnlyClean"
+                     ForceDeleteOnUninstall="yes">
+          <RegistryValue Name="DisplayName" Type="string" Value="OnlyClean" />
+          <RegistryValue Name="IconUri" Type="string" Value="[INSTALLFOLDER]onlyclean-tray.ico" />
+        </RegistryKey>
+      </Component>
+
+      <Component Id="TrayIcon">
+        <File Id="TrayIco" Source="$(BinDir)\onlyclean-tray.ico" KeyPath="yes" />
       </Component>
 
       <Component Id="Service">
@@ -95,6 +114,23 @@
                         Start="install" Stop="both" Remove="uninstall" Wait="yes" />
       </Component>
     </ComponentGroup>
+
+    <ComponentGroup Id="Shortcuts" Directory="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="3C7A9E52-1B64-4F0D-8E27-6A5D2C9B4F13">
+        <Shortcut Id="TrayShortcut" Name="OnlyClean"
+                  Description="Pulizia di file temporanei e cache di Windows"
+                  Target="[INSTALLFOLDER]onlyclean-tray.exe" Arguments="--open"
+                  WorkingDirectory="INSTALLFOLDER">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="DannyPerondi.OnlyClean" />
+        </Shortcut>
+        <RegistryValue Root="HKLM" Key="SOFTWARE\OnlyClean" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- The tray must not hold its files during an upgrade or uninstall. -->
+    <util:CloseApplication Id="CloseTray" Target="onlyclean-tray.exe" CloseMessage="yes"
+                           TerminateProcess="0" RebootPrompt="no" />
 
     <ComponentGroup Id="Machine">
       <!-- Event log source; onlyclean-service.exe embeds its own message
@@ -130,6 +166,7 @@
     <Feature Id="Main" Title="OnlyClean" AllowAbsent="no">
       <ComponentGroupRef Id="Programs" />
       <ComponentGroupRef Id="Machine" />
+      <ComponentGroupRef Id="Shortcuts" />
     </Feature>
   </Package>
 </Wix>

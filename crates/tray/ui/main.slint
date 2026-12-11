@@ -1,0 +1,587 @@
+// OnlyClean tray and main window. All data comes from Rust (src/main.rs),
+// which talks to the service over the named pipe; nothing here touches files.
+
+import {
+    AboutSlint, Button, CheckBox, ComboBox, GroupBox, HorizontalBox, LineEdit, ListView,
+    Palette, ScrollView, SpinBox, StandardListView, StandardTableView, Switch, TabWidget, VerticalBox,
+} from "std-widgets.slint";
+
+export struct ProviderRow {
+    id: string,
+    name: string,
+    description: string,
+    scope: string,
+    level: string,
+    enabled: bool,
+    overridden: bool,
+}
+
+
+export struct Fact {
+    label: string,
+    value: string,
+}
+
+export component TrayIcon inherits SystemTrayIcon {
+    in property <image> image;
+    in property <string> tip: "OnlyClean";
+    in property <bool> paused;
+    in property <bool> busy;
+    callback open();
+    callback clean-now();
+    callback scan();
+    callback pause();
+    callback resume();
+    callback quit();
+
+    icon: image;
+    tooltip: tip;
+    clicked => { open(); }
+
+    Menu {
+        MenuItem {
+            title: "Apri OnlyClean";
+            activated => { open(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: busy ? "Pulizia in corso..." : "Pulisci ora";
+            enabled: !busy;
+            activated => { clean-now(); }
+        }
+        MenuItem {
+            title: "Analizza";
+            enabled: !busy;
+            activated => { scan(); }
+        }
+        MenuItem {
+            title: paused ? "Riprendi le pulizie automatiche" : "Pausa per 24 ore";
+            activated => {
+                if paused { resume(); } else { pause(); }
+            }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Esci";
+            activated => { quit(); }
+        }
+    }
+}
+
+component Section inherits Text {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+component Hint inherits Text {
+    wrap: word-wrap;
+    color: Palette.foreground.with-alpha(0.7);
+}
+
+component FactList inherits VerticalLayout {
+    in property <[Fact]> facts;
+    spacing: 4px;
+    for f in facts: HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: f.label;
+            width: 170px;
+            color: Palette.foreground.with-alpha(0.7);
+        }
+        Text {
+            text: f.value;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "OnlyClean";
+    in property <image> app-icon;
+    icon: app-icon;
+    min-width: 820px;
+    min-height: 600px;
+    preferred-width: 900px;
+    preferred-height: 660px;
+
+    // ---- shared state ----
+    in property <bool> connected;
+    in property <bool> is-admin;
+    in property <bool> busy;
+    in property <bool> paused;
+    in property <bool> working;
+    in property <string> message;
+    in property <bool> message-is-error;
+    in-out property <int> current-tab;
+    in property <bool> dirty;
+    in property <string> version;
+
+    // ---- overview ----
+    in property <[Fact]> status-facts;
+    in property <string> free-space;
+    in-out property <bool> all-users;
+
+    // ---- levels and categories ----
+    in-out property <int> level;
+    in property <[ProviderRow]> providers;
+    in-out property <bool> locked-on-reboot;
+
+    // ---- schedule ----
+    in-out property <bool> on-boot;
+    in-out property <bool> on-logon;
+    in-out property <bool> interval-on;
+    in-out property <int> interval-hours: 24;
+    in-out property <bool> low-disk-on;
+    in-out property <int> low-disk-percent: 10;
+
+    // ---- custom folders ----
+    in property <[StandardListViewItem]> rules-items;
+    in-out property <int> selected-rule: -1;
+    in-out property <string> edit-name;
+    in-out property <string> edit-path;
+    in-out property <bool> edit-enabled: true;
+    in-out property <string> edit-include;
+    in-out property <string> edit-exclude;
+    in-out property <int> edit-min-age-days;
+    in-out property <int> edit-min-size-kb;
+    in-out property <bool> edit-recursive: true;
+    in-out property <bool> edit-remove-empty-dirs;
+    in-out property <int> edit-action: 2;
+    in-out property <bool> edit-allow-users;
+    in property <bool> edit-is-system;
+    in property <string> rule-test-result;
+    in property <[StandardListViewItem]> rule-test-files;
+
+    // ---- preview ----
+    in property <[[StandardListViewItem]]> preview-rows;
+    in property <string> preview-summary;
+    in property <[StandardListViewItem]> largest-files;
+    in property <[string]> preview-notes;
+    in-out property <int> preview-selected: -1;
+
+    // ---- history ----
+    in property <[[StandardListViewItem]]> history-rows;
+
+    callback refresh();
+    callback scan();
+    callback clean();
+    callback pause(int);
+    callback resume();
+    callback save();
+    callback revert();
+    callback level-changed(int);
+    callback provider-toggled(int, bool);
+    callback reset-providers();
+    callback schedule-edited();
+    callback select-rule(int);
+    callback new-rule();
+    callback apply-rule();
+    callback delete-rule();
+    callback test-rule();
+    callback path-edited(string);
+    callback select-category(int);
+
+    VerticalBox {
+        TabWidget {
+            current-index <=> root.current-tab;
+            vertical-stretch: 1;
+
+            // ------------------------------------------------ Panoramica
+            Tab {
+                title: "Panoramica";
+                VerticalBox {
+                    alignment: start;
+                    Section { text: "Servizio"; }
+                    FactList { facts: root.status-facts; }
+                    Text { text: root.free-space; }
+                    if !root.connected: Hint {
+                        text: "Il servizio OnlyClean non risponde. Le pulizie automatiche e quelle avviate da qui passano dal servizio: controlla che sia installato e avviato.";
+                    }
+                    Section { text: "Pulizia"; }
+                    Hint {
+                        text: root.is-admin
+                            ? "Sei amministratore: puoi pulire anche le categorie di sistema e i profili di tutti gli utenti."
+                            : "Puoi pulire il tuo profilo. Le categorie di sistema e gli altri utenti richiedono un amministratore.";
+                    }
+                    if root.is-admin: CheckBox {
+                        text: "Tutti gli utenti e categorie di sistema";
+                        checked <=> root.all-users;
+                    }
+                    HorizontalBox {
+                        alignment: start;
+                        padding: 0;
+                        Button {
+                            text: "Analizza";
+                            enabled: root.connected && !root.working;
+                            clicked => { root.scan(); }
+                        }
+                        Button {
+                            text: "Pulisci ora";
+                            primary: true;
+                            enabled: root.connected && !root.working && !root.busy;
+                            clicked => { root.clean(); }
+                        }
+                    }
+                    Section { text: "Pulizie automatiche"; }
+                    HorizontalBox {
+                        alignment: start;
+                        padding: 0;
+                        if !root.paused: Button {
+                            text: "Pausa per 24 ore";
+                            enabled: root.connected && !root.working;
+                            clicked => { root.pause(24); }
+                        }
+                        if root.paused: Button {
+                            text: "Riprendi";
+                            enabled: root.connected && !root.working;
+                            clicked => { root.resume(); }
+                        }
+                        Button {
+                            text: "Aggiorna";
+                            enabled: !root.working;
+                            clicked => { root.refresh(); }
+                        }
+                    }
+                    Hint { text: "Mettere in pausa o riprendere richiede un amministratore: verrà chiesta la conferma di Windows (UAC)."; }
+                }
+            }
+
+            // ------------------------------------------------ Livelli e categorie
+            Tab {
+                title: "Livelli e categorie";
+                VerticalBox {
+                    HorizontalBox {
+                        padding: 0;
+                        alignment: start;
+                        Text {
+                            text: "Livello";
+                            vertical-alignment: center;
+                        }
+                        ComboBox {
+                            model: ["Leggero", "Standard", "Profondo"];
+                            current-index <=> root.level;
+                            selected => { root.level-changed(self.current-index); }
+                        }
+                        Button {
+                            text: "Usa solo il livello";
+                            clicked => { root.reset-providers(); }
+                        }
+                    }
+                    Hint { text: "Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata con •)."; }
+                    ListView {
+                        vertical-stretch: 1;
+                        for p[i] in root.providers: HorizontalLayout {
+                            padding: 4px;
+                            spacing: 10px;
+                            CheckBox {
+                                checked: p.enabled;
+                                toggled => { root.provider-toggled(i, self.checked); }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: (p.overridden ? "• " : "") + p.name + "   (" + p.scope + ", " + p.level + ")";
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: p.description;
+                                    wrap: word-wrap;
+                                    color: Palette.foreground.with-alpha(0.7);
+                                }
+                            }
+                        }
+                    }
+                    CheckBox {
+                        text: "File in uso: eliminali al prossimo riavvio invece di saltarli";
+                        checked <=> root.locked-on-reboot;
+                        toggled => { root.schedule-edited(); }
+                    }
+                }
+            }
+
+            // ------------------------------------------------ Pianificazione
+            Tab {
+                title: "Pianificazione";
+                VerticalBox {
+                    alignment: start;
+                    Section { text: "Quando pulire automaticamente"; }
+                    CheckBox {
+                        text: "All'avvio di Windows (tutti gli utenti e categorie di sistema)";
+                        checked <=> root.on-boot;
+                        toggled => { root.schedule-edited(); }
+                    }
+                    CheckBox {
+                        text: "All'accesso di ogni utente (solo il suo profilo)";
+                        checked <=> root.on-logon;
+                        toggled => { root.schedule-edited(); }
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        alignment: start;
+                        CheckBox {
+                            text: "Ogni";
+                            checked <=> root.interval-on;
+                            toggled => { root.schedule-edited(); }
+                        }
+                        SpinBox {
+                            minimum: 1;
+                            maximum: 720;
+                            enabled: root.interval-on;
+                            value <=> root.interval-hours;
+                            edited => { root.schedule-edited(); }
+                        }
+                        Text {
+                            text: "ore";
+                            vertical-alignment: center;
+                        }
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        alignment: start;
+                        CheckBox {
+                            text: "Quando lo spazio libero sul disco di sistema scende sotto il";
+                            checked <=> root.low-disk-on;
+                            toggled => { root.schedule-edited(); }
+                        }
+                        SpinBox {
+                            minimum: 1;
+                            maximum: 90;
+                            enabled: root.low-disk-on;
+                            value <=> root.low-disk-percent;
+                            edited => { root.schedule-edited(); }
+                        }
+                        Text {
+                            text: "%";
+                            vertical-alignment: center;
+                        }
+                    }
+                    Hint { text: "Con poco spazio la pulizia parte al massimo ogni 6 ore."; }
+                }
+            }
+
+            // ------------------------------------------------ Cartelle personalizzate
+            Tab {
+                title: "Cartelle personalizzate";
+                HorizontalBox {
+                    VerticalBox {
+                        width: 250px;
+                        padding: 0;
+                        StandardListView {
+                            vertical-stretch: 1;
+                            model: root.rules-items;
+                            current-item <=> root.selected-rule;
+                            current-item-changed(i) => { root.select-rule(i); }
+                        }
+                        HorizontalBox {
+                            padding: 0;
+                            Button {
+                                text: "Nuova";
+                                clicked => { root.new-rule(); }
+                            }
+                            Button {
+                                text: "Elimina";
+                                enabled: root.selected-rule >= 0;
+                                clicked => { root.delete-rule(); }
+                            }
+                        }
+                    }
+                    ScrollView {
+                        horizontal-stretch: 1;
+                        VerticalBox {
+                            alignment: start;
+                            Text { text: "Nome"; }
+                            LineEdit { text <=> root.edit-name; }
+                            Text { text: "Cartella (ammessi %VAR% e segmenti *)"; }
+                            LineEdit {
+                                text <=> root.edit-path;
+                                placeholder-text: "%USERPROFILE%\\Downloads";
+                                edited(t) => { root.path-edited(t); }
+                            }
+                            Text { text: "Includi (modelli separati da virgola, vuoto = tutti)"; }
+                            LineEdit {
+                                text <=> root.edit-include;
+                                placeholder-text: "*.zip, *.msi";
+                            }
+                            Text { text: "Escludi"; }
+                            LineEdit { text <=> root.edit-exclude; }
+                            HorizontalBox {
+                                padding: 0;
+                                VerticalLayout {
+                                    Text { text: "Età minima (giorni)"; }
+                                    SpinBox {
+                                        minimum: 0;
+                                        maximum: 3650;
+                                        value <=> root.edit-min-age-days;
+                                    }
+                                }
+                                VerticalLayout {
+                                    Text { text: "Dimensione minima (KB)"; }
+                                    SpinBox {
+                                        minimum: 0;
+                                        maximum: 100000000;
+                                        value <=> root.edit-min-size-kb;
+                                    }
+                                }
+                            }
+                            Text { text: "Azione"; }
+                            ComboBox {
+                                model: ["Elimina", "Sposta nel cestino", "Solo elenco (non tocca i file)"];
+                                current-index <=> root.edit-action;
+                            }
+                            CheckBox {
+                                text: "Attiva";
+                                checked <=> root.edit-enabled;
+                            }
+                            CheckBox {
+                                text: "Anche le sottocartelle";
+                                checked <=> root.edit-recursive;
+                            }
+                            CheckBox {
+                                text: "Rimuovi le sottocartelle rimaste vuote";
+                                checked <=> root.edit-remove-empty-dirs;
+                            }
+                            CheckBox {
+                                text: "Percorso fisso: anche gli utenti standard possono pulirla";
+                                enabled: root.edit-is-system;
+                                checked <=> root.edit-allow-users;
+                            }
+                            HorizontalBox {
+                                padding: 0;
+                                alignment: start;
+                                Button {
+                                    text: root.selected-rule >= 0 ? "Aggiorna regola" : "Aggiungi regola";
+                                    primary: true;
+                                    clicked => { root.apply-rule(); }
+                                }
+                                Button {
+                                    text: "Prova regola";
+                                    enabled: !root.working;
+                                    clicked => { root.test-rule(); }
+                                }
+                            }
+                            Hint { text: "La prova elenca i file che corrispondono, con i tuoi permessi e senza eliminare nulla. Le regole valgono dopo \"Salva impostazioni\"."; }
+                            Text {
+                                text: root.rule-test-result;
+                                wrap: word-wrap;
+                            }
+                            StandardListView {
+                                height: 140px;
+                                model: root.rule-test-files;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ------------------------------------------------ Anteprima
+            Tab {
+                title: "Anteprima";
+                VerticalBox {
+                    HorizontalBox {
+                        padding: 0;
+                        alignment: start;
+                        Button {
+                            text: "Analizza";
+                            enabled: root.connected && !root.working;
+                            clicked => { root.scan(); }
+                        }
+                        Text {
+                            text: root.preview-summary;
+                            vertical-alignment: center;
+                        }
+                    }
+                    StandardTableView {
+                        vertical-stretch: 2;
+                        columns: [
+                            { title: "Categoria", min-width: 260px },
+                            { title: "File" },
+                            { title: "Dimensione" },
+                            { title: "Eliminati" },
+                            { title: "In uso" },
+                            { title: "Errori" },
+                        ];
+                        rows: root.preview-rows;
+                        current-row-changed(r) => {
+                            root.preview-selected = r;
+                            root.select-category(r);
+                        }
+                    }
+                    Text { text: "File più grandi della categoria selezionata"; }
+                    StandardListView {
+                        vertical-stretch: 1;
+                        model: root.largest-files;
+                    }
+                    for n in root.preview-notes: Hint { text: n; }
+                }
+            }
+
+            // ------------------------------------------------ Storico
+            Tab {
+                title: "Storico";
+                VerticalBox {
+                    StandardTableView {
+                        columns: [
+                            { title: "Quando", min-width: 140px },
+                            { title: "Motivo", min-width: 130px },
+                            { title: "Per", min-width: 160px },
+                            { title: "Liberati" },
+                            { title: "File" },
+                            { title: "Errori" },
+                        ];
+                        rows: root.history-rows;
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        alignment: start;
+                        Button {
+                            text: "Aggiorna";
+                            enabled: !root.working;
+                            clicked => { root.refresh(); }
+                        }
+                    }
+                }
+            }
+
+            // ------------------------------------------------ Informazioni
+            Tab {
+                title: "Informazioni";
+                VerticalBox {
+                    alignment: start;
+                    Section { text: "OnlyClean " + root.version; }
+                    Text { text: "Pulizia di file temporanei e cache di Windows."; }
+                    Text { text: "Licenza MIT. Copyright (c) 2026 Danny Perondi."; }
+                    Text { text: "Interfaccia realizzata con Slint (licenza royalty-free):"; }
+                    AboutSlint {
+                        max-height: 220px;
+                    }
+                }
+            }
+        }
+
+        // Footer: messages and the settings buttons.
+        HorizontalBox {
+            padding: 0;
+            Text {
+                text: root.message;
+                color: root.message-is-error ? #d13438 : Palette.foreground;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if root.dirty: Button {
+                text: "Annulla modifiche";
+                enabled: !root.working;
+                clicked => { root.revert(); }
+            }
+            if root.dirty: Button {
+                text: root.is-admin ? "Salva impostazioni" : "Salva impostazioni (amministratore)";
+                primary: true;
+                enabled: root.connected && !root.working;
+                clicked => { root.save(); }
+            }
+        }
+    }
+
+}
+

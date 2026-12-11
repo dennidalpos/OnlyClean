@@ -1,0 +1,849 @@
+//! Glue between the Slint UI and the service. All UI state lives on the UI
+//! thread (thread-local `APP`); pipe calls and rule tests run on worker
+//! threads and hand their result back with `slint::invoke_from_event_loop`.
+
+use crate::win;
+use crate::{Fact, MainWindow, ProviderRow, TrayIcon};
+use onlyclean_core::report::format_bytes;
+use onlyclean_core::{
+    Action, Config, CustomRule, Level, ProviderDef, Report, Scope, builtin_providers,
+    is_per_user_template,
+};
+use onlyclean_engine::{Options, Target, fsx};
+use onlyclean_ipc::{
+    IpcError, PROTOCOL_VERSION, Request, Response, RunRequest, RunSummary, Status,
+};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, StandardListViewItem, VecModel};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::time::Duration;
+
+const REFRESH_EVERY: Duration = Duration::from_secs(30);
+
+struct App {
+    win: MainWindow,
+    tray: TrayIcon,
+    /// Configuration as the service has it.
+    saved: Config,
+    /// Configuration being edited in the window.
+    work: Config,
+    status: Option<Status>,
+    /// Start time of the last run already seen, to notify new ones.
+    last_seen_run: Option<u64>,
+    first_status: bool,
+    report: Option<Report>,
+    jobs: u32,
+    refreshing: bool,
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` on the app; if it is already borrowed (a callback fired while
+/// we update the UI), retries from the event loop.
+fn with_app(f: impl FnOnce(&mut App) + 'static) {
+    let pending = APP.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut app) => {
+            if let Some(app) = app.as_mut() {
+                f(app);
+            }
+            None
+        }
+        Err(_) => Some(f),
+    });
+    if let Some(f) = pending {
+        slint::Timer::single_shot(Duration::ZERO, move || with_app(f));
+    }
+}
+
+/// Runs `work` on a worker thread, then `done` on the UI thread.
+fn spawn<T: Send + 'static>(
+    app: &mut App,
+    work: impl FnOnce() -> T + Send + 'static,
+    done: impl FnOnce(&mut App, T) + Send + 'static,
+) {
+    app.jobs += 1;
+    app.win.set_working(true);
+    std::thread::spawn(move || {
+        let result = work();
+        let _ = slint::invoke_from_event_loop(move || {
+            with_app(move |app| {
+                app.jobs -= 1;
+                app.win.set_working(app.jobs > 0);
+                done(app, result);
+            });
+        });
+    });
+}
+
+fn icon_image(size: u32) -> slint::Image {
+    let rgba = crate::icon_art::icon_rgba(size);
+    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, size, size);
+    slint::Image::from_rgba8(buffer)
+}
+
+pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformError> {
+    let win = MainWindow::new()?;
+    let tray = TrayIcon::new()?;
+    tray.set_image(icon_image(32));
+    win.set_app_icon(icon_image(64));
+    win.set_version(env!("CARGO_PKG_VERSION").into());
+    win.set_message("Connessione al servizio...".into());
+
+    connect_tray(&tray);
+    connect_window(&win);
+
+    APP.with(|cell| {
+        *cell.borrow_mut() = Some(App {
+            win: win.clone_strong(),
+            tray: tray.clone_strong(),
+            saved: Config::default(),
+            work: Config::default(),
+            status: None,
+            last_seen_run: None,
+            first_status: true,
+            report: None,
+            jobs: 0,
+            refreshing: false,
+        })
+    });
+    with_app(|app| {
+        app.push_config();
+        app.refresh();
+    });
+
+    // Another launch (Start menu) asks this one to open its window.
+    std::thread::spawn(move || {
+        while win::wait_open_request(open_event) {
+            let _ = slint::invoke_from_event_loop(|| with_app(App::open));
+        }
+    });
+
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, REFRESH_EVERY, || {
+        with_app(App::refresh)
+    });
+
+    tray.show()?;
+    if open_window {
+        with_app(App::open);
+    }
+    slint::run_event_loop_until_quit()
+}
+
+fn connect_tray(tray: &TrayIcon) {
+    tray.on_open(|| with_app(App::open));
+    tray.on_clean_now(|| with_app(|app| app.run_clean()));
+    tray.on_scan(|| {
+        with_app(|app| {
+            app.open();
+            app.win.set_current_tab(4);
+            app.run_scan();
+        })
+    });
+    tray.on_pause(|| with_app(|app| app.admin_request(Request::Pause { hours: 24 })));
+    tray.on_resume(|| with_app(|app| app.admin_request(Request::Resume)));
+    tray.on_quit(|| {
+        let _ = slint::quit_event_loop();
+    });
+}
+
+fn connect_window(win: &MainWindow) {
+    win.on_refresh(|| with_app(App::refresh));
+    win.on_scan(|| with_app(|app| app.run_scan()));
+    win.on_clean(|| with_app(|app| app.run_clean()));
+    win.on_pause(|h| {
+        with_app(move |app| {
+            app.admin_request(Request::Pause {
+                hours: h.max(1) as u32,
+            })
+        })
+    });
+    win.on_resume(|| with_app(|app| app.admin_request(Request::Resume)));
+    win.on_save(|| with_app(App::save));
+    win.on_revert(|| {
+        with_app(|app| {
+            app.work = app.saved.clone();
+            app.push_config();
+            app.say("Modifiche annullate.", false);
+        })
+    });
+    win.on_level_changed(|i| {
+        with_app(move |app| {
+            app.work.level = Level::ALL[i.clamp(0, 2) as usize];
+            app.push_config();
+        })
+    });
+    win.on_provider_toggled(|i, on| {
+        with_app(move |app| {
+            let Some(row) = app.win.get_providers().row_data(i as usize) else {
+                return;
+            };
+            let id = row.id.to_string();
+            // Back to "follow the level" when the box matches the level again.
+            let mut probe = app.work.clone();
+            probe.providers.remove(&id);
+            let by_level = builtin_providers()
+                .iter()
+                .find(|p| p.id == id)
+                .is_some_and(|p| probe.is_enabled(p));
+            if by_level == on {
+                app.work.providers.remove(&id);
+            } else {
+                app.work.providers.insert(id, on);
+            }
+            app.push_config();
+        })
+    });
+    win.on_reset_providers(|| {
+        with_app(|app| {
+            app.work.providers.clear();
+            app.push_config();
+        })
+    });
+    win.on_schedule_edited(|| with_app(App::read_schedule));
+    win.on_select_rule(|i| with_app(move |app| app.select_rule(i)));
+    win.on_new_rule(|| with_app(|app| app.select_rule(-1)));
+    win.on_apply_rule(|| with_app(App::apply_rule));
+    win.on_delete_rule(|| with_app(App::delete_rule));
+    win.on_path_edited(|path| {
+        with_app(move |app| app.win.set_edit_is_system(!is_per_user_template(&path)))
+    });
+    win.on_test_rule(|| with_app(App::test_rule));
+    win.on_select_category(|i| with_app(move |app| app.show_largest(i)));
+}
+
+fn items(texts: impl IntoIterator<Item = String>) -> ModelRc<StandardListViewItem> {
+    let v: Vec<StandardListViewItem> = texts
+        .into_iter()
+        .map(|t| StandardListViewItem::from(SharedString::from(t)))
+        .collect();
+    ModelRc::new(VecModel::from(v))
+}
+
+fn rows(rows: Vec<Vec<String>>) -> ModelRc<ModelRc<StandardListViewItem>> {
+    let v: Vec<ModelRc<StandardListViewItem>> = rows.into_iter().map(items).collect();
+    ModelRc::new(VecModel::from(v))
+}
+
+fn level_label(level: Option<Level>) -> &'static str {
+    match level {
+        Some(Level::Light) => "da Leggero",
+        Some(Level::Standard) => "da Standard",
+        Some(Level::Deep) => "da Profondo",
+        None => "solo a mano",
+    }
+}
+
+fn split_patterns(s: &str) -> Vec<String> {
+    s.split([',', ';'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+fn ipc_error(e: &IpcError) -> String {
+    match e {
+        IpcError::NotRunning => "Il servizio OnlyClean non è in esecuzione.".into(),
+        other => format!("Servizio OnlyClean: {other}."),
+    }
+}
+
+impl App {
+    fn say(&self, text: &str, error: bool) {
+        self.win.set_message(text.into());
+        self.win.set_message_is_error(error);
+    }
+
+    fn is_admin(&self) -> bool {
+        self.status.as_ref().is_some_and(|s| s.caller_is_admin)
+    }
+
+    fn open(&mut self) {
+        let _ = self.win.show();
+        self.win.window().set_minimized(false);
+    }
+
+    // ------------------------------------------------------------ status
+
+    fn refresh(&mut self) {
+        if self.refreshing {
+            return;
+        }
+        self.refreshing = true;
+        spawn(
+            self,
+            || {
+                let status = onlyclean_ipc::call(&Request::Status);
+                let config = onlyclean_ipc::call(&Request::GetConfig);
+                let history = onlyclean_ipc::call(&Request::History { limit: 200 });
+                let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+                let space = fsx::free_space(&PathBuf::from(format!("{drive}\\")));
+                (status, config, history, drive, space)
+            },
+            |app, (status, config, history, drive, space)| {
+                app.refreshing = false;
+                app.win.set_free_space(match space {
+                    Some((free, total)) => format!(
+                        "Spazio libero sul disco {drive} {} di {}",
+                        format_bytes(free),
+                        format_bytes(total)
+                    )
+                    .into(),
+                    None => SharedString::new(),
+                });
+                match status {
+                    Ok(Response::Status(s)) => app.on_status(s),
+                    Ok(other) => app.on_disconnected(format!("Risposta inattesa: {other:?}")),
+                    Err(e) => app.on_disconnected(ipc_error(&e)),
+                }
+                if let Ok(Response::Config { config }) = config
+                    && app.saved != config
+                {
+                    let editing = app.work != app.saved;
+                    app.saved = config;
+                    if !editing {
+                        app.work = app.saved.clone();
+                    }
+                    app.push_config();
+                }
+                if let Ok(Response::History { runs }) = history {
+                    app.push_history(&runs);
+                }
+            },
+        );
+    }
+
+    fn on_disconnected(&mut self, why: String) {
+        self.status = None;
+        self.win.set_connected(false);
+        self.win.set_is_admin(false);
+        self.win.set_busy(false);
+        self.tray.set_busy(false);
+        self.win
+            .set_status_facts(ModelRc::new(VecModel::from(vec![Fact {
+                label: "Stato".into(),
+                value: why.clone().into(),
+            }])));
+        self.tray
+            .set_tip("OnlyClean: servizio non raggiungibile".into());
+        self.say(&why, true);
+    }
+
+    fn on_status(&mut self, s: Status) {
+        let fact = |label: &str, value: String| Fact {
+            label: label.into(),
+            value: value.into(),
+        };
+        let mut facts = vec![
+            fact("Stato", format!("in esecuzione, versione {}", s.version)),
+            fact(
+                "Utente",
+                format!(
+                    "{}{}",
+                    s.caller,
+                    if s.caller_is_admin {
+                        " (amministratore)"
+                    } else {
+                        ""
+                    }
+                ),
+            ),
+            fact(
+                "Pulizia in corso",
+                if s.busy { "sì" } else { "no" }.to_string(),
+            ),
+            fact(
+                "Pulizie automatiche",
+                match s.paused_until {
+                    Some(t) => format!("in pausa fino al {}", win::local_time(t)),
+                    None => "attive".into(),
+                },
+            ),
+        ];
+        let last = s.last_run.as_ref().map(run_line);
+        facts.push(fact(
+            "Ultima pulizia",
+            last.clone().unwrap_or_else(|| "nessuna".into()),
+        ));
+        facts.push(fact("Configurazione", s.config_path.clone()));
+        if s.protocol != PROTOCOL_VERSION {
+            facts.push(fact(
+                "Attenzione",
+                format!(
+                    "protocollo del servizio {} diverso da quello della tray {PROTOCOL_VERSION}: aggiorna OnlyClean",
+                    s.protocol
+                ),
+            ));
+        }
+        self.win
+            .set_status_facts(ModelRc::new(VecModel::from(facts)));
+        self.win.set_connected(true);
+        self.win.set_is_admin(s.caller_is_admin);
+        self.win.set_busy(s.busy);
+        self.win.set_paused(s.paused_until.is_some());
+        self.tray.set_busy(s.busy);
+        self.tray.set_paused(s.paused_until.is_some());
+        let tip = match (&s.paused_until, &s.last_run) {
+            (Some(_), _) => "OnlyClean: pulizie automatiche in pausa".to_string(),
+            (None, Some(r)) => format!(
+                "OnlyClean: ultima pulizia {}, liberati {}",
+                win::local_time(r.started),
+                format_bytes(r.deleted_bytes)
+            ),
+            (None, None) => "OnlyClean".to_string(),
+        };
+        self.tray
+            .set_tip(tip.chars().take(120).collect::<String>().into());
+        if self.win.get_message_is_error() || self.first_status {
+            self.say("", false);
+        }
+
+        // Notify runs that finished since the last look (not at startup).
+        let started = s.last_run.as_ref().map(|r| r.started);
+        if !self.first_status
+            && started.is_some()
+            && started != self.last_seen_run
+            && let Some(r) = &s.last_run
+            && !r.dry_run
+        {
+            win::toast(
+                &format!("Pulizia completata ({})", r.trigger.label()),
+                &format!(
+                    "Liberati {} in {} file{}",
+                    format_bytes(r.deleted_bytes),
+                    r.deleted_files,
+                    if r.locked_files > 0 {
+                        format!(", {} in uso", r.locked_files)
+                    } else {
+                        String::new()
+                    }
+                ),
+            );
+        }
+        self.last_seen_run = started;
+        self.first_status = false;
+        self.status = Some(s);
+    }
+
+    fn push_history(&self, runs: &[RunSummary]) {
+        self.win.set_history_rows(rows(
+            runs.iter()
+                .map(|r| {
+                    vec![
+                        win::local_time(r.started),
+                        r.trigger.label().to_string(),
+                        r.scope.clone(),
+                        format_bytes(r.deleted_bytes),
+                        r.deleted_files.to_string(),
+                        r.errors.to_string(),
+                    ]
+                })
+                .collect(),
+        ));
+    }
+
+    // ------------------------------------------------------------ runs
+
+    fn run_request(&self) -> RunRequest {
+        RunRequest {
+            level: None,
+            only: Vec::new(),
+            all_users: self.is_admin() && self.win.get_all_users(),
+        }
+    }
+
+    fn run_scan(&mut self) {
+        let request = Request::Scan(self.run_request());
+        self.say("Analisi in corso...", false);
+        spawn(
+            self,
+            move || onlyclean_ipc::call(&request),
+            |app, result| app.on_run_result(result, true),
+        );
+    }
+
+    fn run_clean(&mut self) {
+        let request = Request::Clean(self.run_request());
+        self.say("Pulizia in corso...", false);
+        self.tray.set_busy(true);
+        spawn(
+            self,
+            move || onlyclean_ipc::call(&request),
+            |app, result| {
+                app.on_run_result(result, false);
+                app.refresh();
+            },
+        );
+    }
+
+    fn on_run_result(&mut self, result: Result<Response, IpcError>, scan: bool) {
+        match result {
+            Ok(Response::Report(report)) => {
+                self.say(
+                    &if scan {
+                        format!(
+                            "Analisi completata: {} in {} file.",
+                            format_bytes(report.total_bytes()),
+                            report.total_files()
+                        )
+                    } else {
+                        format!(
+                            "Pulizia completata: liberati {} in {} file.",
+                            format_bytes(report.deleted_bytes()),
+                            report.deleted_files()
+                        )
+                    },
+                    false,
+                );
+                self.push_report(report);
+            }
+            Ok(Response::Busy) => self.say("Il servizio sta già pulendo: riprova tra poco.", true),
+            Ok(Response::Denied { message }) => {
+                self.say(&format!("Non consentito: {message}"), true)
+            }
+            Ok(Response::Error { message }) => self.say(&message, true),
+            Ok(other) => self.say(&format!("Risposta inattesa: {other:?}"), true),
+            Err(e) => self.say(&ipc_error(&e), true),
+        }
+    }
+
+    fn push_report(&mut self, report: Report) {
+        self.win.set_preview_summary(
+            format!(
+                "{}: {} in {} file{}",
+                if report.dry_run { "Analisi" } else { "Pulizia" },
+                format_bytes(report.total_bytes()),
+                report.total_files(),
+                if report.dry_run {
+                    String::new()
+                } else {
+                    format!(", liberati {}", format_bytes(report.deleted_bytes()))
+                }
+            )
+            .into(),
+        );
+        self.win.set_preview_rows(rows(
+            report
+                .categories
+                .iter()
+                .map(|c| {
+                    vec![
+                        c.name.clone(),
+                        c.files.to_string(),
+                        format_bytes(c.bytes),
+                        if report.dry_run {
+                            "-".into()
+                        } else {
+                            format_bytes(c.deleted_bytes)
+                        },
+                        c.locked_files.to_string(),
+                        c.error_count.to_string(),
+                    ]
+                })
+                .collect(),
+        ));
+        let notes: Vec<SharedString> = report.notes.iter().map(|n| n.into()).collect();
+        self.win
+            .set_preview_notes(ModelRc::new(VecModel::from(notes)));
+        self.win.set_largest_files(items(Vec::new()));
+        self.win.set_preview_selected(-1);
+        self.report = Some(report);
+    }
+
+    fn show_largest(&self, index: i32) {
+        let files = self
+            .report
+            .as_ref()
+            .and_then(|r| r.categories.get(usize::try_from(index).ok()?))
+            .map(|c| {
+                if c.largest.is_empty() && c.files > 0 {
+                    vec!["(nomi dei file non disponibili per questa categoria)".to_string()]
+                } else {
+                    c.largest
+                        .iter()
+                        .map(|(p, s)| format!("{:>10}   {p}", format_bytes(*s)))
+                        .collect()
+                }
+            })
+            .unwrap_or_default();
+        self.win.set_largest_files(items(files));
+    }
+
+    // ------------------------------------------------------------ settings
+
+    /// Requests that need an elevated administrator: sent directly when we
+    /// already are one, otherwise through an elevated copy (UAC prompt).
+    fn admin_request(&mut self, request: Request) {
+        let direct = self.is_admin();
+        self.say(
+            if direct {
+                "Invio al servizio..."
+            } else {
+                "Conferma di amministratore richiesta (UAC)..."
+            },
+            false,
+        );
+        let saved_config = match &request {
+            Request::SetConfig { config } => Some(config.clone()),
+            _ => None,
+        };
+        spawn(
+            self,
+            move || {
+                if direct {
+                    match onlyclean_ipc::call(&request) {
+                        Ok(Response::Ok) => Ok(()),
+                        Ok(Response::Denied { message }) => {
+                            Err(format!("non consentito: {message}"))
+                        }
+                        Ok(Response::Error { message }) => Err(message),
+                        Ok(other) => Err(format!("risposta inattesa: {other:?}")),
+                        Err(e) => Err(ipc_error(&e)),
+                    }
+                } else {
+                    win::run_elevated(&request)
+                }
+            },
+            move |app, result| {
+                match result {
+                    Ok(()) => {
+                        if let Some(config) = saved_config {
+                            app.saved = config;
+                            app.push_config();
+                            app.say("Impostazioni salvate.", false);
+                        } else {
+                            app.say("Fatto.", false);
+                        }
+                    }
+                    Err(e) => app.say(&format!("Non riuscito: {e}"), true),
+                }
+                app.refresh();
+            },
+        );
+    }
+
+    fn save(&mut self) {
+        self.read_schedule();
+        if let Err(e) = self.work.validate() {
+            return self.say(&e.to_string(), true);
+        }
+        self.admin_request(Request::SetConfig {
+            config: self.work.clone(),
+        });
+    }
+
+    fn read_schedule(&mut self) {
+        let w = &self.win;
+        let t = &mut self.work.triggers;
+        t.on_boot = w.get_on_boot();
+        t.on_logon = w.get_on_logon();
+        t.interval_hours = w
+            .get_interval_on()
+            .then(|| w.get_interval_hours().clamp(1, 720) as u32);
+        t.low_disk_free_percent = w
+            .get_low_disk_on()
+            .then(|| w.get_low_disk_percent().clamp(1, 90) as u8);
+        self.work.schedule_locked_on_reboot = w.get_locked_on_reboot();
+        self.win.set_dirty(self.work != self.saved);
+    }
+
+    /// Shows `work` in the settings tabs.
+    fn push_config(&self) {
+        let c = &self.work;
+        let w = &self.win;
+        w.set_level(Level::ALL.iter().position(|l| *l == c.level).unwrap_or(1) as i32);
+        let providers: Vec<ProviderRow> = builtin_providers()
+            .iter()
+            .map(|p| ProviderRow {
+                id: p.id.clone().into(),
+                name: p.name.clone().into(),
+                description: p.description.clone().into(),
+                scope: if p.scope == Scope::System {
+                    "sistema"
+                } else {
+                    "per utente"
+                }
+                .into(),
+                level: level_label(p.min_level).into(),
+                enabled: c.is_enabled(p),
+                overridden: c.providers.contains_key(&p.id),
+            })
+            .collect();
+        w.set_providers(ModelRc::new(VecModel::from(providers)));
+        w.set_locked_on_reboot(c.schedule_locked_on_reboot);
+        w.set_on_boot(c.triggers.on_boot);
+        w.set_on_logon(c.triggers.on_logon);
+        w.set_interval_on(c.triggers.interval_hours.is_some());
+        w.set_interval_hours(c.triggers.interval_hours.unwrap_or(24) as i32);
+        w.set_low_disk_on(c.triggers.low_disk_free_percent.is_some());
+        w.set_low_disk_percent(i32::from(c.triggers.low_disk_free_percent.unwrap_or(10)));
+        w.set_rules_items(items(
+            c.custom_rules
+                .iter()
+                .map(|r| format!("{}{}", if r.enabled { "" } else { "(off) " }, r.name)),
+        ));
+        if w.get_selected_rule() >= c.custom_rules.len() as i32 {
+            w.set_selected_rule(-1);
+        }
+        w.set_dirty(self.work != self.saved);
+    }
+
+    // ------------------------------------------------------------ rules
+
+    fn select_rule(&mut self, index: i32) {
+        let rule = usize::try_from(index)
+            .ok()
+            .and_then(|i| self.work.custom_rules.get(i).cloned());
+        let w = &self.win;
+        w.set_selected_rule(if rule.is_some() { index } else { -1 });
+        let r = rule.unwrap_or_default();
+        w.set_edit_name(r.name.clone().into());
+        w.set_edit_path(r.path.clone().into());
+        w.set_edit_enabled(r.enabled);
+        w.set_edit_include(r.include.join(", ").into());
+        w.set_edit_exclude(r.exclude.join(", ").into());
+        w.set_edit_min_age_days(r.min_age_days.min(i32::MAX as u32) as i32);
+        w.set_edit_min_size_kb(r.min_size_kb.min(i32::MAX as u64) as i32);
+        w.set_edit_recursive(r.recursive);
+        w.set_edit_remove_empty_dirs(r.remove_empty_dirs);
+        w.set_edit_action(match r.action {
+            Action::Delete => 0,
+            Action::RecycleBin => 1,
+            Action::ReportOnly => 2,
+        });
+        w.set_edit_allow_users(r.allow_users);
+        w.set_edit_is_system(!r.path.is_empty() && !is_per_user_template(&r.path));
+        w.set_rule_test_result(SharedString::new());
+        w.set_rule_test_files(items(Vec::new()));
+    }
+
+    fn editor_rule(&self) -> CustomRule {
+        let w = &self.win;
+        let path = w.get_edit_path().trim().to_string();
+        CustomRule {
+            name: w.get_edit_name().trim().to_string(),
+            enabled: w.get_edit_enabled(),
+            include: split_patterns(&w.get_edit_include()),
+            exclude: split_patterns(&w.get_edit_exclude()),
+            min_age_days: w.get_edit_min_age_days().max(0) as u32,
+            min_size_kb: w.get_edit_min_size_kb().max(0) as u64,
+            recursive: w.get_edit_recursive(),
+            remove_empty_dirs: w.get_edit_remove_empty_dirs(),
+            action: match w.get_edit_action() {
+                0 => Action::Delete,
+                1 => Action::RecycleBin,
+                _ => Action::ReportOnly,
+            },
+            allow_users: w.get_edit_allow_users() && !is_per_user_template(&path),
+            path,
+        }
+    }
+
+    fn apply_rule(&mut self) {
+        let rule = self.editor_rule();
+        let mut next = self.work.clone();
+        let selected = usize::try_from(self.win.get_selected_rule()).ok();
+        let index = match selected {
+            Some(i) if i < next.custom_rules.len() => {
+                next.custom_rules[i] = rule;
+                i
+            }
+            _ => {
+                next.custom_rules.push(rule);
+                next.custom_rules.len() - 1
+            }
+        };
+        if let Err(e) = next.validate() {
+            return self.say(&e.to_string(), true);
+        }
+        self.work = next;
+        self.push_config();
+        self.win.set_selected_rule(index as i32);
+        self.say(
+            "Regola pronta: premi \"Salva impostazioni\" per applicarla.",
+            false,
+        );
+    }
+
+    fn delete_rule(&mut self) {
+        if let Ok(i) = usize::try_from(self.win.get_selected_rule())
+            && i < self.work.custom_rules.len()
+        {
+            self.work.custom_rules.remove(i);
+            self.push_config();
+            self.select_rule(-1);
+        }
+    }
+
+    /// Lists the files the rule in the editor matches, with the user's own
+    /// rights and without deleting anything.
+    fn test_rule(&mut self) {
+        let rule = self.editor_rule();
+        if rule.path.is_empty() {
+            return self.say("Indica la cartella da provare.", true);
+        }
+        let provider: ProviderDef = CustomRule {
+            action: Action::ReportOnly,
+            ..rule
+        }
+        .to_provider();
+        self.win.set_rule_test_result("Prova in corso...".into());
+        spawn(
+            self,
+            move || onlyclean_engine::run(&[provider], &Options::new(true, Target::CurrentUser)),
+            |app, report| {
+                let Some(c) = report.categories.first() else {
+                    app.win.set_rule_test_result(
+                        report
+                            .notes
+                            .first()
+                            .cloned()
+                            .unwrap_or_else(|| "Nessun risultato.".into())
+                            .into(),
+                    );
+                    return;
+                };
+                let mut text = format!(
+                    "{} file, {} in {} cartelle.",
+                    c.files,
+                    format_bytes(c.bytes),
+                    c.roots.len()
+                );
+                if c.roots.is_empty() && c.refused.is_empty() {
+                    text.push_str(" La cartella non esiste.");
+                }
+                for r in &c.refused {
+                    text.push_str(&format!(" Rifiutata dalla protezione: {r}."));
+                }
+                if c.error_count > 0 {
+                    text.push_str(&format!(" {} errori (permessi?).", c.error_count));
+                }
+                app.win.set_rule_test_result(text.into());
+                app.win.set_rule_test_files(items(
+                    c.largest
+                        .iter()
+                        .map(|(p, s)| format!("{:>10}   {p}", format_bytes(*s))),
+                ));
+            },
+        );
+    }
+}
+
+fn run_line(r: &RunSummary) -> String {
+    format!(
+        "{} ({}, {}): liberati {} in {} file{}",
+        win::local_time(r.started),
+        r.trigger.label(),
+        r.scope,
+        format_bytes(r.deleted_bytes),
+        r.deleted_files,
+        if r.errors > 0 {
+            format!(", {} errori", r.errors)
+        } else {
+            String::new()
+        }
+    )
+}

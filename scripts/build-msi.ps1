@@ -17,7 +17,7 @@ try {
     if (-not $version) { throw 'versione non trovata in Cargo.toml' }
 
     if (-not $SkipCargo) {
-        cargo build --release --locked -p onlyclean-cli -p onlyclean-service
+        cargo build --release --locked -p onlyclean-cli -p onlyclean-service -p onlyclean-tray
         if ($LASTEXITCODE) { throw 'cargo build non riuscito' }
     }
 

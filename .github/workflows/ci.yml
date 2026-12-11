@@ -29,3 +29,4 @@ jobs:
             artifacts/*.msi
             target/release/onlyclean.exe
             target/release/onlyclean-service.exe
+            target/release/onlyclean-tray.exe

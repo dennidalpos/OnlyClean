@@ -13,6 +13,7 @@ Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e
 | `crates/ipc` (`onlyclean-ipc`) | Protocollo tra servizio e client sulla named pipe `\\.\pipe\OnlyClean`. |
 | `crates/service` (`onlyclean-service`) | Servizio Windows (LocalSystem): trigger, pipe, storico, log. |
 | `crates/cli` (`onlyclean`) | Riga di comando: anteprima, pulizia, elenco categorie, configurazione, comandi al servizio. |
+| `crates/tray` (`onlyclean-tray`) | Icona nell'area di notifica e finestra delle impostazioni (Slint), per utente e senza privilegi. |
 
 ## Installazione (MSI)
 
@@ -23,7 +24,8 @@ msiexec /x OnlyClean-0.1.1-x64.msi /qn                  # disinstallazione
 ```
 
 L'MSI:
-- copia `onlyclean.exe` e `onlyclean-service.exe` in `C:\Program Files\OnlyClean` e aggiunge la cartella al `PATH` di sistema;
+- copia `onlyclean.exe`, `onlyclean-service.exe` e `onlyclean-tray.exe` in `C:\Program Files\OnlyClean` e aggiunge la cartella al `PATH` di sistema;
+- avvia la tray a ogni accesso (`HKLM\...\Run`) e crea il collegamento **OnlyClean** nel menu Start (apre la finestra);
 - installa e avvia il servizio `OnlyClean` (LocalSystem, avvio automatico, riavvio automatico dopo 60 s in caso di arresto anomalo);
 - registra l'origine `OnlyClean` nel Registro eventi;
 - crea `%ProgramData%\OnlyClean` già con i permessi protetti, prima che il servizio parta;
@@ -64,6 +66,17 @@ onlyclean service apply config.toml    # amministratore
 onlyclean service pause --hours 24     # amministratore
 onlyclean service resume               # amministratore
 ```
+
+## Tray e finestra
+
+`onlyclean-tray` gira per ogni utente, senza privilegi, e passa sempre dal servizio: non elimina mai nulla da sola.
+
+- **Icona**: clic per aprire la finestra; menu con Pulisci ora, Analizza, Pausa per 24 ore / Riprendi, Esci. Il tooltip mostra l'ultima pulizia.
+- **Notifiche**: a fine pulizia (anche automatica) una notifica di Windows riporta lo spazio liberato.
+- **Finestra**: Panoramica (stato del servizio, spazio libero, Analizza/Pulisci, pausa), Livelli e categorie, Pianificazione, Cartelle personalizzate (editor delle regole e "Prova regola", che elenca i file trovati con i permessi dell'utente senza eliminare nulla), Anteprima (per categoria e file più grandi), Storico, Informazioni.
+- **Amministratore**: salvare le impostazioni, mettere in pausa o riprendere richiede un amministratore elevato. Se la tray non lo è, rilancia sé stessa con UAC solo per quella richiesta; la richiesta viaggia sulla riga di comando (visibile nei dettagli di UAC), non in un file.
+- **Un'istanza per sessione**: avviare di nuovo la tray (es. dal menu Start) apre la finestra di quella già attiva.
+- Sviluppo: `cargo run -p onlyclean-tray -- --open`; con il servizio in console serve `$env:ONLYCLEAN_DEV_PIPE = '1'` (solo build debug).
 
 ## Livelli
 
