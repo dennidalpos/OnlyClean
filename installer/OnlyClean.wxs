@@ -5,8 +5,12 @@
   Public properties:
     LEVEL = light | standard | deep   cleaning level used while no config.toml
                                       exists (default: standard, kept on upgrade)
+    LAUNCHTRAY = 0 | 1                start the tray when the install ends:
+                                      interactive installs do unless LAUNCHTRAY=0,
+                                      /qn and /qb only with LAUNCHTRAY=1
   Examples:
     msiexec /i OnlyClean-0.1.0-x64.msi /qn LEVEL=light
+    msiexec /i OnlyClean-0.1.0-x64.msi /qn LAUNCHTRAY=1
     msiexec /x OnlyClean-0.1.0-x64.msi /qn
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
@@ -131,6 +135,30 @@
     <!-- The tray must not hold its files during an upgrade or uninstall. -->
     <util:CloseApplication Id="CloseTray" Target="onlyclean-tray.exe" CloseMessage="yes"
                            TerminateProcess="0" RebootPrompt="no" />
+
+    <!-- Tray started when the install ends, so the icon shows up without a
+         new logon. It must run unelevated, as the user who installed.
+         Interactive: from the Finish button of the last page, in the
+         unelevated UI process. Never on uninstall (Installed is set) or
+         after a failure (that ends on another page). -->
+    <Property Id="WixShellExecTarget" Value="[#TrayExe]" />
+    <CustomAction Id="LaunchTrayUI" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec"
+                  Impersonate="yes" Return="ignore" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchTrayUI"
+               Condition="NOT Installed AND LAUNCHTRAY&lt;&gt;&quot;0&quot;" />
+    </UI>
+    <!-- /qn and /qb: only with LAUNCHTRAY=1. The installer runs elevated
+         here, so explorer.exe starts the tray: it hands the launch to the
+         running shell, which starts it unelevated. Skipped as LocalSystem
+         (deployment tools), whose session has no desktop user. -->
+    <CustomAction Id="LaunchTraySilent" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[WindowsFolder]explorer.exe&quot; &quot;[#TrayExe]&quot;"
+                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchTraySilent" After="InstallFinalize"
+              Condition="LAUNCHTRAY=&quot;1&quot; AND UILevel&lt;5 AND NOT (REMOVE~=&quot;ALL&quot;) AND UserSID&lt;&gt;&quot;S-1-5-18&quot;" />
+    </InstallExecuteSequence>
 
     <ComponentGroup Id="Machine">
       <!-- Event log source; onlyclean-service.exe embeds its own message
