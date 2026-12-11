@@ -3,3 +3,4 @@
 *.msi
 *.wixpdb
 /.wix
+*.log
