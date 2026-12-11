@@ -1,0 +1,16 @@
+# Line endings: LF in the repository and in the checkout, whatever
+# core.autocrlf says, except for the files Windows tools expect in CRLF.
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.wxs text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+*.ico binary
+*.png binary
+*.jpg binary
+*.msi binary
+*.rtf binary
+*.ttf binary
+*.otf binary
