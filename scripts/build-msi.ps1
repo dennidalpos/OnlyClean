@@ -28,12 +28,26 @@ try {
         dotnet wix extension add WixToolset.Util.wixext/5.0.2
         if ($LASTEXITCODE) { throw 'estensione WiX Util non installata' }
     }
+    if (-not (Test-Path .wix\extensions\WixToolset.UI.wixext\5.0.2)) {
+        dotnet wix extension add WixToolset.UI.wixext/5.0.2
+        if ($LASTEXITCODE) { throw 'estensione WiX UI non installata' }
+    }
+
+    # License.rtf for the WixUI license page, generated from LICENSE so the
+    # repository keeps a single copy of the text.
+    $rtfBody = (Get-Content LICENSE -Raw) -replace '\r', '' -replace '\\', '\\' -replace '\{', '\{' -replace '\}', '\}' -replace '\n', "\par`n"
+    $rtf = "{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0\fswiss Segoe UI;}}\f0\fs18 $rtfBody}"
+    New-Item -ItemType Directory -Force .wix | Out-Null
+    Set-Content .wix\License.rtf $rtf -Encoding ascii -NoNewline
 
     New-Item -ItemType Directory -Force artifacts | Out-Null
     $msi = "artifacts\OnlyClean-$version-x64.msi"
     dotnet wix build installer\OnlyClean.wxs `
         -arch x64 `
         -ext WixToolset.Util.wixext `
+        -ext WixToolset.UI.wixext `
+        -d "LicenseRtf=$root\.wix\License.rtf" `
+        -d "LicenseTxt=$root\LICENSE" `
         -d "Version=$version" `
         -d "BinDir=$root\target\release" `
         -culture it-IT `

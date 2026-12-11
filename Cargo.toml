@@ -5,6 +5,8 @@ members = ["crates/core", "crates/engine", "crates/ipc", "crates/service", "crat
 [workspace.package]
 version = "0.1.2"
 edition = "2024"
+license = "MIT"
+authors = ["Danny Perondi"]
 # repository = "https://github.com/dennidalpos/onlyclean"
 
 [workspace.lints.rust]

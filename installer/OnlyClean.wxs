@@ -10,10 +10,11 @@
     msiexec /x OnlyClean-0.1.0-x64.msi /qn
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
 
   <Package Name="OnlyClean"
-           Manufacturer="OnlyClean"
+           Manufacturer="Danny Perondi"
            Version="$(Version)"
            UpgradeCode="5E0C1B7A-3D2F-4C8E-9A61-0B7D4E2F9C13"
            Scope="perMachine"
@@ -26,8 +27,12 @@
     <MediaTemplate EmbedCab="yes" />
 
     <Property Id="ARPCOMMENTS" Value="Pulizia di file temporanei e cache di Windows" />
-    <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="ARPNOREPAIR" Value="1" />
+
+    <!-- One page with the MIT license and Install; /qn shows nothing.
+         WixUI_Minimal also sets ARPNOMODIFY. -->
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(LicenseRtf)" />
 
     <!-- Windows build number: 14393 = Windows 10 1607 / Windows Server 2016. -->
     <Property Id="WINBUILD">
@@ -63,6 +68,10 @@
         <!-- `onlyclean` from any prompt. -->
         <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set"
                      System="yes" Permanent="no" />
+      </Component>
+
+      <Component Id="License">
+        <File Id="LicenseTxt" Source="$(LicenseTxt)" Name="LICENSE.txt" KeyPath="yes" />
       </Component>
 
       <Component Id="Service">

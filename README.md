@@ -140,3 +140,8 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build --release -p onlyclean-cli
 ```
+
+## Licenza
+
+MIT, vedi [LICENSE](LICENSE). Copyright (c) 2026 Danny Perondi. L'MSI mostra la licenza nella finestra di installazione e la copia in `C:\Program Files\OnlyClean\LICENSE.txt`.
+
