@@ -20,8 +20,10 @@ jobs:
       - name: Test
         run: cargo test --workspace
       - name: Release build
-        run: cargo build --release -p onlyclean-cli
+        run: cargo build --release -p onlyclean-cli -p onlyclean-service
       - uses: actions/upload-artifact@v4
         with:
-          name: onlyclean-cli
-          path: target/release/onlyclean.exe
+          name: onlyclean
+          path: |
+            target/release/onlyclean.exe
+            target/release/onlyclean-service.exe

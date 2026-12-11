@@ -1,0 +1,13 @@
+[package]
+name = "onlyclean-ipc"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+onlyclean-core = { version = "0.1.0", path = "../core" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+
+[lints]
+workspace = true

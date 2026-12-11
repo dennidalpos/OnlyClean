@@ -2,8 +2,9 @@
 
 1. **Fondamenta** — workspace Cargo, CI, `onlyclean-core` (config, livelli, regole). ✅
 2. **Motore + CLI** — categorie integrate, protezione percorsi, anteprima/pulizia, `onlyclean`. ✅
-3. **Servizio Windows** (`onlyclean-service`, LocalSystem, avvio automatico) — trigger all'avvio, al logon (`SERVICE_CONTROL_SESSIONCHANGE`), a intervalli e con poco spazio libero; Event Log; IPC su named pipe con ACL (impostazioni di macchina solo per gli amministratori).
-4. **Tray + interfaccia Slint** (`onlyclean-tray`, senza privilegi) — Panoramica, Livelli e categorie, Pianificazione, Cartelle personalizzate, Anteprima, Registro, Storico.
+3. **Servizio Windows** (`onlyclean-service`, LocalSystem, avvio automatico) — trigger all'avvio, al logon (`SERVICE_CONTROL_SESSIONCHANGE`), a intervalli e con poco spazio libero; Event Log; IPC su named pipe con ACL (impostazioni di macchina solo per gli amministratori). ✅
+   - Da verificare su macchina reale da amministratore: `install`, trigger all'avvio e al logon come LocalSystem, Registro eventi.
+4. **Tray + interfaccia Slint** (`onlyclean-tray`, senza privilegi) — Panoramica, Livelli e categorie, Pianificazione, Cartelle personalizzate, Anteprima, Registro, Storico. Salvare le impostazioni richiede un amministratore elevato: la tray rilancia sé stessa con UAC solo per quell'azione.
 5. **Registro (solo a richiesta)** — categorie conservative (disinstallazioni orfane, App Paths inesistenti, MRU, SharedDLLs mancanti, associazioni a eseguibili mancanti), anteprima obbligatoria, backup `.reg`, ripristino. Mai `HKLM\SYSTEM`, driver, servizi, COM.
 6. **Installer MSI (WiX)** — servizio, tray all'avvio, ACL su `%ProgramData%\OnlyClean`, installazione silenziosa con proprietà per il livello, disinstallazione pulita.
 7. Pubblicazione e firma del codice.

@@ -11,9 +11,11 @@ use context::{Profile, expand_template, resolve_wildcards};
 use guard::Guard;
 use onlyclean_core::{Action, CategoryReport, Filter, Kind, ProviderDef, Report, Scope};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 /// Whose profiles the per-user categories clean.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     /// Only the account running the process.
     CurrentUser,
@@ -21,6 +23,8 @@ pub enum Target {
     AllUsers,
     /// No profile: system categories only (e.g. at boot, if chosen).
     SystemOnly,
+    /// These profiles only (e.g. the user who just logged on).
+    Profiles(Vec<Profile>),
 }
 
 #[derive(Debug, Clone)]
@@ -28,6 +32,19 @@ pub struct Options {
     pub dry_run: bool,
     pub target: Target,
     pub schedule_locked_on_reboot: bool,
+    /// Set to true to stop as soon as possible (service shutdown).
+    pub cancel: Option<Arc<AtomicBool>>,
+}
+
+impl Options {
+    pub fn new(dry_run: bool, target: Target) -> Options {
+        Options {
+            dry_run,
+            target,
+            schedule_locked_on_reboot: false,
+            cancel: None,
+        }
+    }
 }
 
 /// One concrete folder to process.
@@ -44,7 +61,7 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         ..Report::default()
     };
 
-    let mut target = options.target;
+    let mut target = options.target.clone();
     if target == Target::AllUsers && !elevated {
         report.notes.push(
             "Tutti gli utenti richiede privilegi di amministratore: pulito solo l'utente corrente."
@@ -52,19 +69,25 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         );
         target = Target::CurrentUser;
     }
-    let profiles: Vec<Profile> = match target {
+    let profiles: Vec<Profile> = match &target {
         Target::CurrentUser => Profile::current().into_iter().collect(),
         Target::AllUsers => context::all_profiles(),
         Target::SystemOnly => Vec::new(),
+        Target::Profiles(p) => p.clone(),
     };
     let guard = Guard::new(&profiles);
     let run_opts = RunOptions {
         dry_run: options.dry_run,
         schedule_locked_on_reboot: options.schedule_locked_on_reboot && elevated,
+        cancel: options.cancel.clone(),
     };
 
     let mut skipped_system = Vec::new();
     for provider in providers {
+        if run_opts.cancelled() {
+            report.notes.push("Interrotto prima del termine.".into());
+            break;
+        }
         // Built-in system categories are pointless without elevation; custom
         // folders run with whatever access the caller has.
         if provider.builtin && provider.scope == Scope::System && !elevated {
@@ -76,7 +99,7 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         }
         let mut cat = CategoryReport::new(&provider.id, &provider.name);
         match provider.kind {
-            Kind::RecycleBin => recycle_bin(target, &profiles, &guard, &run_opts, &mut cat),
+            Kind::RecycleBin => recycle_bin(&target, &profiles, &guard, &run_opts, &mut cat),
             Kind::Folders => {
                 let matcher = match Matcher::new(&provider.filter) {
                     Ok(m) => m,
@@ -143,13 +166,13 @@ fn jobs(provider: &ProviderDef, profiles: &[Profile], cat: &mut CategoryReport) 
 }
 
 fn recycle_bin(
-    target: Target,
+    target: &Target,
     profiles: &[Profile],
     guard: &Guard,
     opts: &RunOptions,
     cat: &mut CategoryReport,
 ) {
-    if target == Target::CurrentUser {
+    if *target == Target::CurrentUser {
         cat.roots
             .push("Cestino dell'utente corrente (tutti i dischi)".into());
         let Some((bytes, items)) = fsx::recycle_bin_query() else {

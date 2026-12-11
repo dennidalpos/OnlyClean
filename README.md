@@ -2,7 +2,7 @@
 
 Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e Windows Server 2016–2025 (x64).
 
-> Stato: **fasi 1–2** — modello, motore di pulizia e riga di comando. Servizio, icona nel tray, interfaccia, pulizia del registro e installer MSI arrivano nelle fasi successive (vedi [docs/ROADMAP.md](docs/ROADMAP.md)).
+> Stato: **fasi 1–3** — modello, motore di pulizia, riga di comando e servizio Windows. Icona nel tray, interfaccia, pulizia del registro e installer MSI arrivano nelle fasi successive (vedi [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Struttura
 
@@ -10,7 +10,32 @@ Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e
 |---|---|
 | `crates/core` (`onlyclean-core`) | Livelli, categorie integrate, regole personalizzate, configurazione TOML, report. Nessun I/O di sistema. |
 | `crates/engine` (`onlyclean-engine`) | Profili utente, espansione `%VAR%` e `*`, protezione dei percorsi, scansione e pulizia. |
-| `crates/cli` (`onlyclean`) | Riga di comando: anteprima, pulizia, elenco categorie, configurazione. |
+| `crates/ipc` (`onlyclean-ipc`) | Protocollo tra servizio e client sulla named pipe `\\.\pipe\OnlyClean`. |
+| `crates/service` (`onlyclean-service`) | Servizio Windows (LocalSystem): trigger, pipe, storico, log. |
+| `crates/cli` (`onlyclean`) | Riga di comando: anteprima, pulizia, elenco categorie, configurazione, comandi al servizio. |
+
+## Servizio
+
+```powershell
+onlyclean-service install      # da amministratore: registra, avvia, crea %ProgramData%\OnlyClean
+onlyclean-service uninstall    # da amministratore: ferma e rimuove (lascia configurazione e storico)
+onlyclean-service console --data-dir <cartella> [--boot] [--seconds N]   # prova in primo piano
+```
+
+- **Trigger** (sezione `[triggers]`): all'avvio di Windows (entro 15 minuti dall'accensione), all'accesso di ogni utente (solo le categorie del suo profilo, anche su Remote Desktop), ogni N ore, sotto una soglia di spazio libero su `%SystemDrive%` (al massimo ogni 6 ore).
+- **Dati**: `%ProgramData%\OnlyClean\` con permessi protetti (SYSTEM e Administrators scrittura, Users sola lettura): `config.toml`, `state.json`, `history.jsonl`, `logs\service.log`. Un `config.toml` il cui proprietario non è un amministratore viene ignorato.
+- **Registro eventi**: avvio, arresto, riepilogo di ogni pulizia, avvisi ed errori nel registro Applicazione, origine `OnlyClean`.
+- **Permessi sulla pipe**: chiunque abbia fatto l'accesso al PC può leggere stato, configurazione e storico e pulire il **proprio** profilo. Modificare le impostazioni, sospendere, pulire le categorie di sistema o tutti gli utenti richiede un **amministratore elevato** (con UAC, "Esegui come amministratore"). Il servizio riconosce il chiamante dalla pipe, mai dal contenuto del messaggio; le connessioni di rete sono rifiutate.
+
+```powershell
+onlyclean service status
+onlyclean service history --limit 20
+onlyclean service scan -v              # il tuo profilo + anteprima delle categorie di sistema
+onlyclean service clean [--all-users]
+onlyclean service apply config.toml    # amministratore
+onlyclean service pause --hours 24     # amministratore
+onlyclean service resume               # amministratore
+```
 
 ## Livelli
 

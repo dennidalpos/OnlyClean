@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
-use onlyclean_core::report::format_bytes;
+use onlyclean_core::report::{format_bytes, format_utc};
 use onlyclean_core::{Config, Level, Report, builtin_providers};
 use onlyclean_engine::{Options, Target, fsx};
 use std::io::Write;
@@ -75,6 +75,50 @@ enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// Talk to the running OnlyClean service.
+    Service {
+        #[command(subcommand)]
+        action: ServiceAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum ServiceAction {
+    /// Service state, last run and your permissions.
+    Status,
+    /// Recent runs.
+    History {
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+    },
+    /// Preview through the service (your profile, or --all-users).
+    Scan(ServiceRunArgs),
+    /// Clean through the service (your profile, or --all-users).
+    Clean(ServiceRunArgs),
+    /// Send the configuration file to the service (administrator).
+    Apply { file: PathBuf },
+    /// Suspend automatic runs (administrator).
+    Pause {
+        #[arg(long, default_value_t = 24)]
+        hours: u32,
+    },
+    /// Resume automatic runs (administrator).
+    Resume,
+}
+
+#[derive(clap::Args)]
+struct ServiceRunArgs {
+    #[arg(long)]
+    level: Option<Level>,
+    #[arg(long, value_delimiter = ',')]
+    only: Vec<String>,
+    /// Every user profile and the system categories (administrator).
+    #[arg(long)]
+    all_users: bool,
+    #[arg(long)]
+    json: bool,
+    #[arg(short, long)]
+    verbose: bool,
 }
 
 #[derive(Subcommand)]
@@ -158,6 +202,7 @@ fn real_main() -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Service { action } => service(action),
         Command::Config { action } => {
             match action {
                 ConfigAction::Path => println!("{}", config_path.display()),
@@ -181,30 +226,117 @@ fn real_main() -> Result<ExitCode> {
     }
 }
 
-fn execute(config: &Config, args: &RunArgs, dry_run: bool) -> Result<Report> {
-    let mut config = config.clone();
-    if let Some(level) = args.level {
-        config.level = level;
-    }
-    let mut providers = config.active_providers();
-    if !args.only.is_empty() {
-        let known: Vec<String> = builtin_providers()
-            .into_iter()
-            .map(|p| p.id)
-            .chain(config.custom_rules.iter().map(|r| r.id()))
-            .collect();
-        for id in &args.only {
-            if !known.contains(id) {
-                bail!("categoria sconosciuta: {id} (vedi `onlyclean providers`)");
+fn service(action: ServiceAction) -> Result<ExitCode> {
+    use onlyclean_ipc::{Request, Response, RunRequest, call};
+    let (request, json, verbose) = match action {
+        ServiceAction::Status => (Request::Status, false, false),
+        ServiceAction::History { limit } => (Request::History { limit }, false, false),
+        ServiceAction::Pause { hours } => (Request::Pause { hours }, false, false),
+        ServiceAction::Resume => (Request::Resume, false, false),
+        ServiceAction::Apply { file } => {
+            let text =
+                std::fs::read_to_string(&file).with_context(|| file.display().to_string())?;
+            (
+                Request::SetConfig {
+                    config: Config::from_toml(&text)?,
+                },
+                false,
+                false,
+            )
+        }
+        ServiceAction::Scan(a) => {
+            let r = RunRequest {
+                level: a.level,
+                only: a.only,
+                all_users: a.all_users,
+            };
+            (Request::Scan(r), a.json, a.verbose)
+        }
+        ServiceAction::Clean(a) => {
+            let r = RunRequest {
+                level: a.level,
+                only: a.only,
+                all_users: a.all_users,
+            };
+            (Request::Clean(r), a.json, a.verbose)
+        }
+    };
+    match call(&request)? {
+        Response::Status(s) => {
+            println!(
+                "Servizio OnlyClean {} (protocollo {})",
+                s.version, s.protocol
+            );
+            println!(
+                "Utente: {}{}",
+                s.caller,
+                if s.caller_is_admin {
+                    " (amministratore)"
+                } else {
+                    ""
+                }
+            );
+            println!("Configurazione: {}", s.config_path);
+            println!("Pulizia in corso: {}", if s.busy { "sì" } else { "no" });
+            if let Some(t) = s.paused_until {
+                println!("Pulizie automatiche sospese fino a {} (UTC)", format_utc(t));
+            }
+            match s.last_run {
+                Some(r) => print_run(&r),
+                None => println!("Nessuna pulizia ancora eseguita."),
             }
         }
-        // --only also enables categories that the level would leave out.
-        providers = builtin_providers()
-            .into_iter()
-            .chain(config.custom_rules.iter().map(|r| r.to_provider()))
-            .filter(|p| args.only.contains(&p.id))
-            .collect();
+        Response::History { runs } => {
+            if runs.is_empty() {
+                println!("Nessuna pulizia registrata.");
+            }
+            for r in &runs {
+                print_run(r);
+            }
+        }
+        Response::Report(report) => {
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print_report(&report, verbose);
+            }
+        }
+        Response::Config { config } => print!("{}", config.to_toml()),
+        Response::Ok => println!("Fatto."),
+        Response::Busy => {
+            eprintln!("Il servizio sta già eseguendo una pulizia: riprova tra poco.");
+            return Ok(ExitCode::from(1));
+        }
+        Response::Denied { message } => {
+            eprintln!("Non consentito: {message}");
+            return Ok(ExitCode::from(1));
+        }
+        Response::Error { message } => bail!(message),
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_run(r: &onlyclean_ipc::RunSummary) {
+    println!(
+        "  {}  {:<15} {:<22} liberati {:>10} ({} file){}",
+        format_utc(r.started),
+        r.trigger.label(),
+        r.scope,
+        format_bytes(r.deleted_bytes),
+        r.deleted_files,
+        if r.errors > 0 {
+            format!(", {} errori", r.errors)
+        } else {
+            String::new()
+        }
+    );
+}
+
+fn execute(config: &Config, args: &RunArgs, dry_run: bool) -> Result<Report> {
+    // --only also enables categories that the level would leave out.
+    let providers = config
+        .select_providers(args.level, &args.only)
+        .map_err(|e| anyhow::anyhow!("{e} (vedi `onlyclean providers`)"))?;
     let target = match args.users {
         Users::Current => Target::CurrentUser,
         Users::All => Target::AllUsers,
@@ -214,6 +346,7 @@ fn execute(config: &Config, args: &RunArgs, dry_run: bool) -> Result<Report> {
         dry_run,
         target,
         schedule_locked_on_reboot: config.schedule_locked_on_reboot,
+        cancel: None,
     };
     Ok(onlyclean_engine::run(&providers, &options))
 }

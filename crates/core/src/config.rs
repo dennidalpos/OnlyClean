@@ -258,6 +258,33 @@ impl Config {
         );
         out
     }
+
+    /// Providers for one run: the configured ones at `level` (or the
+    /// configured level), or exactly the `only` ids, even if the level would
+    /// leave them out.
+    pub fn select_providers(
+        &self,
+        level: Option<Level>,
+        only: &[String],
+    ) -> Result<Vec<ProviderDef>, String> {
+        if only.is_empty() {
+            let mut config = self.clone();
+            if let Some(level) = level {
+                config.level = level;
+            }
+            return Ok(config.active_providers());
+        }
+        let all: Vec<ProviderDef> = builtin_providers()
+            .into_iter()
+            .chain(self.custom_rules.iter().map(CustomRule::to_provider))
+            .collect();
+        for id in only {
+            if !all.iter().any(|p| &p.id == id) {
+                return Err(format!("categoria sconosciuta: {id}"));
+            }
+        }
+        Ok(all.into_iter().filter(|p| only.contains(&p.id)).collect())
+    }
 }
 
 #[cfg(test)]
@@ -347,6 +374,16 @@ action = "recycle_bin"
             "[[custom_rule]]\nname='a'\npath='C:\\x'\n[[custom_rule]]\nname='A'\npath='C:\\y'";
         assert!(Config::from_toml(dup).is_err());
         assert!(Config::from_toml("[triggers]\nlow_disk_free_percent = 0").is_err());
+    }
+
+    #[test]
+    fn select_by_level_or_ids() {
+        let c = Config::default();
+        let deep = c.select_providers(Some(Level::Deep), &[]).unwrap();
+        assert!(deep.iter().any(|p| p.id == "wu_download"));
+        let only = c.select_providers(None, &["prefetch".into()]).unwrap();
+        assert_eq!(only.len(), 1);
+        assert!(c.select_providers(None, &["nope".into()]).is_err());
     }
 
     #[test]

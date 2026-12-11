@@ -5,6 +5,8 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use onlyclean_core::{Action, CategoryReport, Filter};
 use std::fs::Metadata;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 const MAX_DEPTH: usize = 64;
@@ -68,6 +70,15 @@ impl Matcher {
 pub struct RunOptions {
     pub dry_run: bool,
     pub schedule_locked_on_reboot: bool,
+    pub cancel: Option<Arc<AtomicBool>>,
+}
+
+impl RunOptions {
+    pub fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::Relaxed))
+    }
 }
 
 struct Walk<'a> {
@@ -109,6 +120,9 @@ impl Walk<'_> {
             Err(e) => return self.report.error(format!("{}: {e}", dir.display())),
         };
         for entry in entries {
+            if self.opts.cancelled() {
+                return;
+            }
             let entry = match entry {
                 Ok(e) => e,
                 Err(e) => {
@@ -257,6 +271,7 @@ mod tests {
         let opts = RunOptions {
             dry_run,
             schedule_locked_on_reboot: false,
+            cancel: None,
         };
         process_root(root, filter, &m, action, &opts, &mut r);
         r
