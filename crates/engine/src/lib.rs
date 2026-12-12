@@ -6,6 +6,7 @@ pub mod context;
 pub mod fsx;
 pub mod guard;
 pub mod handle;
+pub mod impersonate;
 
 pub use clean::ProgressFn;
 use clean::{Matcher, RunOptions, Ticker, process_root};
@@ -73,6 +74,9 @@ pub struct Options {
     pub cancel: Vec<Arc<AtomicBool>>,
     /// Called at the start of each category and a few times a second.
     pub progress: Option<ProgressFn>,
+    /// Running as LocalSystem: clean the per-user folders of a logged-on
+    /// user with that user's token ([`impersonate`]).
+    pub impersonate_users: bool,
 }
 
 impl Options {
@@ -83,6 +87,7 @@ impl Options {
             schedule_locked_on_reboot: false,
             cancel: Vec::new(),
             progress: None,
+            impersonate_users: false,
         }
     }
 }
@@ -122,6 +127,7 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         dry_run: options.dry_run,
         schedule_locked_on_reboot: options.schedule_locked_on_reboot && elevated,
         cancel: options.cancel.clone(),
+        impersonate_users: options.impersonate_users,
         ticker: options
             .progress
             .clone()
@@ -162,6 +168,10 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
                 Err(e) => cat.error(e),
                 Ok(matcher) => {
                     for job in jobs(provider, &profiles, &mut cat) {
+                        let _as_user = job
+                            .owner
+                            .as_ref()
+                            .and_then(|p| run_opts.as_user(p.sid.as_deref()));
                         match guard.check_job(&job.root, job.owner.as_ref()) {
                             Ok(root) => {
                                 cat.roots.push(root.display().to_string());
@@ -283,6 +293,7 @@ fn recycle_bin(
             if !root.is_dir() {
                 continue;
             }
+            let _as_user = opts.as_user(Some(sid));
             match guard.check_job(&root, None) {
                 Ok(root) => {
                     cat.roots.push(root.display().to_string());

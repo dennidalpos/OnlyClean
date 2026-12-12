@@ -257,6 +257,7 @@ impl App {
             schedule_locked_on_reboot: config.schedule_locked_on_reboot,
             cancel,
             progress,
+            impersonate_users: true,
         };
         let report = onlyclean_engine::run(providers, &options);
         self.runs().retain(|r| r.id != id);

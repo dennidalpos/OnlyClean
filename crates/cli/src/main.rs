@@ -680,6 +680,7 @@ fn execute(config: &Config, args: &RunArgs, dry_run: bool) -> Result<Report> {
         progress: spinner
             .as_ref()
             .map(|s| Arc::new(s.updater(dry_run)) as onlyclean_engine::ProgressFn),
+        impersonate_users: false,
     };
     let report = onlyclean_engine::run(&providers, &options);
     ctrl::clear();

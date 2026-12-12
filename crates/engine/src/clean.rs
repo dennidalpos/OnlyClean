@@ -73,12 +73,23 @@ pub struct RunOptions {
     pub schedule_locked_on_reboot: bool,
     /// The run stops as soon as any of these is true.
     pub cancel: Vec<Arc<AtomicBool>>,
+    /// Clean a logged-on user's folders with their token (LocalSystem only).
+    pub impersonate_users: bool,
     pub ticker: Option<Ticker>,
 }
 
 impl RunOptions {
     pub fn cancelled(&self) -> bool {
         self.cancel.iter().any(|c| c.load(Ordering::Relaxed))
+    }
+
+    /// Acts as the user `sid` until the result is dropped, when enabled and
+    /// that user is logged on.
+    pub fn as_user(&self, sid: Option<&str>) -> Option<crate::impersonate::AsUser> {
+        if !self.impersonate_users {
+            return None;
+        }
+        crate::impersonate::as_user(sid?)
     }
 }
 
@@ -352,6 +363,7 @@ mod tests {
         let opts = RunOptions {
             dry_run,
             schedule_locked_on_reboot: false,
+            impersonate_users: false,
             cancel: Vec::new(),
             ticker: None,
         };
@@ -392,6 +404,7 @@ mod tests {
         let opts = RunOptions {
             dry_run: false,
             schedule_locked_on_reboot: false,
+            impersonate_users: false,
             cancel: vec![
                 Arc::new(AtomicBool::new(false)),
                 Arc::new(AtomicBool::new(true)),
