@@ -200,21 +200,19 @@ const REPLACE_RIGHTS: u32 = 0x0001_0000 // DELETE
     | 0x1000_0000 // GENERIC_ALL
     | 0x4000_0000; // GENERIC_WRITE
 
-/// Groups every interactive user belongs to.
-const NON_ADMIN_GROUPS: [&str; 4] = ["S-1-1-0", "S-1-5-11", "S-1-5-32-545", "S-1-5-4"];
-
-/// Owners that are not ordinary users.
-const TRUSTED_OWNERS: [&str; 3] = [
+/// The only accounts allowed to own, delete or re-permission a component of
+/// a path deleted at restart: SYSTEM, Administrators, TrustedInstaller.
+const TRUSTED_SIDS: [&str; 3] = [
     "S-1-5-18",
     "S-1-5-32-544",
     "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",
 ];
 
 /// True unless every component of `path` (drive root to the file) is plain
-/// (no link), owned by SYSTEM, Administrators or TrustedInstaller, and gives
-/// ordinary users no right to delete, rename or re-permission it. A delete
-/// scheduled for the next restart goes by path, so it is only safe when no
-/// one but an administrator could change that path meanwhile.
+/// (no link), owned by SYSTEM, Administrators or TrustedInstaller, and no
+/// one else is granted the right to delete, rename or re-permission it. A
+/// delete scheduled for the next restart goes by path, so it is only safe
+/// when no one but an administrator could change that path meanwhile.
 pub fn replaceable_by_users(path: &Path) -> bool {
     let mut chain: Vec<&Path> = path.ancestors().collect();
     chain.reverse();
@@ -228,22 +226,44 @@ pub fn replaceable_by_users(path: &Path) -> bool {
     })
 }
 
-/// Owner trusted and no replace right for the non-admin groups.
+/// SID as a string (`S-1-5-...`).
+///
+/// # Safety
+/// `sid` must point to a valid SID.
+unsafe fn sid_string(sid: *mut std::ffi::c_void) -> Option<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    let mut s: *mut u16 = std::ptr::null_mut();
+    // SAFETY: valid SID per the contract; the string is freed after copying.
+    unsafe {
+        if ConvertSidToStringSidW(sid, &mut s) == 0 {
+            return None;
+        }
+        let n = (0..).take_while(|&i| *s.add(i) != 0).count();
+        let out = String::from_utf16_lossy(std::slice::from_raw_parts(s, n));
+        LocalFree(s.cast());
+        Some(out)
+    }
+}
+
+/// Owner trusted, and no allow entry that applies to the object itself
+/// grants a replace right to anyone but the trusted accounts.
 fn protected_object(path: &Path) -> bool {
     use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Authorization::{
-        ConvertSidToStringSidW, ConvertStringSidToSidW, GetEffectiveRightsFromAclW,
-        GetNamedSecurityInfoW, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
-    };
+    use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
     use windows_sys::Win32::Security::{
-        ACL, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSID,
+        ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
+        DACL_SECURITY_INFORMATION, GetAce, GetAclInformation, OWNER_SECURITY_INFORMATION, PSID,
     };
+    const ACCESS_ALLOWED_ACE_TYPE: u8 = 0x0;
+    const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 0x9;
+    const INHERIT_ONLY_ACE: u8 = 0x8;
     let w = wide(path.as_os_str());
     let mut owner: PSID = std::ptr::null_mut();
     let mut dacl: *mut ACL = std::ptr::null_mut();
     let mut sd: *mut std::ffi::c_void = std::ptr::null_mut();
-    // SAFETY: valid out-pointers; `owner` and `dacl` point into `sd`, freed
-    // with LocalFree at the end; each SID made from a string is freed too.
+    // SAFETY: valid out-pointers; `owner`, `dacl` and the ACEs point into
+    // `sd`, which is freed with LocalFree once we are done with them.
     unsafe {
         if GetNamedSecurityInfoW(
             w.as_ptr(),
@@ -258,37 +278,39 @@ fn protected_object(path: &Path) -> bool {
         {
             return false;
         }
-        let mut ok = !dacl.is_null(); // a null DACL grants everything
-        let mut s: *mut u16 = std::ptr::null_mut();
-        if ok && ConvertSidToStringSidW(owner, &mut s) != 0 {
-            let n = (0..).take_while(|&i| *s.add(i) != 0).count();
-            let sid = String::from_utf16_lossy(std::slice::from_raw_parts(s, n));
-            LocalFree(s.cast());
-            ok = TRUSTED_OWNERS.contains(&sid.as_str());
-        } else {
+        let trusted =
+            |sid: PSID| sid_string(sid).is_some_and(|s| TRUSTED_SIDS.contains(&s.as_str()));
+        // A null DACL grants everything to everyone.
+        let mut ok = !dacl.is_null() && trusted(owner);
+        let mut info: ACL_SIZE_INFORMATION = std::mem::zeroed();
+        if ok
+            && GetAclInformation(
+                dacl,
+                (&raw mut info).cast(),
+                size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
+            ) == 0
+        {
             ok = false;
         }
-        for group in NON_ADMIN_GROUPS {
-            if !ok {
-                break;
-            }
-            let gw = wide(OsStr::new(group));
-            let mut sid: PSID = std::ptr::null_mut();
-            if ConvertStringSidToSidW(gw.as_ptr(), &mut sid) == 0 {
+        let mut i = 0;
+        while ok && i < info.AceCount {
+            let mut ace: *mut std::ffi::c_void = std::ptr::null_mut();
+            if GetAce(dacl, i, &mut ace) == 0 {
                 ok = false;
                 break;
             }
-            let trustee = TRUSTEE_W {
-                pMultipleTrustee: std::ptr::null_mut(),
-                MultipleTrusteeOperation: 0,
-                TrusteeForm: TRUSTEE_IS_SID,
-                TrusteeType: TRUSTEE_IS_UNKNOWN,
-                ptstrName: sid.cast(),
-            };
-            let mut mask = 0u32;
-            let rc = GetEffectiveRightsFromAclW(dacl, &trustee, &mut mask);
-            LocalFree(sid);
-            ok = rc == 0 && mask & REPLACE_RIGHTS == 0;
+            let entry = &*(ace as *const ACCESS_ALLOWED_ACE);
+            let kind = entry.Header.AceType;
+            let applies = entry.Header.AceFlags & INHERIT_ONLY_ACE == 0;
+            if applies
+                && (kind == ACCESS_ALLOWED_ACE_TYPE || kind == ACCESS_ALLOWED_CALLBACK_ACE_TYPE)
+                && entry.Mask & REPLACE_RIGHTS != 0
+                && !trusted((&raw const entry.SidStart).cast_mut().cast())
+            {
+                ok = false;
+            }
+            i += 1;
         }
         LocalFree(sd);
         ok
