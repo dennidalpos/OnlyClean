@@ -9,7 +9,7 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
-onlyclean-core = { version = "0.2.0", path = "../core" }
+onlyclean-core = { version = "0.2.1", path = "../core" }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 winreg = "0.56.0"
 

@@ -2,7 +2,7 @@
 
 Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e Windows Server 2016–2025 (x64).
 
-> Stato: **0.2.0** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Mancano firma del codice e release (vedi [docs/ROADMAP.md](docs/ROADMAP.md)).
+> Stato: **0.2.1** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Mancano firma del codice e release (vedi [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Struttura
 
@@ -19,10 +19,13 @@ Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e
 ## Installazione (MSI)
 
 ```powershell
-msiexec /i OnlyClean-0.1.1-x64.msi                      # installazione normale (richiede UAC)
-msiexec /i OnlyClean-0.1.1-x64.msi /qn LEVEL=light      # silenziosa, per GPO/Intune/SCCM
-msiexec /x OnlyClean-0.1.1-x64.msi /qn                  # disinstallazione
+msiexec /i OnlyClean-0.2.1-x64.msi                           # installazione normale (richiede UAC)
+msiexec /i OnlyClean-0.2.1-x64.msi /qn LEVEL=light           # silenziosa, per GPO/Intune/SCCM
+msiexec /i OnlyClean-0.2.1-x64.msi /qn LAUNCHTRAY=1          # silenziosa, con la tray avviata subito
+msiexec /x OnlyClean-0.2.1-x64.msi /qn                       # disinstallazione
 ```
+
+Il nome del file segue la versione (`OnlyClean-<versione>-x64.msi`): sostituiscilo con quello che hai scaricato o compilato.
 
 L'MSI:
 - copia `onlyclean.exe`, `onlyclean-service.exe` e `onlyclean-tray.exe` in `C:\Program Files\OnlyClean` e aggiunge la cartella al `PATH` di sistema;
@@ -58,12 +61,19 @@ onlyclean-service console --data-dir <cartella> [--boot] [--seconds N]   # prova
 - **Anti-impostore**: il servizio crea la pipe con proprietario SYSTEM e tray/CLI verificano il proprietario prima di inviare qualsiasi richiesta. Se il servizio è fermo e un altro utente crea `\\.\pipe\OnlyClean`, il client rifiuta la connessione. CLI e servizio vanno aggiornati insieme (l'MSI lo fa): un client nuovo non parla con un servizio 0.1.0/0.1.1.
 - **Avanzamento e annullamento** (protocollo 2, dalla 0.2.0): durante analisi e pulizie CLI e tray mostrano la categoria in corso e i totali finora. Ctrl+C nella CLI (o Annulla nella tray) ferma l'esecuzione tra un file e l'altro e il report risulta "annullato"; un secondo Ctrl+C chiude subito la CLI. Ognuno può annullare ciò che ha avviato; una pulizia avviata da altri o automatica la annulla solo un amministratore. I client 0.1.x continuano a funzionare con il servizio nuovo, senza avanzamento.
 - **Console di sviluppo**: `onlyclean-service console` non gira come SYSTEM, quindi la sua pipe ha un altro proprietario. Solo le build debug dei client la accettano, con `$env:ONLYCLEAN_DEV_PIPE = '1'`; le build release mai.
+- **Accanto al servizio installato** (solo build debug): con `$env:ONLYCLEAN_PIPE_NAME = 'OnlyCleanDev'` servizio in console, CLI e tray usano `\\.\pipe\OnlyCleanDev` invece di `\\.\pipe\OnlyClean` (e accettano la pipe non di SYSTEM), quindi si provano senza fermare il servizio installato; la tray di prova è un'istanza a parte. Le build release ignorano la variabile.
+
+```powershell
+$env:ONLYCLEAN_PIPE_NAME = 'OnlyCleanDev'
+cargo run -p onlyclean-service -- console --data-dir $env:TEMP\onlyclean-dev
+cargo run -p onlyclean-cli -- service status       # in un altro terminale, con la stessa variabile
+```
 
 ```powershell
 onlyclean service status
 onlyclean service history --limit 20
 onlyclean service scan -v              # il tuo profilo + anteprima delle categorie di sistema
-onlyclean service clean [--all-users]
+onlyclean service clean [--all-users]   # Ctrl+C annulla
 onlyclean service apply config.toml    # amministratore
 onlyclean service pause --hours 24     # amministratore
 onlyclean service resume               # amministratore
@@ -76,9 +86,9 @@ onlyclean service resume               # amministratore
 - **Icona**: clic per aprire la finestra; menu con Pulisci ora, Analizza, Annulla la pulizia in corso (quando ce n'è una), Pausa per 24 ore / Riprendi, Esci. Il tooltip mostra l'ultima pulizia.
 - **Notifiche**: a fine pulizia (anche automatica) una notifica di Windows riporta lo spazio liberato.
 - **Finestra**: Panoramica (stato del servizio, spazio libero, Analizza/Pulisci, pausa), Livelli e categorie, Pianificazione, Cartelle personalizzate (editor delle regole e "Prova regola", che elenca i file trovati con i permessi dell'utente senza eliminare nulla), Anteprima (per categoria e file più grandi), Storico, Registro, Informazioni. Durante un'analisi o una pulizia avviata dalla finestra, in basso compaiono barra di avanzamento e Annulla.
-- **Amministratore**: salvare le impostazioni, mettere in pausa o riprendere richiede un amministratore elevato. Se la tray non lo è, rilancia sé stessa con UAC solo per quella richiesta; la richiesta viaggia sulla riga di comando (visibile nei dettagli di UAC), non in un file.
+- **Amministratore**: salvare le impostazioni, mettere in pausa o riprendere, annullare pulizie altrui, pulire o ripristinare il registro di sistema (HKLM) richiede un amministratore elevato. Se la tray non lo è, rilancia sé stessa con UAC solo per quella richiesta; la richiesta viaggia sulla riga di comando (visibile nei dettagli di UAC), non in un file. Dopo una pulizia HKLM la tray riporta quante voci sono state rimosse e il nome del backup creato.
 - **Un'istanza per sessione**: avviare di nuovo la tray (es. dal menu Start) apre la finestra di quella già attiva.
-- Sviluppo: `cargo run -p onlyclean-tray -- --open`; con il servizio in console serve `$env:ONLYCLEAN_DEV_PIPE = '1'` (solo build debug).
+- Sviluppo: `cargo run -p onlyclean-tray -- --open`; con il servizio in console serve `$env:ONLYCLEAN_DEV_PIPE = '1'`, oppure `$env:ONLYCLEAN_PIPE_NAME` per provarla accanto alla tray e al servizio installati (solo build debug).
 
 ## Registro
 
@@ -97,6 +107,7 @@ Protezioni:
 - si tocca solo una lista bianca di chiavi: mai `HKLM\SYSTEM`, servizi, driver o registrazioni COM;
 - prima di rimuovere, una nuova analisi deve proporre ancora la stessa voce; poi si scrive il backup `.reg` e, se non riesce, non si modifica nulla;
 - HKCU: lo fa il processo dell'utente, backup in `%LOCALAPPDATA%\OnlyClean\backups`. HKLM: solo un amministratore, tramite il servizio, backup in `%ProgramData%\OnlyClean\backups`.
+- dalla tray, se di una categoria HKLM sono selezionate tutte le voci proposte, al servizio si manda la categoria invece dei singoli id (una sola conferma UAC anche con centinaia di SharedDLLs); il servizio la rianalizza e rimuove ciò che propone ancora.
 - I backup sono normali file `.reg` (si aprono anche con regedit); il ripristino di OnlyClean riscrive chiavi e valori con tipo e byte identici e accetta solo chiavi delle categorie sopra.
 
 ```powershell

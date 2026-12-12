@@ -8,6 +8,7 @@
    - Da verificare su macchina reale con l'MSI: avvio all'accesso, notifiche, UAC.
 5. **Registro (solo a richiesta)** — categorie conservative (disinstallazioni orfane, App Paths inesistenti, MRU, SharedDLLs mancanti, associazioni a eseguibili mancanti), anteprima obbligatoria, backup `.reg`, ripristino. Mai `HKLM\SYSTEM`, driver, servizi, COM. ✅ (0.2.0: crate `onlyclean-registry`, scheda Registro nella tray, `onlyclean registry`, richieste HKLM al servizio solo da amministratore)
    - Da verificare su macchina reale con l'MSI: pulizia e ripristino di voci HKLM tramite UAC.
+   - Esito delle operazioni HKLM via UAC nella tray e categorie intere per nome (niente limite della riga di comando). ✅ (0.2.1)
 6. **Installer MSI (WiX)** — servizio, tray all'avvio, ACL su `%ProgramData%\OnlyClean`, installazione silenziosa con proprietà per il livello, disinstallazione pulita. ✅ (anticipata prima della fase 4)
    - Da verificare su macchina reale: installazione, aggiornamento, disinstallazione, `/qn LEVEL=...`.
    - Tray nell'MSI con avvio all'accesso e collegamento nel menu Start. ✅
