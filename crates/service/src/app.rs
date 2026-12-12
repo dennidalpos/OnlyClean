@@ -3,7 +3,7 @@
 use crate::log;
 use crate::win::{self, Caller};
 use onlyclean_core::report::format_bytes;
-use onlyclean_core::{Config, ProviderDef, Report, Scope};
+use onlyclean_core::{Config, Hive, ProviderDef, Report, Scope};
 use onlyclean_engine::context::all_profiles;
 use onlyclean_engine::{Options, ProgressFn, Target, fsx};
 use onlyclean_ipc::{
@@ -38,6 +38,8 @@ pub struct Paths {
     pub state: PathBuf,
     pub history: PathBuf,
     pub log: PathBuf,
+    /// Backups of the HKLM registry entries removed on request.
+    pub backups: PathBuf,
 }
 
 impl Paths {
@@ -47,6 +49,7 @@ impl Paths {
             state: dir.join("state.json"),
             history: dir.join("history.jsonl"),
             log: dir.join("logs").join("service.log"),
+            backups: dir.join("backups"),
             dir,
         }
     }
@@ -483,6 +486,59 @@ impl App {
             Request::Scan(run) => self.client_run(&run, caller, true, sink),
             Request::Clean(run) => self.client_run(&run, caller, false, sink),
             Request::Cancel => self.cancel_runs(caller),
+            Request::RegistryClean { ids } => {
+                if !caller.is_admin {
+                    return denied("Pulire il registro di sistema (HKLM)");
+                }
+                match onlyclean_registry::clean(Hive::Hklm, &ids, &self.paths.backups) {
+                    Ok(result) => {
+                        log::event(&format!(
+                            "registro HKLM pulito da {}: {} voci rimosse, {} non riuscite, backup {}",
+                            caller.name,
+                            result.removed.len(),
+                            result.failed.len(),
+                            result.backup.as_deref().unwrap_or("-")
+                        ));
+                        Response::RegistryCleaned(result)
+                    }
+                    Err(e) => Response::Error {
+                        message: format!("backup del registro non riuscito, nessuna modifica: {e}"),
+                    },
+                }
+            }
+            Request::RegistryBackups => {
+                if !caller.is_admin {
+                    return denied("Vedere i backup del registro di sistema");
+                }
+                Response::RegistryBackups {
+                    backups: onlyclean_registry::list_backups(&self.paths.backups)
+                        .into_iter()
+                        .filter(|b| b.hive == Hive::Hklm)
+                        .collect(),
+                }
+            }
+            Request::RegistryRestore { name } => {
+                if !caller.is_admin {
+                    return denied("Ripristinare il registro di sistema");
+                }
+                if !is_backup_name(&name) {
+                    return Response::Error {
+                        message: format!("nome di backup non valido: {name}"),
+                    };
+                }
+                match onlyclean_registry::restore(&self.paths.backups.join(&name), Hive::Hklm) {
+                    Ok(values) => {
+                        log::event(&format!(
+                            "registro HKLM ripristinato da {name} ({})",
+                            caller.name
+                        ));
+                        Response::RegistryRestored { values }
+                    }
+                    Err(e) => Response::Error {
+                        message: format!("ripristino di {name}: {e}"),
+                    },
+                }
+            }
         }
     }
 
@@ -579,6 +635,14 @@ impl App {
     }
 }
 
+/// A backup file name written by the service, never a path.
+fn is_backup_name(name: &str) -> bool {
+    name.starts_with("registro-hklm-")
+        && name.ends_with(".reg")
+        && !name.contains(['\\', '/', ':'])
+        && !name.contains("..")
+}
+
 /// The client that started a run may stop it; an administrator may stop any
 /// clean (automatic ones too), but not another user's scan.
 fn may_cancel(owner: Option<&str>, dry_run: bool, caller: &Caller) -> bool {
@@ -616,6 +680,16 @@ fn hide_system_paths(report: &mut Report, providers: &[ProviderDef]) {
 mod tests {
     use super::*;
     use onlyclean_core::CustomRule;
+
+    #[test]
+    fn restore_takes_only_backup_names() {
+        assert!(is_backup_name("registro-hklm-20261212-101500.reg"));
+        assert!(!is_backup_name("registro-hkcu-20261212-101500.reg"));
+        assert!(!is_backup_name(r"..\registro-hklm-x.reg"));
+        assert!(!is_backup_name(r"C:\x\registro-hklm-x.reg"));
+        assert!(!is_backup_name("registro-hklm-x/../../y.reg"));
+        assert!(!is_backup_name("registro-hklm-x.txt"));
+    }
 
     #[test]
     fn who_may_cancel() {

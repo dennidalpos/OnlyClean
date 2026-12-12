@@ -101,7 +101,12 @@ fn from_hex(s: &str) -> Option<Vec<u8>> {
 fn elevatable(request: &Request) -> bool {
     matches!(
         request,
-        Request::SetConfig { .. } | Request::Pause { .. } | Request::Resume | Request::Cancel
+        Request::SetConfig { .. }
+            | Request::Pause { .. }
+            | Request::Resume
+            | Request::Cancel
+            | Request::RegistryClean { .. }
+            | Request::RegistryRestore { .. }
     )
 }
 
@@ -117,7 +122,9 @@ pub fn elevated_helper(hex: &str) -> u32 {
         return code::BAD_REQUEST;
     }
     match onlyclean_ipc::call(&request) {
-        Ok(Response::Ok) => code::OK,
+        Ok(Response::Ok | Response::RegistryRestored { .. }) => code::OK,
+        Ok(Response::RegistryCleaned(r)) if r.failed.is_empty() => code::OK,
+        Ok(Response::RegistryCleaned(_)) => code::SERVICE_ERROR,
         Ok(Response::Denied { .. }) => code::DENIED,
         Ok(Response::Error { .. }) => code::SERVICE_ERROR,
         Ok(_) => code::UNEXPECTED,
@@ -144,6 +151,10 @@ pub fn run_elevated(request: &Request) -> Result<(), String> {
         return Err("richiesta non consentita".into());
     }
     let json = serde_json::to_vec(request).map_err(|e| e.to_string())?;
+    // Hex doubles it; a command line holds 32767 characters.
+    if json.len() > 14_000 {
+        return Err("troppe voci per una sola richiesta: selezionane meno".into());
+    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let file = wide(exe.as_os_str());
     let verb = wide("runas");

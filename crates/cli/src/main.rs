@@ -4,7 +4,10 @@
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use onlyclean_core::report::{format_bytes, format_utc};
-use onlyclean_core::{Config, Level, Progress, Report, builtin_providers};
+use onlyclean_core::{
+    Config, Hive, Level, Progress, RegBackup, RegCategory, RegCleanResult, RegEntry, Report,
+    builtin_providers,
+};
 use onlyclean_engine::{Options, Target, fsx};
 use std::io::Write;
 use std::path::PathBuf;
@@ -82,6 +85,54 @@ enum Command {
         #[command(subcommand)]
         action: ServiceAction,
     },
+    /// Conservative registry cleaning, only on request.
+    Registry {
+        #[command(subcommand)]
+        action: RegistryAction,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Hives {
+    /// Your user keys (HKCU).
+    User,
+    /// Machine keys (HKLM): cleaning needs an administrator.
+    Machine,
+    All,
+}
+
+#[derive(Subcommand)]
+enum RegistryAction {
+    /// List what could be removed, numbered, without changing anything.
+    Scan {
+        #[arg(long, value_enum, default_value_t = Hives::All)]
+        hive: Hives,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Back up, then remove the chosen entries. Asks for confirmation unless --yes.
+    Clean {
+        #[arg(long, value_enum, default_value_t = Hives::All)]
+        hive: Hives,
+        /// Numbers shown by `registry scan`, comma separated.
+        #[arg(long, value_delimiter = ',')]
+        pick: Vec<usize>,
+        /// Entry ids (as in `registry scan --json`).
+        #[arg(long)]
+        id: Vec<String>,
+        /// Whole categories: uninstall, app_paths, shared_dlls, file_assoc, mru.
+        #[arg(long, value_delimiter = ',')]
+        category: Vec<String>,
+        /// Everything the scan proposes.
+        #[arg(long)]
+        all: bool,
+        #[arg(short, long)]
+        yes: bool,
+    },
+    /// Backups that can be restored.
+    Backups,
+    /// Restore a backup by file name (from `registry backups`).
+    Restore { name: String },
 }
 
 #[derive(Subcommand)]
@@ -205,6 +256,7 @@ fn real_main() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Service { action } => service(action),
+        Command::Registry { action } => registry(action),
         Command::Config { action } => {
             match action {
                 ConfigAction::Path => println!("{}", config_path.display()),
@@ -338,7 +390,10 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
                 return Ok(ExitCode::from(1));
             }
         }
-        Response::Progress(_) => bail!("risposta inattesa dal servizio"),
+        Response::Progress(_)
+        | Response::RegistryCleaned(_)
+        | Response::RegistryBackups { .. }
+        | Response::RegistryRestored { .. } => bail!("risposta inattesa dal servizio"),
         Response::Config { config } => print!("{}", config.to_toml()),
         Response::Ok => println!("Fatto."),
         Response::Busy => {
@@ -352,6 +407,230 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
         Response::Error { message } => bail!(message),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn registry_scan(hive: Hives) -> Vec<RegEntry> {
+    let mut entries = Vec::new();
+    if matches!(hive, Hives::User | Hives::All) {
+        entries.extend(onlyclean_registry::scan(Hive::Hkcu));
+    }
+    if matches!(hive, Hives::Machine | Hives::All) {
+        entries.extend(onlyclean_registry::scan(Hive::Hklm));
+    }
+    entries
+}
+
+fn print_entries(entries: &[RegEntry]) {
+    if entries.is_empty() {
+        println!("Niente da proporre nel registro.");
+        return;
+    }
+    for (i, e) in entries.iter().enumerate() {
+        println!(
+            "{:>3}. {} {:<26} {}\n       {}\n       {}",
+            i + 1,
+            e.hive.short(),
+            e.category.label(),
+            e.name,
+            e.reason,
+            e.id()
+        );
+    }
+}
+
+fn registry(action: RegistryAction) -> Result<ExitCode> {
+    use onlyclean_ipc::{Request, Response, call};
+    match action {
+        RegistryAction::Scan { hive, json } => {
+            let entries = registry_scan(hive);
+            if json {
+                let out: Vec<serde_json::Value> = entries
+                    .iter()
+                    .map(|e| serde_json::json!({ "id": e.id(), "entry": e }))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&out)?);
+            } else {
+                print_entries(&entries);
+                if entries.iter().any(RegEntry::needs_admin) {
+                    println!(
+                        "\nLe voci HKLM si rimuovono solo da amministratore, tramite il servizio."
+                    );
+                }
+            }
+        }
+        RegistryAction::Clean {
+            hive,
+            pick,
+            id,
+            category,
+            all,
+            yes,
+        } => {
+            let entries = registry_scan(hive);
+            let mut categories = Vec::new();
+            for c in &category {
+                categories.push(
+                    RegCategory::from_id(c)
+                        .with_context(|| format!("categoria sconosciuta: {c}"))?,
+                );
+            }
+            for n in &pick {
+                if *n == 0 || *n > entries.len() {
+                    bail!("numero {n} fuori elenco (vedi `onlyclean registry scan`)");
+                }
+            }
+            let chosen: Vec<&RegEntry> = entries
+                .iter()
+                .enumerate()
+                .filter(|(i, e)| {
+                    all || pick.contains(&(i + 1))
+                        || id.contains(&e.id())
+                        || categories.contains(&e.category)
+                })
+                .map(|(_, e)| e)
+                .collect();
+            if chosen.is_empty() {
+                println!(
+                    "Nessuna voce scelta: usa --pick, --id, --category o --all (vedi `onlyclean registry scan`)."
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            println!("Verranno salvate in un backup e rimosse:\n");
+            print_entries(&chosen.iter().map(|e| (*e).clone()).collect::<Vec<_>>());
+            if !yes {
+                print!("\nProcedere con {} voci? [s/N] ", chosen.len());
+                std::io::stdout().flush()?;
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if !matches!(
+                    answer.trim().to_lowercase().as_str(),
+                    "s" | "si" | "sì" | "y" | "yes"
+                ) {
+                    println!("Annullato.");
+                    return Ok(ExitCode::SUCCESS);
+                }
+            }
+            let ids = |hive: Hive| -> Vec<String> {
+                chosen
+                    .iter()
+                    .filter(|e| e.hive == hive)
+                    .map(|e| e.id())
+                    .collect()
+            };
+            let mut failed = false;
+            let user_ids = ids(Hive::Hkcu);
+            if !user_ids.is_empty() {
+                let dir = onlyclean_registry::user_backup_dir();
+                let result = onlyclean_registry::clean(Hive::Hkcu, &user_ids, &dir)
+                    .context("backup del registro non riuscito, nessuna modifica")?;
+                failed |= print_reg_result("HKCU", &result, &dir.display().to_string());
+            }
+            let machine_ids = ids(Hive::Hklm);
+            if !machine_ids.is_empty() {
+                match call(&Request::RegistryClean { ids: machine_ids })? {
+                    Response::RegistryCleaned(result) => {
+                        failed |=
+                            print_reg_result("HKLM", &result, r"%ProgramData%\OnlyClean\backups");
+                    }
+                    Response::Denied { message } => {
+                        eprintln!("HKLM non pulito: {message}");
+                        failed = true;
+                    }
+                    Response::Error { message } => {
+                        eprintln!("HKLM non pulito: {}", service_hint(&message));
+                        failed = true;
+                    }
+                    other => bail!("risposta inattesa: {other:?}"),
+                }
+            }
+            if failed {
+                return Ok(ExitCode::from(1));
+            }
+        }
+        RegistryAction::Backups => {
+            let dir = onlyclean_registry::user_backup_dir();
+            println!("Backup HKCU in {}:", dir.display());
+            print_backups(
+                &onlyclean_registry::list_backups(&dir)
+                    .into_iter()
+                    .filter(|b| b.hive == Hive::Hkcu)
+                    .collect::<Vec<_>>(),
+            );
+            println!("\nBackup HKLM (servizio):");
+            match call(&Request::RegistryBackups) {
+                Ok(Response::RegistryBackups { backups }) => print_backups(&backups),
+                Ok(Response::Denied { .. }) => println!("  (visibili solo da amministratore)"),
+                Ok(Response::Error { message }) => println!("  {}", service_hint(&message)),
+                Ok(other) => println!("  risposta inattesa: {other:?}"),
+                Err(e) => println!("  {e}"),
+            }
+        }
+        RegistryAction::Restore { name } => {
+            if name.starts_with("registro-hkcu-") && !name.contains(['\\', '/']) {
+                let path = onlyclean_registry::user_backup_dir().join(&name);
+                let values = onlyclean_registry::restore(&path, Hive::Hkcu)
+                    .with_context(|| path.display().to_string())?;
+                println!("Ripristinato {name}: {values} valori.");
+            } else if name.starts_with("registro-hklm-") {
+                match call(&Request::RegistryRestore { name: name.clone() })? {
+                    Response::RegistryRestored { values } => {
+                        println!("Ripristinato {name}: {values} valori.")
+                    }
+                    Response::Denied { message } => {
+                        eprintln!("Non consentito: {message}");
+                        return Ok(ExitCode::from(1));
+                    }
+                    Response::Error { message } => bail!(service_hint(&message)),
+                    other => bail!("risposta inattesa: {other:?}"),
+                }
+            } else {
+                bail!("nome di backup non valido: {name} (vedi `onlyclean registry backups`)");
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// A protocol 1 service does not know the registry requests.
+fn service_hint(message: &str) -> String {
+    if message.starts_with("richiesta non valida") {
+        format!("{message} (il servizio installato è precedente alla 0.2.0: aggiorna OnlyClean)")
+    } else {
+        message.to_string()
+    }
+}
+
+/// Prints a clean result; true if something failed.
+fn print_reg_result(hive: &str, r: &RegCleanResult, dir: &str) -> bool {
+    println!(
+        "\n{hive}: {} voci rimosse{}",
+        r.removed.len(),
+        r.backup
+            .as_ref()
+            .map(|b| format!(", backup {dir}\\{b}"))
+            .unwrap_or_default()
+    );
+    for id in &r.skipped {
+        println!("  non più proposta, lasciata: {id}");
+    }
+    for (id, e) in &r.failed {
+        println!("  NON rimossa: {id}: {e}");
+    }
+    !r.failed.is_empty()
+}
+
+fn print_backups(backups: &[RegBackup]) {
+    if backups.is_empty() {
+        println!("  nessuno");
+    }
+    for b in backups {
+        println!(
+            "  {}  {}  {} voci",
+            format_utc(b.created),
+            b.name,
+            b.entries
+        );
+    }
 }
 
 fn print_run(r: &onlyclean_ipc::RunSummary) {

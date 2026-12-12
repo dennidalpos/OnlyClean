@@ -23,6 +23,13 @@ export struct Fact {
     value: string,
 }
 
+export struct RegRow {
+    title: string,
+    name: string,
+    reason: string,
+    selected: bool,
+}
+
 export component TrayIcon inherits SystemTrayIcon {
     in property <image> image;
     in property <string> tip: "OnlyClean";
@@ -178,6 +185,20 @@ export component MainWindow inherits Window {
     callback clean();
     callback cancel-run();
     callback cancel-other();
+
+    // Registro
+    in property <[RegRow]> reg-rows;
+    in property <string> reg-summary;
+    in property <int> reg-selected-count;
+    in property <bool> reg-confirm;
+    in property <[StandardListViewItem]> reg-backups;
+    in-out property <int> reg-backup-selected: -1;
+    callback reg-scan();
+    callback reg-toggled(int, bool);
+    callback reg-select-all(bool);
+    callback reg-clean();
+    callback reg-confirm-cancel();
+    callback reg-restore(int);
     callback pause(int);
     callback resume();
     callback save();
@@ -555,6 +576,97 @@ export component MainWindow inherits Window {
                             text: "Aggiorna";
                             enabled: !root.working;
                             clicked => { root.refresh(); }
+                        }
+                    }
+                }
+            }
+
+            // ------------------------------------------------ Registro
+            Tab {
+                title: "Registro";
+                VerticalBox {
+                    Hint {
+                        text: "Solo a richiesta: voci lasciate da programmi disinstallati, collegamenti a programmi che non esistono più e cronologia dei file recenti. Prima di ogni modifica viene salvato un backup .reg, ripristinabile da qui. Le voci HKLM richiedono un amministratore (UAC).";
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        alignment: start;
+                        Button {
+                            text: "Analizza il registro";
+                            enabled: !root.working;
+                            clicked => { root.reg-scan(); }
+                        }
+                        Button {
+                            text: "Seleziona tutto";
+                            enabled: root.reg-rows.length > 0 && !root.reg-confirm;
+                            clicked => { root.reg-select-all(true); }
+                        }
+                        Button {
+                            text: "Nessuna";
+                            enabled: root.reg-selected-count > 0 && !root.reg-confirm;
+                            clicked => { root.reg-select-all(false); }
+                        }
+                        Text {
+                            text: root.reg-summary;
+                            vertical-alignment: center;
+                        }
+                    }
+                    ListView {
+                        vertical-stretch: 2;
+                        for r[i] in root.reg-rows: HorizontalLayout {
+                            padding: 4px;
+                            spacing: 10px;
+                            CheckBox {
+                                checked: r.selected;
+                                enabled: !root.reg-confirm;
+                                toggled => { root.reg-toggled(i, self.checked); }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: r.name + "   (" + r.title + ")";
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: r.reason;
+                                    wrap: word-wrap;
+                                    color: Palette.foreground.with-alpha(0.7);
+                                }
+                            }
+                        }
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        alignment: start;
+                        if !root.reg-confirm: Button {
+                            text: "Rimuovi le voci selezionate";
+                            enabled: root.reg-selected-count > 0 && !root.working;
+                            clicked => { root.reg-clean(); }
+                        }
+                        if root.reg-confirm: Button {
+                            text: "Conferma: backup e rimozione di " + root.reg-selected-count + " voci";
+                            primary: true;
+                            enabled: !root.working;
+                            clicked => { root.reg-clean(); }
+                        }
+                        if root.reg-confirm: Button {
+                            text: "Annulla";
+                            clicked => { root.reg-confirm-cancel(); }
+                        }
+                    }
+                    Text { text: "Backup (dal più recente)"; }
+                    StandardListView {
+                        vertical-stretch: 1;
+                        model: root.reg-backups;
+                        current-item <=> root.reg-backup-selected;
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        alignment: start;
+                        Button {
+                            text: "Ripristina il backup selezionato";
+                            enabled: root.reg-backup-selected >= 0 && !root.working;
+                            clicked => { root.reg-restore(root.reg-backup-selected); }
                         }
                     }
                 }

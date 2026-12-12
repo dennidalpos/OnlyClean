@@ -5,7 +5,7 @@
 //! followed by that many bytes of JSON. The service identifies the caller
 //! from the pipe itself, never from the message.
 
-use onlyclean_core::{Config, Level, Progress, Report};
+use onlyclean_core::{Config, Level, Progress, RegBackup, RegCleanResult, Report};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -126,6 +126,18 @@ pub enum Request {
     /// Stop the runs the caller started; administrators also stop the
     /// clean in progress, automatic ones included (protocol 2).
     Cancel,
+    /// Remove these HKLM registry entries (ids from a scan): the service
+    /// scans again, backs up, then removes what is still proposed.
+    /// Administrators only (protocol 2).
+    RegistryClean {
+        ids: Vec<String>,
+    },
+    /// HKLM registry backups kept by the service. Administrators only.
+    RegistryBackups,
+    /// Restore one of those backups, by file name. Administrators only.
+    RegistryRestore {
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +167,14 @@ pub enum Response {
     Progress(Progress),
     History {
         runs: Vec<RunSummary>,
+    },
+    RegistryCleaned(RegCleanResult),
+    RegistryBackups {
+        backups: Vec<RegBackup>,
+    },
+    /// A backup was restored: values written.
+    RegistryRestored {
+        values: usize,
     },
     Ok,
     /// Another clean is running.

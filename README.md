@@ -2,7 +2,7 @@
 
 Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e Windows Server 2016–2025 (x64).
 
-> Stato: **fasi 1–3** — modello, motore di pulizia, riga di comando e servizio Windows. Icona nel tray, interfaccia, pulizia del registro e installer MSI arrivano nelle fasi successive (vedi [docs/ROADMAP.md](docs/ROADMAP.md)).
+> Stato: **0.2.0** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Mancano firma del codice e release (vedi [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Struttura
 
@@ -11,6 +11,7 @@ Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e
 | `crates/core` (`onlyclean-core`) | Livelli, categorie integrate, regole personalizzate, configurazione TOML, report. Nessun I/O di sistema. |
 | `crates/engine` (`onlyclean-engine`) | Profili utente, espansione `%VAR%` e `*`, protezione dei percorsi, scansione e pulizia. |
 | `crates/ipc` (`onlyclean-ipc`) | Protocollo tra servizio e client sulla named pipe `\\.\pipe\OnlyClean`. |
+| `crates/registry` (`onlyclean-registry`) | Pulizia del registro a richiesta: scansione, lista bianca delle chiavi, backup e ripristino `.reg`. |
 | `crates/service` (`onlyclean-service`) | Servizio Windows (LocalSystem): trigger, pipe, storico, log. |
 | `crates/cli` (`onlyclean`) | Riga di comando: anteprima, pulizia, elenco categorie, configurazione, comandi al servizio. |
 | `crates/tray` (`onlyclean-tray`) | Icona nell'area di notifica e finestra delle impostazioni (Slint), per utente e senza privilegi. |
@@ -25,7 +26,7 @@ msiexec /x OnlyClean-0.1.1-x64.msi /qn                  # disinstallazione
 
 L'MSI:
 - copia `onlyclean.exe`, `onlyclean-service.exe` e `onlyclean-tray.exe` in `C:\Program Files\OnlyClean` e aggiunge la cartella al `PATH` di sistema;
-- avvia la tray a ogni accesso (`HKLM\...\Run`) e crea il collegamento **OnlyClean** nel menu Start (apre la finestra);
+- avvia la tray a ogni accesso (`HKLM\...\Run`) e subito a fine installazione (interattiva salvo `LAUNCHTRAY=0`; con `/qn` solo con `LAUNCHTRAY=1`), e crea il collegamento **OnlyClean** nel menu Start (apre la finestra);
 - installa e avvia il servizio `OnlyClean` (LocalSystem, avvio automatico, riavvio automatico dopo 60 s in caso di arresto anomalo);
 - registra l'origine `OnlyClean` nel Registro eventi;
 - crea `%ProgramData%\OnlyClean` già con i permessi protetti, prima che il servizio parta;
@@ -70,14 +71,41 @@ onlyclean service resume               # amministratore
 
 ## Tray e finestra
 
-`onlyclean-tray` gira per ogni utente, senza privilegi, e passa sempre dal servizio: non elimina mai nulla da sola.
+`onlyclean-tray` gira per ogni utente, senza privilegi, e passa sempre dal servizio per i file: non ne elimina mai da sola. L'unica eccezione è il registro dell'utente (HKCU), che la tray pulisce e ripristina da sé, con backup.
 
 - **Icona**: clic per aprire la finestra; menu con Pulisci ora, Analizza, Annulla la pulizia in corso (quando ce n'è una), Pausa per 24 ore / Riprendi, Esci. Il tooltip mostra l'ultima pulizia.
 - **Notifiche**: a fine pulizia (anche automatica) una notifica di Windows riporta lo spazio liberato.
-- **Finestra**: Panoramica (stato del servizio, spazio libero, Analizza/Pulisci, pausa), Livelli e categorie, Pianificazione, Cartelle personalizzate (editor delle regole e "Prova regola", che elenca i file trovati con i permessi dell'utente senza eliminare nulla), Anteprima (per categoria e file più grandi), Storico, Informazioni.
+- **Finestra**: Panoramica (stato del servizio, spazio libero, Analizza/Pulisci, pausa), Livelli e categorie, Pianificazione, Cartelle personalizzate (editor delle regole e "Prova regola", che elenca i file trovati con i permessi dell'utente senza eliminare nulla), Anteprima (per categoria e file più grandi), Storico, Registro, Informazioni. Durante un'analisi o una pulizia avviata dalla finestra, in basso compaiono barra di avanzamento e Annulla.
 - **Amministratore**: salvare le impostazioni, mettere in pausa o riprendere richiede un amministratore elevato. Se la tray non lo è, rilancia sé stessa con UAC solo per quella richiesta; la richiesta viaggia sulla riga di comando (visibile nei dettagli di UAC), non in un file.
 - **Un'istanza per sessione**: avviare di nuovo la tray (es. dal menu Start) apre la finestra di quella già attiva.
 - Sviluppo: `cargo run -p onlyclean-tray -- --open`; con il servizio in console serve `$env:ONLYCLEAN_DEV_PIPE = '1'` (solo build debug).
+
+## Registro
+
+Solo a richiesta, mai automatica. Categorie:
+
+| Categoria | Dove | Proposta quando |
+|---|---|---|
+| Disinstallazioni orfane | `...\CurrentVersion\Uninstall` (HKLM, anche WOW6432Node, e HKCU) | il programma di disinstallazione non esiste e la cartella di installazione nemmeno. Mai pacchetti Windows Installer, componenti di sistema o aggiornamenti. |
+| App Paths | `HKLM\...\App Paths` | l'eseguibile indicato non esiste |
+| SharedDLLs | `HKLM\...\SharedDLLs` (anche WOW6432Node) | il file contato non esiste (si rimuove il singolo valore) |
+| Associazioni di file | `HKCU\Software\Classes\<tipo>\shell\<verbo>` | il comando apre un programma che non esiste (mai CLSID, COM o comandi `DelegateExecute`) |
+| Cronologia recenti (MRU) | Esplora file: Esegui, percorsi digitati, documenti recenti, finestre Apri/Salva | contiene voci: è privacy, non spazzatura |
+
+Protezioni:
+- un file è "mancante" solo se Windows risponde che non esiste (non per accesso negato), su un disco fisso locale, e fuori da `%windir%` e `WindowsApps`; dischi rimovibili o di rete non contano mai;
+- si tocca solo una lista bianca di chiavi: mai `HKLM\SYSTEM`, servizi, driver o registrazioni COM;
+- prima di rimuovere, una nuova analisi deve proporre ancora la stessa voce; poi si scrive il backup `.reg` e, se non riesce, non si modifica nulla;
+- HKCU: lo fa il processo dell'utente, backup in `%LOCALAPPDATA%\OnlyClean\backups`. HKLM: solo un amministratore, tramite il servizio, backup in `%ProgramData%\OnlyClean\backups`.
+- I backup sono normali file `.reg` (si aprono anche con regedit); il ripristino di OnlyClean riscrive chiavi e valori con tipo e byte identici e accetta solo chiavi delle categorie sopra.
+
+```powershell
+onlyclean registry scan                     # elenco numerato, niente modifiche
+onlyclean registry clean --pick 1,3         # backup + rimozione delle voci 1 e 3 (chiede conferma)
+onlyclean registry clean --category mru     # oppure --id <id>, --all; --yes per non chiedere
+onlyclean registry backups
+onlyclean registry restore registro-hkcu-20261212-101500.reg
+```
 
 ## Livelli
 

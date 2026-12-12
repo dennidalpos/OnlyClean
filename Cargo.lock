@@ -3166,6 +3166,7 @@ dependencies = [
  "onlyclean-core",
  "onlyclean-engine",
  "onlyclean-ipc",
+ "onlyclean-registry",
  "serde_json",
  "windows-sys 0.61.2",
 ]
@@ -3205,6 +3206,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "onlyclean-registry"
+version = "0.1.4"
+dependencies = [
+ "onlyclean-core",
+ "tempfile",
+ "windows-sys 0.61.2",
+ "winreg",
+]
+
+[[package]]
 name = "onlyclean-service"
 version = "0.1.4"
 dependencies = [
@@ -3212,6 +3223,7 @@ dependencies = [
  "onlyclean-core",
  "onlyclean-engine",
  "onlyclean-ipc",
+ "onlyclean-registry",
  "serde",
  "serde_json",
  "windows-service",
@@ -3226,6 +3238,7 @@ dependencies = [
  "onlyclean-core",
  "onlyclean-engine",
  "onlyclean-ipc",
+ "onlyclean-registry",
  "serde_json",
  "slint",
  "slint-build",

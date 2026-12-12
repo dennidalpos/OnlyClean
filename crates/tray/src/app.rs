@@ -3,11 +3,11 @@
 //! threads and hand their result back with `slint::invoke_from_event_loop`.
 
 use crate::win;
-use crate::{Fact, MainWindow, ProviderRow, TrayIcon};
+use crate::{Fact, MainWindow, ProviderRow, RegRow, TrayIcon};
 use onlyclean_core::report::format_bytes;
 use onlyclean_core::{
-    Action, Config, CustomRule, Level, Progress, ProviderDef, Report, Scope, builtin_providers,
-    is_per_user_template,
+    Action, Config, CustomRule, Hive, Level, Progress, ProviderDef, RegBackup, RegEntry, Report,
+    Scope, builtin_providers, is_per_user_template,
 };
 use onlyclean_engine::{Options, Target, fsx};
 use onlyclean_ipc::{
@@ -32,6 +32,8 @@ struct App {
     last_seen_run: Option<u64>,
     first_status: bool,
     report: Option<Report>,
+    reg_entries: Vec<RegEntry>,
+    reg_backups: Vec<RegBackup>,
     jobs: u32,
     refreshing: bool,
 }
@@ -104,6 +106,8 @@ pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformEr
             last_seen_run: None,
             first_status: true,
             report: None,
+            reg_entries: Vec::new(),
+            reg_backups: Vec::new(),
             jobs: 0,
             refreshing: false,
         })
@@ -215,6 +219,12 @@ fn connect_window(win: &MainWindow) {
     });
     win.on_test_rule(|| with_app(App::test_rule));
     win.on_select_category(|i| with_app(move |app| app.show_largest(i)));
+    win.on_reg_scan(|| with_app(App::reg_scan));
+    win.on_reg_toggled(|i, on| with_app(move |app| app.reg_toggle(i, on)));
+    win.on_reg_select_all(|on| with_app(move |app| app.reg_select_all(on)));
+    win.on_reg_clean(|| with_app(App::reg_clean));
+    win.on_reg_confirm_cancel(|| with_app(|app| app.win.set_reg_confirm(false)));
+    win.on_reg_restore(|i| with_app(move |app| app.reg_restore(i)));
 }
 
 fn items(texts: impl IntoIterator<Item = String>) -> ModelRc<StandardListViewItem> {
@@ -255,6 +265,15 @@ fn call_streaming(request: &Request, dry_run: bool) -> Result<Response, IpcError
             with_app(move |app| app.on_progress(&p, dry_run))
         });
     })
+}
+
+/// `%ProgramData%\OnlyClean\backups`, where the service keeps HKLM backups.
+fn machine_backup_dir() -> PathBuf {
+    std::env::var_os("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| r"C:\ProgramData".into())
+        .join("OnlyClean")
+        .join("backups")
 }
 
 fn ipc_error(e: &IpcError) -> String {
@@ -685,12 +704,26 @@ impl App {
             Request::SetConfig { config } => Some(config.clone()),
             _ => None,
         };
+        let registry = matches!(
+            &request,
+            Request::RegistryClean { .. } | Request::RegistryRestore { .. }
+        );
         spawn(
             self,
             move || {
                 if direct {
                     match onlyclean_ipc::call(&request) {
-                        Ok(Response::Ok) => Ok(()),
+                        Ok(Response::Ok | Response::RegistryRestored { .. }) => Ok(()),
+                        Ok(Response::RegistryCleaned(r)) if r.failed.is_empty() => Ok(()),
+                        Ok(Response::RegistryCleaned(r)) => Err(format!(
+                            "{} voci non rimosse: {}",
+                            r.failed.len(),
+                            r.failed
+                                .iter()
+                                .map(|(id, e)| format!("{id} ({e})"))
+                                .collect::<Vec<_>>()
+                                .join("; ")
+                        )),
                         Ok(Response::Denied { message }) => {
                             Err(format!("non consentito: {message}"))
                         }
@@ -716,8 +749,203 @@ impl App {
                     Err(e) => app.say(&format!("Non riuscito: {e}"), true),
                 }
                 app.refresh();
+                if registry {
+                    app.reg_scan();
+                }
             },
         );
+    }
+
+    // ------------------------------------------------------------ registry
+
+    fn reg_scan(&mut self) {
+        self.win.set_reg_confirm(false);
+        self.win.set_reg_summary("Analisi del registro...".into());
+        spawn(
+            self,
+            || {
+                let mut entries = onlyclean_registry::scan(Hive::Hkcu);
+                entries.extend(onlyclean_registry::scan(Hive::Hklm));
+                let mut backups =
+                    onlyclean_registry::list_backups(&onlyclean_registry::user_backup_dir());
+                backups.retain(|b| b.hive == Hive::Hkcu);
+                // HKLM backups: the service folder is readable by every user.
+                backups.extend(
+                    onlyclean_registry::list_backups(&machine_backup_dir())
+                        .into_iter()
+                        .filter(|b| b.hive == Hive::Hklm),
+                );
+                backups.sort_by_key(|b| std::cmp::Reverse(b.created));
+                (entries, backups)
+            },
+            |app, (entries, backups)| {
+                app.win.set_reg_summary(
+                    if entries.is_empty() {
+                        "Niente da proporre.".to_string()
+                    } else {
+                        format!("{} voci proposte.", entries.len())
+                    }
+                    .into(),
+                );
+                let rows: Vec<RegRow> = entries
+                    .iter()
+                    .map(|e| RegRow {
+                        title: format!(
+                            "{}, {}{}",
+                            e.category.label(),
+                            e.hive.short(),
+                            if e.needs_admin() {
+                                ", amministratore"
+                            } else {
+                                ""
+                            }
+                        )
+                        .into(),
+                        name: e.name.clone().into(),
+                        reason: format!("{}\n{}", e.reason, e.id()).into(),
+                        selected: false,
+                    })
+                    .collect();
+                app.win.set_reg_rows(ModelRc::new(VecModel::from(rows)));
+                app.win.set_reg_selected_count(0);
+                app.win.set_reg_backups(items(backups.iter().map(|b| {
+                    format!(
+                        "{}   {}   {} voci",
+                        win::local_time(b.created),
+                        b.name,
+                        b.entries
+                    )
+                })));
+                app.win.set_reg_backup_selected(-1);
+                app.reg_entries = entries;
+                app.reg_backups = backups;
+            },
+        );
+    }
+
+    fn reg_toggle(&mut self, index: i32, on: bool) {
+        let rows = self.win.get_reg_rows();
+        if let Some(mut row) = rows.row_data(index as usize) {
+            row.selected = on;
+            rows.set_row_data(index as usize, row);
+        }
+        self.update_reg_count();
+    }
+
+    fn reg_select_all(&mut self, on: bool) {
+        let rows = self.win.get_reg_rows();
+        for i in 0..rows.row_count() {
+            if let Some(mut row) = rows.row_data(i) {
+                row.selected = on;
+                rows.set_row_data(i, row);
+            }
+        }
+        self.update_reg_count();
+    }
+
+    fn update_reg_count(&self) {
+        let n = self
+            .win
+            .get_reg_rows()
+            .iter()
+            .filter(|r| r.selected)
+            .count();
+        self.win.set_reg_selected_count(n as i32);
+    }
+
+    fn reg_selected(&self) -> Vec<RegEntry> {
+        self.win
+            .get_reg_rows()
+            .iter()
+            .zip(&self.reg_entries)
+            .filter(|(row, _)| row.selected)
+            .map(|(_, e)| e.clone())
+            .collect()
+    }
+
+    /// First click: ask for confirmation. Second: HKCU entries here, then
+    /// HKLM entries through the service as administrator (UAC).
+    fn reg_clean(&mut self) {
+        if !self.win.get_reg_confirm() {
+            self.win.set_reg_confirm(true);
+            return;
+        }
+        self.win.set_reg_confirm(false);
+        let selected = self.reg_selected();
+        let ids = |hive: Hive| -> Vec<String> {
+            selected
+                .iter()
+                .filter(|e| e.hive == hive)
+                .map(RegEntry::id)
+                .collect()
+        };
+        let (user, machine) = (ids(Hive::Hkcu), ids(Hive::Hklm));
+        self.say("Backup e rimozione delle voci del registro...", false);
+        spawn(
+            self,
+            move || {
+                if user.is_empty() {
+                    return Ok(None);
+                }
+                onlyclean_registry::clean(Hive::Hkcu, &user, &onlyclean_registry::user_backup_dir())
+                    .map(Some)
+                    .map_err(|e| format!("backup non riuscito, nessuna modifica: {e}"))
+            },
+            move |app, result| {
+                match result {
+                    Ok(Some(r)) if r.failed.is_empty() => app.say(
+                        &format!(
+                            "Registro utente: {} voci rimosse, backup salvato.",
+                            r.removed.len()
+                        ),
+                        false,
+                    ),
+                    Ok(Some(r)) => app.say(
+                        &format!(
+                            "Registro utente: {} voci rimosse, {} non riuscite.",
+                            r.removed.len(),
+                            r.failed.len()
+                        ),
+                        true,
+                    ),
+                    Ok(None) => {}
+                    Err(e) => app.say(&e, true),
+                }
+                if machine.is_empty() {
+                    app.reg_scan();
+                } else {
+                    app.admin_request(Request::RegistryClean { ids: machine });
+                }
+            },
+        );
+    }
+
+    fn reg_restore(&mut self, index: i32) {
+        let Some(backup) = self.reg_backups.get(index as usize).cloned() else {
+            return;
+        };
+        match backup.hive {
+            Hive::Hklm => self.admin_request(Request::RegistryRestore { name: backup.name }),
+            Hive::Hkcu => {
+                self.say(&format!("Ripristino di {}...", backup.name), false);
+                spawn(
+                    self,
+                    move || {
+                        let path = onlyclean_registry::user_backup_dir().join(&backup.name);
+                        onlyclean_registry::restore(&path, Hive::Hkcu)
+                            .map(|n| format!("Ripristinato {}: {n} valori.", backup.name))
+                            .map_err(|e| format!("Ripristino non riuscito: {e}"))
+                    },
+                    |app, result| {
+                        match result {
+                            Ok(m) => app.say(&m, false),
+                            Err(e) => app.say(&e, true),
+                        }
+                        app.reg_scan();
+                    },
+                );
+            }
+        }
     }
 
     fn save(&mut self) {

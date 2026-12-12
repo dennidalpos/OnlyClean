@@ -1,0 +1,17 @@
+[package]
+name = "onlyclean-registry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+onlyclean-core = { version = "0.1.0", path = "../core" }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+winreg = "0.56.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"
