@@ -17,6 +17,9 @@ pub const PIPE_NAME: &str = r"\\.\pipe\OnlyClean";
 pub const PROTOCOL_VERSION: u32 = 2;
 pub const SERVICE_NAME: &str = "OnlyClean";
 const MAX_MESSAGE: u32 = 16 * 1024 * 1024;
+/// Largest request the service accepts. Requests are small (settings, a
+/// list of registry entries); only answers carry reports.
+pub const MAX_REQUEST: u32 = 1024 * 1024;
 
 /// What started a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,14 +228,26 @@ pub fn write_message<W: Write, T: Serialize>(w: &mut W, value: &T) -> Result<(),
 }
 
 pub fn read_message<R: Read, T: DeserializeOwned>(r: &mut R) -> Result<T, IpcError> {
+    read_message_up_to(r, MAX_MESSAGE)
+}
+
+/// Like [`read_message`] with a lower size limit. Memory grows with the
+/// bytes actually received, never with the length the sender declares.
+pub fn read_message_up_to<R: Read, T: DeserializeOwned>(
+    r: &mut R,
+    max: u32,
+) -> Result<T, IpcError> {
     let mut len = [0u8; 4];
     r.read_exact(&mut len)?;
     let len = u32::from_le_bytes(len);
-    if len > MAX_MESSAGE {
+    if len > max.min(MAX_MESSAGE) {
         return Err(IpcError::TooLarge(len));
     }
-    let mut body = vec![0u8; len as usize];
-    r.read_exact(&mut body)?;
+    let mut body = Vec::with_capacity((len as usize).min(64 * 1024));
+    r.take(u64::from(len)).read_to_end(&mut body)?;
+    if body.len() != len as usize {
+        return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
+    }
     Ok(serde_json::from_slice(&body)?)
 }
 
@@ -597,6 +612,25 @@ mod tests {
         let mut frames = 0;
         let answer = read_until_answer(&mut buf.as_slice(), |_| frames += 1).unwrap();
         assert_eq!((answer, frames), (Response::Busy, 0));
+    }
+
+    #[test]
+    fn requests_have_a_lower_limit() {
+        let mut buf = (MAX_REQUEST + 1).to_le_bytes().to_vec();
+        buf.extend_from_slice(b"{}");
+        assert!(matches!(
+            read_message_up_to::<_, Request>(&mut buf.as_slice(), MAX_REQUEST),
+            Err(IpcError::TooLarge(_))
+        ));
+    }
+
+    #[test]
+    fn declared_length_without_data_is_an_error() {
+        // A header announcing 1 MB followed by a few bytes: an error, after
+        // buffering only what arrived.
+        let mut buf = MAX_REQUEST.to_le_bytes().to_vec();
+        buf.extend_from_slice(b"{\"type\"");
+        assert!(read_message_up_to::<_, Request>(&mut buf.as_slice(), MAX_REQUEST).is_err());
     }
 
     #[test]
