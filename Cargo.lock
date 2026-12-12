@@ -3159,7 +3159,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "onlyclean-cli"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -3173,7 +3173,7 @@ dependencies = [
 
 [[package]]
 name = "onlyclean-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -3183,7 +3183,7 @@ dependencies = [
 
 [[package]]
 name = "onlyclean-engine"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "dunce",
  "globset",
@@ -3196,7 +3196,7 @@ dependencies = [
 
 [[package]]
 name = "onlyclean-ipc"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "onlyclean-core",
  "serde",
@@ -3207,7 +3207,7 @@ dependencies = [
 
 [[package]]
 name = "onlyclean-registry"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "onlyclean-core",
  "tempfile",
@@ -3217,7 +3217,7 @@ dependencies = [
 
 [[package]]
 name = "onlyclean-service"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "onlyclean-core",
@@ -3233,7 +3233,7 @@ dependencies = [
 
 [[package]]
 name = "onlyclean-tray"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "onlyclean-core",
  "onlyclean-engine",

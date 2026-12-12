@@ -2,7 +2,7 @@
 
 Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e Windows Server 2016–2025 (x64).
 
-> Stato: **0.2.2** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Gli MSI sono pubblicati nelle release GitHub, non ancora firmati (vedi [CHANGELOG.md](CHANGELOG.md) e [docs/ROADMAP.md](docs/ROADMAP.md)).
+> Stato: **0.2.3** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Gli MSI sono pubblicati nelle release GitHub, non ancora firmati (vedi [CHANGELOG.md](CHANGELOG.md) e [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Struttura
 
@@ -19,10 +19,10 @@ Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e
 ## Installazione (MSI)
 
 ```powershell
-msiexec /i OnlyClean-0.2.2-x64.msi                           # installazione normale (richiede UAC)
-msiexec /i OnlyClean-0.2.2-x64.msi /qn LEVEL=light           # silenziosa, per GPO/Intune/SCCM
-msiexec /i OnlyClean-0.2.2-x64.msi /qn LAUNCHTRAY=1          # silenziosa, con la tray avviata subito
-msiexec /x OnlyClean-0.2.2-x64.msi /qn                       # disinstallazione
+msiexec /i OnlyClean-0.2.3-x64.msi                           # installazione normale (richiede UAC)
+msiexec /i OnlyClean-0.2.3-x64.msi /qn LEVEL=light           # silenziosa, per GPO/Intune/SCCM
+msiexec /i OnlyClean-0.2.3-x64.msi /qn LAUNCHTRAY=1          # silenziosa, con la tray avviata subito
+msiexec /x OnlyClean-0.2.3-x64.msi /qn                       # disinstallazione
 ```
 
 Il nome del file segue la versione (`OnlyClean-<versione>-x64.msi`): sostituiscilo con quello che hai scaricato o compilato.
@@ -59,7 +59,7 @@ onlyclean-service console --data-dir <cartella> [--boot] [--seconds N]   # prova
 - **Trigger** (sezione `[triggers]`): all'avvio di Windows (entro 15 minuti dall'accensione), all'accesso di ogni utente (solo le categorie del suo profilo, anche su Remote Desktop), ogni N ore, sotto una soglia di spazio libero su `%SystemDrive%` (al massimo ogni 6 ore).
 - **Dati**: `%ProgramData%\OnlyClean\` con permessi protetti (SYSTEM e Administrators scrittura, Users sola lettura): `config.toml`, `state.json`, `history.jsonl`, `logs\service.log`. Un `config.toml` il cui proprietario non è un amministratore viene ignorato.
 - **Registro eventi**: avvio, arresto, riepilogo di ogni pulizia, avvisi ed errori nel registro Applicazione, origine `OnlyClean` (ID evento 1 informazione, 2 avviso, 3 errore). I testi stanno in `onlyclean-service.exe` stesso (tabella messaggi generata da `crates/service/build.rs`), senza dipendere da .NET.
-- **Permessi sulla pipe**: chiunque abbia fatto l'accesso al PC può leggere stato, configurazione e storico e pulire il **proprio** profilo. Modificare le impostazioni, sospendere, pulire le categorie di sistema o tutti gli utenti richiede un **amministratore elevato** (con UAC, "Esegui come amministratore"). Il servizio riconosce il chiamante dalla pipe, mai dal contenuto del messaggio; le connessioni di rete sono rifiutate.
+- **Permessi sulla pipe**: chiunque abbia fatto l'accesso al PC può leggere stato, configurazione e storico e pulire il **proprio** profilo. Modificare le impostazioni, sospendere, pulire le categorie di sistema o tutti gli utenti richiede un **amministratore elevato** (con UAC, "Esegui come amministratore"). Il servizio riconosce il chiamante dalla pipe, mai dal contenuto del messaggio; le connessioni di rete sono rifiutate. Ogni utente può tenere aperte al massimo 8 connessioni, una richiesta deve arrivare entro 10 secondi e non può superare 1 MB: nessuno può occupare il servizio a danno degli altri.
 - **Anti-impostore**: il servizio crea la pipe con proprietario SYSTEM e tray/CLI verificano il proprietario prima di inviare qualsiasi richiesta. Se il servizio è fermo e un altro utente crea `\\.\pipe\OnlyClean`, il client rifiuta la connessione. CLI e servizio vanno aggiornati insieme (l'MSI lo fa): un client nuovo non parla con un servizio 0.1.0/0.1.1.
 - **Avanzamento e annullamento** (protocollo 2, dalla 0.2.0): durante analisi e pulizie CLI e tray mostrano la categoria in corso e i totali finora. Ctrl+C nella CLI (o Annulla nella tray) ferma l'esecuzione tra un file e l'altro e il report risulta "annullato"; un secondo Ctrl+C chiude subito la CLI. Ognuno può annullare ciò che ha avviato; una pulizia avviata da altri o automatica la annulla solo un amministratore. I client 0.1.x continuano a funzionare con il servizio nuovo, senza avanzamento.
 - **Console di sviluppo**: `onlyclean-service console` non gira come SYSTEM, quindi la sua pipe ha un altro proprietario. Solo le build debug dei client la accettano, con `$env:ONLYCLEAN_DEV_PIPE = '1'`; le build release mai.

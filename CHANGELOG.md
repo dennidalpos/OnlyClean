@@ -6,6 +6,11 @@ Le note di ogni release GitHub sono la sezione della sua versione. Gli MSI non s
 (Get-FileHash .\OnlyClean-<versione>-x64.msi -Algorithm SHA256).Hash
 ```
 
+## 0.2.3 (2026-12-12)
+
+- Servizio: un client ha 10 secondi per inviare la richiesta, poi la connessione viene chiusa; al massimo 8 connessioni aperte per utente; le richieste sono limitate a 1 MB e la memoria cresce solo con i dati ricevuti. Un utente non può più rendere il servizio irraggiungibile per gli altri.
+- Servizio: un client lento a scrivere la richiesta non viene più scartato come "non identificabile".
+
 ## 0.2.2 (2026-12-12)
 
 Correzioni di sicurezza: aggiornare. Nella 0.2.1 e precedenti un utente standard poteva far cancellare al servizio file fuori dalle cartelle previste.
