@@ -153,32 +153,29 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         let mut cat = CategoryReport::new(&provider.id, &provider.name);
         match provider.kind {
             Kind::RecycleBin => recycle_bin(&target, &profiles, &guard, &run_opts, &mut cat),
-            Kind::Folders => {
-                let matcher = match Matcher::new(&provider.filter) {
-                    Ok(m) => m,
-                    Err(e) => {
-                        cat.error(e);
-                        report.categories.push(cat);
-                        continue;
-                    }
-                };
-                for job in jobs(provider, &profiles, &mut cat) {
-                    match guard.check_root(&job.root) {
-                        Ok(root) => {
-                            cat.roots.push(root.display().to_string());
-                            process_root(
-                                &root,
-                                &job.filter,
-                                &matcher,
-                                provider.action,
-                                &run_opts,
-                                &mut cat,
-                            );
+            Kind::Folders => match Matcher::new(&provider.filter) {
+                // An invalid custom pattern: the category is reported with
+                // its error and the run goes on with the next one.
+                Err(e) => cat.error(e),
+                Ok(matcher) => {
+                    for job in jobs(provider, &profiles, &mut cat) {
+                        match guard.check_root(&job.root) {
+                            Ok(root) => {
+                                cat.roots.push(root.display().to_string());
+                                process_root(
+                                    &root,
+                                    &job.filter,
+                                    &matcher,
+                                    provider.action,
+                                    &run_opts,
+                                    &mut cat,
+                                );
+                            }
+                            Err(reason) => cat.refused.push(reason),
                         }
-                        Err(reason) => cat.refused.push(reason),
                     }
                 }
-            }
+            },
         }
         if let Some(ticker) = &run_opts.ticker {
             ticker.finish(&cat);
@@ -341,6 +338,46 @@ mod progress_tests {
         assert_eq!(report.deleted_files(), 0);
         assert!(d1.path().join("a.tmp").exists() && d2.path().join("a.tmp").exists());
         assert!(report.notes.iter().any(|n| n.contains("Interrotto")));
+    }
+
+    #[test]
+    fn invalid_pattern_reports_the_category_and_keeps_totals() {
+        let (d1, d2, d3) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let bad = CustomRule {
+            name: "rotta".into(),
+            path: d2.path().display().to_string(),
+            include: vec!["[".into()],
+            ..CustomRule::default()
+        }
+        .to_provider();
+        std::fs::write(d2.path().join("a.tmp"), b"x").unwrap();
+        let providers = [
+            folder_rule("uno", d1.path()),
+            bad,
+            folder_rule("due", d3.path()),
+        ];
+        let seen = Arc::new(Mutex::new(Vec::<Progress>::new()));
+        let mut options = Options::new(true, Target::SystemOnly);
+        let sink = Arc::clone(&seen);
+        options.progress = Some(Arc::new(move |p| sink.lock().unwrap().push(p.clone())));
+        let report = run(&providers, &options);
+
+        let names: Vec<&str> = report.categories.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["uno", "rotta", "due"]);
+        assert!(!report.categories[1].errors.is_empty());
+        assert_eq!(report.categories[1].files, 0);
+        let frames: Vec<(usize, u64)> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|p| (p.index, p.files))
+            .collect();
+        assert_eq!(frames, vec![(1, 0), (2, 1), (3, 1)]);
+        assert_eq!(report.categories[2].files, 1);
     }
 }
 
