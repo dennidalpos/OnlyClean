@@ -5,6 +5,7 @@ pub mod clean;
 pub mod context;
 pub mod fsx;
 pub mod guard;
+pub mod handle;
 
 pub use clean::ProgressFn;
 use clean::{Matcher, RunOptions, Ticker, process_root};

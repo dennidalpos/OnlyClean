@@ -1,10 +1,10 @@
 //! Walks one root and counts or removes the files that match a filter.
 
 use crate::fsx;
+use crate::handle::{self, Entry};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use onlyclean_core::{Action, CategoryReport, Filter, Progress};
 use std::cell::{Cell, RefCell};
-use std::fs::Metadata;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -164,13 +164,8 @@ struct Walk<'a> {
 
 /// Newest of creation and modification time: an old file freshly extracted
 /// into Temp keeps its old mtime but has a new creation time.
-fn age(meta: &Metadata, now: SystemTime) -> Duration {
-    let newest = [meta.created().ok(), meta.modified().ok()]
-        .into_iter()
-        .flatten()
-        .max();
-    newest
-        .and_then(|t| now.duration_since(t).ok())
+fn age(entry: &Entry, now: SystemTime) -> Duration {
+    now.duration_since(entry.created.max(entry.modified))
         .unwrap_or(Duration::ZERO)
 }
 
@@ -183,9 +178,22 @@ fn vanished(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::NotFound
 }
 
+#[cfg(test)]
+type DeleteHook = Box<dyn FnMut(&Path)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Called just before each deletion, to simulate a user swapping a
+    /// folder for a junction at the worst moment.
+    pub static BEFORE_DELETE: RefCell<Option<DeleteHook>> = RefCell::new(None);
+}
+
 impl Walk<'_> {
+    /// Every folder is listed from a verified handle and every deletion goes
+    /// through one (see [`handle`]): a path swapped for a link meanwhile is
+    /// refused, never followed.
     fn dir(&mut self, dir: &Path, rel: &str, depth: usize) {
-        let entries = match std::fs::read_dir(dir) {
+        let entries = match handle::list_dir(dir) {
             Ok(e) => e,
             Err(e) if vanished(&e) => return,
             Err(e) => return self.report.error(format!("{}: {e}", dir.display())),
@@ -194,73 +202,61 @@ impl Walk<'_> {
             if self.opts.cancelled() {
                 return;
             }
-            let entry = match entry {
-                Ok(e) => e,
-                Err(e) => {
-                    self.report.error(format!("{}: {e}", dir.display()));
-                    continue;
-                }
-            };
-            // DirEntry::metadata does not follow links on Windows.
-            let Ok(meta) = entry.metadata() else { continue };
-            if fsx::is_reparse_point(&meta) {
+            if entry.is_link() {
                 continue;
             }
-            let name = entry.file_name().to_string_lossy().into_owned();
             let child_rel = if rel.is_empty() {
-                name.clone()
+                entry.name.clone()
             } else {
-                format!("{rel}/{name}")
+                format!("{rel}/{}", entry.name)
             };
-            if self.matcher.excluded(&name, &child_rel) {
+            if self.matcher.excluded(&entry.name, &child_rel) {
                 continue;
             }
-            let path = entry.path();
-            if meta.is_dir() {
+            let path = dir.join(&entry.name);
+            if entry.is_dir() {
                 if self.filter.recursive && depth < MAX_DEPTH {
                     self.dir(&path, &child_rel, depth + 1);
-                    self.maybe_remove_dir(&path);
+                    self.maybe_remove_dir(&path, &entry);
                 }
             } else {
-                self.file(&path, &name, &child_rel, &meta);
+                self.file(&path, &child_rel, &entry);
             }
         }
     }
 
-    fn file(&mut self, path: &Path, name: &str, rel: &str, meta: &Metadata) {
-        if !self.matcher.included(name, rel)
-            || meta.len() < self.filter.min_size_bytes
-            || age(meta, self.now) < self.min_age
+    fn file(&mut self, path: &Path, rel: &str, entry: &Entry) {
+        if !self.matcher.included(&entry.name, rel)
+            || entry.size < self.filter.min_size_bytes
+            || age(entry, self.now) < self.min_age
         {
             return;
         }
-        let size = meta.len();
+        let size = entry.size;
         self.report.files += 1;
         self.report.bytes += size;
         self.report
             .consider_largest(&path.display().to_string(), size);
-        self.remove(path, meta, size);
+        self.remove(path, size);
         if let Some(ticker) = &self.opts.ticker {
             ticker.tick(self.report);
         }
     }
 
-    fn remove(&mut self, path: &Path, meta: &Metadata, size: u64) {
+    fn remove(&mut self, path: &Path, size: u64) {
         if self.opts.dry_run {
             return;
         }
+        #[cfg(test)]
+        BEFORE_DELETE.with(|hook| {
+            if let Some(hook) = hook.borrow_mut().as_mut() {
+                hook(path);
+            }
+        });
         let result = match self.action {
             Action::ReportOnly => return,
             Action::RecycleBin => fsx::send_to_recycle_bin(path),
-            Action::Delete => {
-                if fsx::is_readonly(meta) {
-                    let mut perms = meta.permissions();
-                    #[allow(clippy::permissions_set_readonly_false)]
-                    perms.set_readonly(false);
-                    let _ = std::fs::set_permissions(path, perms);
-                }
-                std::fs::remove_file(path)
-            }
+            Action::Delete => handle::delete(path, false),
         };
         match result {
             Ok(()) => {
@@ -284,26 +280,26 @@ impl Walk<'_> {
         }
     }
 
-    fn maybe_remove_dir(&mut self, dir: &Path) {
+    fn maybe_remove_dir(&mut self, dir: &Path, entry: &Entry) {
         if !self.filter.remove_empty_dirs || self.opts.dry_run || self.action != Action::Delete {
             return;
         }
         // Creation time only: deleting the content just updated the mtime.
-        let old_enough = std::fs::symlink_metadata(dir).is_ok_and(|m| {
-            m.created()
-                .ok()
-                .and_then(|t| self.now.duration_since(t).ok())
-                .unwrap_or(Duration::ZERO)
-                >= self.min_age
-        });
-        // remove_dir only succeeds on an empty folder.
-        if old_enough && std::fs::remove_dir(dir).is_ok() {
+        let old_enough = self
+            .now
+            .duration_since(entry.created)
+            .unwrap_or(Duration::ZERO)
+            >= self.min_age;
+        // Deleting a folder only succeeds when it is empty.
+        if old_enough && handle::delete(dir, true).is_ok() {
             self.report.removed_dirs += 1;
         }
     }
 }
 
-/// Scans (dry run) or cleans one already-guarded root.
+/// Scans (dry run) or cleans one already-guarded root. `root` must be the
+/// canonical path returned by the guard: everything below it is checked
+/// against it.
 pub fn process_root(
     root: &Path,
     filter: &Filter,
@@ -343,7 +339,14 @@ mod tests {
         t
     }
 
+    /// The walk expects the canonical root the guard returns (the temp
+    /// folder may be written with 8.3 names, e.g. on CI runners).
+    fn canonical(p: &Path) -> std::path::PathBuf {
+        dunce::canonicalize(p).unwrap()
+    }
+
     fn run(root: &Path, filter: &Filter, action: Action, dry_run: bool) -> CategoryReport {
+        let root = &canonical(root);
         let m = Matcher::new(filter).unwrap();
         let mut r = CategoryReport::new("t", "t");
         let opts = RunOptions {
@@ -396,7 +399,7 @@ mod tests {
             ticker: None,
         };
         process_root(
-            t.path(),
+            &canonical(t.path()),
             &Filter::default(),
             &m,
             Action::Delete,
@@ -531,5 +534,68 @@ mod tests {
         assert_eq!(r.files, 0);
         assert!(outside.path().join("a.tmp").exists());
         assert!(link.exists(), "the junction itself is left alone");
+    }
+
+    #[test]
+    fn read_only_files_are_deleted() {
+        let t = tree();
+        let file = t.path().join("a.tmp");
+        let mut perms = fs::metadata(&file).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&file, perms).unwrap();
+        let r = run(t.path(), &Filter::default(), Action::Delete, false);
+        assert_eq!(r.deleted_files, 5);
+        assert!(!file.exists());
+    }
+
+    /// A user swaps a folder for a junction between the listing and the
+    /// deletion: nothing outside the root may be touched.
+    #[test]
+    fn folder_swapped_for_a_junction_is_not_followed() {
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("victim.tmp"), b"x").unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let x = t.path().join("x");
+        fs::create_dir(&x).unwrap();
+        fs::write(x.join("victim.tmp"), b"x").unwrap();
+        let (moved_to, target) = (t.path().join("x-old"), outside.path().to_path_buf());
+        let x_hook = x.clone();
+        BEFORE_DELETE.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |path: &Path| {
+                if path.ends_with(r"x\victim.tmp") && !moved_to.exists() {
+                    fs::rename(&x_hook, &moved_to).unwrap();
+                    let ok = std::process::Command::new("cmd")
+                        .args(["/C", "mklink", "/J"])
+                        .arg(&x_hook)
+                        .arg(&target)
+                        .output()
+                        .unwrap()
+                        .status
+                        .success();
+                    assert!(ok, "mklink /J");
+                }
+            }))
+        });
+        let r = run(
+            t.path(),
+            &Filter {
+                remove_empty_dirs: true,
+                ..Filter::default()
+            },
+            Action::Delete,
+            false,
+        );
+        BEFORE_DELETE.with(|h| h.borrow_mut().take());
+        assert!(
+            outside.path().join("victim.tmp").exists(),
+            "outside file kept"
+        );
+        assert_eq!(r.deleted_files, 0);
+        assert!(
+            r.errors.iter().any(|e| e.contains("cambiato")),
+            "{:?}",
+            r.errors
+        );
+        assert!(x.exists(), "the junction itself is left alone");
     }
 }
