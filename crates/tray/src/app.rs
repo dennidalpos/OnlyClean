@@ -7,7 +7,7 @@ use crate::{Fact, MainWindow, ProviderRow, RegRow, TrayIcon};
 use onlyclean_core::report::format_bytes;
 use onlyclean_core::{
     Action, Config, CustomRule, Hive, Level, Progress, ProviderDef, RegBackup, RegCategory,
-    RegEntry, Report, Scope, builtin_providers, is_per_user_template,
+    RegCleanResult, RegEntry, Report, Scope, builtin_providers, is_per_user_template,
 };
 use onlyclean_engine::{Options, Target, fsx};
 use onlyclean_ipc::{
@@ -15,6 +15,7 @@ use onlyclean_ipc::{
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, StandardListViewItem, VecModel};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -274,6 +275,77 @@ fn machine_backup_dir() -> PathBuf {
         .unwrap_or_else(|| r"C:\ProgramData".into())
         .join("OnlyClean")
         .join("backups")
+}
+
+fn machine_backups() -> Vec<RegBackup> {
+    onlyclean_registry::list_backups(&machine_backup_dir())
+        .into_iter()
+        .filter(|b| b.hive == Hive::Hklm)
+        .collect()
+}
+
+fn machine_backup_names() -> HashSet<String> {
+    machine_backups().into_iter().map(|b| b.name).collect()
+}
+
+/// The newest HKLM backup that was not there `before`.
+fn new_machine_backup(before: &HashSet<String>) -> Option<RegBackup> {
+    machine_backups()
+        .into_iter()
+        .filter(|b| !before.contains(&b.name))
+        .max_by_key(|b| b.created)
+}
+
+/// Message for an HKLM clean answered directly by the service.
+fn machine_clean_outcome(r: &RegCleanResult) -> Result<Option<String>, String> {
+    let backup = r
+        .backup
+        .as_deref()
+        .map(|b| format!(", backup {b}"))
+        .unwrap_or_default();
+    let skipped = if r.skipped.is_empty() {
+        String::new()
+    } else {
+        format!(", {} non più proposte", r.skipped.len())
+    };
+    if r.failed.is_empty() {
+        return Ok(Some(format!(
+            "Registro di sistema: {} voci rimosse{skipped}{backup}.",
+            r.removed.len()
+        )));
+    }
+    Err(format!(
+        "registro di sistema: {} voci rimosse, {} non rimosse ({}){backup}",
+        r.removed.len(),
+        r.failed.len(),
+        r.failed
+            .iter()
+            .map(|(id, e)| format!("{id}: {e}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    ))
+}
+
+/// Message for an HKLM clean done through the elevated copy, from its result
+/// and the backup the service wrote (the backup holds what was removed).
+fn elevated_clean_outcome(
+    result: Result<(), String>,
+    backup: Option<&RegBackup>,
+) -> Result<Option<String>, String> {
+    match (result, backup) {
+        (Ok(()), Some(b)) => Ok(Some(format!(
+            "Registro di sistema: {} voci rimosse, backup {}.",
+            b.entries, b.name
+        ))),
+        (Ok(()), None) => Ok(Some(
+            "Registro di sistema: nessuna voce rimossa (non più proposte).".into(),
+        )),
+        (Err(e), Some(b)) => Err(format!(
+            "{e}. Backup {} con {} voci: quelle non rimosse restano nell'elenco",
+            b.name, b.entries
+        )),
+        (Err(e), None) => Err(e),
+    }
 }
 
 fn ipc_error(e: &IpcError) -> String {
@@ -713,17 +785,11 @@ impl App {
             move || {
                 if direct {
                     match onlyclean_ipc::call(&request) {
-                        Ok(Response::Ok | Response::RegistryRestored { .. }) => Ok(()),
-                        Ok(Response::RegistryCleaned(r)) if r.failed.is_empty() => Ok(()),
-                        Ok(Response::RegistryCleaned(r)) => Err(format!(
-                            "{} voci non rimosse: {}",
-                            r.failed.len(),
-                            r.failed
-                                .iter()
-                                .map(|(id, e)| format!("{id} ({e})"))
-                                .collect::<Vec<_>>()
-                                .join("; ")
-                        )),
+                        Ok(Response::Ok) => Ok(None),
+                        Ok(Response::RegistryRestored { values }) => Ok(Some(format!(
+                            "Registro di sistema ripristinato: {values} valori scritti."
+                        ))),
+                        Ok(Response::RegistryCleaned(r)) => machine_clean_outcome(&r),
                         Ok(Response::Denied { message }) => {
                             Err(format!("non consentito: {message}"))
                         }
@@ -732,18 +798,31 @@ impl App {
                         Err(e) => Err(ipc_error(&e)),
                     }
                 } else {
-                    win::run_elevated(&request)
+                    // The elevated copy only returns an exit code: the
+                    // outcome is read from the service's backup folder,
+                    // which every user can list.
+                    let before = machine_backup_names();
+                    let result = win::run_elevated(&request);
+                    match &request {
+                        Request::RegistryClean { .. } => {
+                            let backup = new_machine_backup(&before);
+                            elevated_clean_outcome(result, backup.as_ref())
+                        }
+                        Request::RegistryRestore { name } => result
+                            .map(|()| Some(format!("Registro di sistema ripristinato da {name}."))),
+                        _ => result.map(|()| None),
+                    }
                 }
             },
             move |app, result| {
                 match result {
-                    Ok(()) => {
+                    Ok(message) => {
                         if let Some(config) = saved_config {
                             app.saved = config;
                             app.push_config();
                             app.say("Impostazioni salvate.", false);
                         } else {
-                            app.say("Fatto.", false);
+                            app.say(message.as_deref().unwrap_or("Fatto."), false);
                         }
                     }
                     Err(e) => app.say(&format!("Non riuscito: {e}"), true),
@@ -1243,5 +1322,49 @@ mod tests {
 
         let (ids, categories) = machine_selection(&proposed, &[]);
         assert!(ids.is_empty() && categories.is_empty());
+    }
+
+    #[test]
+    fn elevated_outcome_names_the_backup() {
+        let b = RegBackup {
+            name: "registro-hklm-x.reg".into(),
+            hive: Hive::Hklm,
+            created: 1,
+            entries: 7,
+        };
+        let ok = elevated_clean_outcome(Ok(()), Some(&b)).unwrap().unwrap();
+        assert!(
+            ok.contains("7 voci rimosse") && ok.contains(&b.name),
+            "{ok}"
+        );
+        let none = elevated_clean_outcome(Ok(()), None).unwrap().unwrap();
+        assert!(none.contains("nessuna voce"), "{none}");
+        let err = elevated_clean_outcome(Err("errore".into()), Some(&b)).unwrap_err();
+        assert!(err.starts_with("errore") && err.contains(&b.name), "{err}");
+        assert_eq!(
+            elevated_clean_outcome(Err("annullata".into()), None),
+            Err("annullata".into())
+        );
+    }
+
+    #[test]
+    fn direct_outcome_counts_removed_failed_and_skipped() {
+        let mut r = RegCleanResult {
+            removed: vec!["a".into(), "b".into()],
+            skipped: vec!["c".into()],
+            backup: Some("registro-hklm-y.reg".into()),
+            ..RegCleanResult::default()
+        };
+        let ok = machine_clean_outcome(&r).unwrap().unwrap();
+        assert_eq!(
+            ok,
+            "Registro di sistema: 2 voci rimosse, 1 non più proposte, backup registro-hklm-y.reg."
+        );
+        r.failed = vec![("d".into(), "accesso negato".into())];
+        let err = machine_clean_outcome(&r).unwrap_err();
+        assert!(
+            err.contains("1 non rimosse") && err.contains("d: accesso negato"),
+            "{err}"
+        );
     }
 }
