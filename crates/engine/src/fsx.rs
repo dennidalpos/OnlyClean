@@ -190,3 +190,123 @@ pub fn service_active(name: &str) -> Option<bool> {
         result
     }
 }
+
+/// Rights that let someone delete, rename or re-permission an object (or,
+/// on a folder, delete what is inside it).
+const REPLACE_RIGHTS: u32 = 0x0001_0000 // DELETE
+    | 0x0004_0000 // WRITE_DAC
+    | 0x0008_0000 // WRITE_OWNER
+    | 0x0000_0040 // FILE_DELETE_CHILD
+    | 0x1000_0000 // GENERIC_ALL
+    | 0x4000_0000; // GENERIC_WRITE
+
+/// Groups every interactive user belongs to.
+const NON_ADMIN_GROUPS: [&str; 4] = ["S-1-1-0", "S-1-5-11", "S-1-5-32-545", "S-1-5-4"];
+
+/// Owners that are not ordinary users.
+const TRUSTED_OWNERS: [&str; 3] = [
+    "S-1-5-18",
+    "S-1-5-32-544",
+    "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",
+];
+
+/// True unless every component of `path` (drive root to the file) is plain
+/// (no link), owned by SYSTEM, Administrators or TrustedInstaller, and gives
+/// ordinary users no right to delete, rename or re-permission it. A delete
+/// scheduled for the next restart goes by path, so it is only safe when no
+/// one but an administrator could change that path meanwhile.
+pub fn replaceable_by_users(path: &Path) -> bool {
+    let mut chain: Vec<&Path> = path.ancestors().collect();
+    chain.reverse();
+    chain.iter().any(|p| {
+        let is_root = p.parent().is_none();
+        (!is_root
+            && std::fs::symlink_metadata(p)
+                .map(|m| is_reparse_point(&m))
+                .unwrap_or(true))
+            || !protected_object(p)
+    })
+}
+
+/// Owner trusted and no replace right for the non-admin groups.
+fn protected_object(path: &Path) -> bool {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSidToSidW, GetEffectiveRightsFromAclW,
+        GetNamedSecurityInfoW, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    };
+    use windows_sys::Win32::Security::{
+        ACL, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSID,
+    };
+    let w = wide(path.as_os_str());
+    let mut owner: PSID = std::ptr::null_mut();
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut sd: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: valid out-pointers; `owner` and `dacl` point into `sd`, freed
+    // with LocalFree at the end; each SID made from a string is freed too.
+    unsafe {
+        if GetNamedSecurityInfoW(
+            w.as_ptr(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            std::ptr::null_mut(),
+            &mut dacl,
+            std::ptr::null_mut(),
+            &mut sd,
+        ) != 0
+        {
+            return false;
+        }
+        let mut ok = !dacl.is_null(); // a null DACL grants everything
+        let mut s: *mut u16 = std::ptr::null_mut();
+        if ok && ConvertSidToStringSidW(owner, &mut s) != 0 {
+            let n = (0..).take_while(|&i| *s.add(i) != 0).count();
+            let sid = String::from_utf16_lossy(std::slice::from_raw_parts(s, n));
+            LocalFree(s.cast());
+            ok = TRUSTED_OWNERS.contains(&sid.as_str());
+        } else {
+            ok = false;
+        }
+        for group in NON_ADMIN_GROUPS {
+            if !ok {
+                break;
+            }
+            let gw = wide(OsStr::new(group));
+            let mut sid: PSID = std::ptr::null_mut();
+            if ConvertStringSidToSidW(gw.as_ptr(), &mut sid) == 0 {
+                ok = false;
+                break;
+            }
+            let trustee = TRUSTEE_W {
+                pMultipleTrustee: std::ptr::null_mut(),
+                MultipleTrusteeOperation: 0,
+                TrusteeForm: TRUSTEE_IS_SID,
+                TrusteeType: TRUSTEE_IS_UNKNOWN,
+                ptstrName: sid.cast(),
+            };
+            let mut mask = 0u32;
+            let rc = GetEffectiveRightsFromAclW(dacl, &trustee, &mut mask);
+            LocalFree(sid);
+            ok = rc == 0 && mask & REPLACE_RIGHTS == 0;
+        }
+        LocalFree(sd);
+        ok
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_folders_are_replaceable_system_files_are_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("a.tmp");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(replaceable_by_users(&file), "a file in the user's Temp");
+        let windir = std::env::var_os("WINDIR").unwrap();
+        let kernel = Path::new(&windir).join("System32").join("kernel32.dll");
+        assert!(!replaceable_by_users(&kernel), "{}", kernel.display());
+    }
+}

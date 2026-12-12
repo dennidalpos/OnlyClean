@@ -171,6 +171,8 @@ struct Walk<'a> {
     min_age: Duration,
     now: SystemTime,
     report: &'a mut CategoryReport,
+    /// A delete at restart was already refused in this root (said once).
+    reboot_refused: bool,
 }
 
 /// Newest of creation and modification time: an old file freshly extracted
@@ -278,6 +280,19 @@ impl Walk<'_> {
             Err(e) if is_locked(&e) => {
                 self.report.locked_files += 1;
                 if self.opts.schedule_locked_on_reboot && self.action == Action::Delete {
+                    // The restart deletes by path: only where no ordinary
+                    // user can swap a folder of that path for a link.
+                    if fsx::replaceable_by_users(path) {
+                        if !self.reboot_refused {
+                            self.reboot_refused = true;
+                            self.report.error(format!(
+                                "{}: eliminazione al riavvio non pianificata, la cartella è \
+                                 modificabile da utenti non amministratori",
+                                path.display()
+                            ));
+                        }
+                        return;
+                    }
                     match fsx::delete_on_reboot(path) {
                         Ok(()) => self.report.scheduled_on_reboot += 1,
                         Err(e) => self.report.error(format!(
@@ -327,6 +342,7 @@ pub fn process_root(
         min_age: Duration::from_secs(filter.min_age_hours.saturating_mul(3600)),
         now: SystemTime::now(),
         report,
+        reboot_refused: false,
     };
     walk.dir(root, "", 0);
 }

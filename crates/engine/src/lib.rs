@@ -160,6 +160,20 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
             continue;
         }
         let mut cat = CategoryReport::new(&provider.id, &provider.name);
+        // Moving to the recycle bin goes by path through the shell: with
+        // administrator or SYSTEM rights it could be redirected by a link,
+        // so there the rule only reports.
+        let action = if provider.action == Action::RecycleBin && elevated && !options.dry_run {
+            report.notes.push(format!(
+                "{}: lo spostamento nel cestino non si esegue con privilegi di amministratore \
+                 (né dal servizio), solo segnalazione. Usa \"elimina\" oppure la riga di comando \
+                 senza privilegi.",
+                provider.name
+            ));
+            Action::ReportOnly
+        } else {
+            provider.action
+        };
         match provider.kind {
             Kind::RecycleBin => recycle_bin(&target, &profiles, &guard, &run_opts, &mut cat),
             Kind::Folders => match Matcher::new(&provider.filter) {
@@ -179,7 +193,7 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
                                     &root,
                                     &job.filter,
                                     &matcher,
-                                    provider.action,
+                                    action,
                                     &run_opts,
                                     &mut cat,
                                 );
