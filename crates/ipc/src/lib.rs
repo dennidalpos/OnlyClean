@@ -5,14 +5,16 @@
 //! followed by that many bytes of JSON. The service identifies the caller
 //! from the pipe itself, never from the message.
 
-use onlyclean_core::{Config, Level, Report};
+use onlyclean_core::{Config, Level, Progress, Report};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
 pub const PIPE_NAME: &str = r"\\.\pipe\OnlyClean";
-pub const PROTOCOL_VERSION: u32 = 1;
+/// 2: progress frames during scans and cleans (`RunRequest::progress`),
+/// `Request::Cancel`, `Report::cancelled`. Version 1 clients are still served.
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const SERVICE_NAME: &str = "OnlyClean";
 const MAX_MESSAGE: u32 = 16 * 1024 * 1024;
 
@@ -55,6 +57,9 @@ pub struct RunSummary {
     pub deleted_bytes: u64,
     pub locked_files: u64,
     pub errors: u64,
+    /// Stopped before the end. Missing in older history lines.
+    #[serde(default)]
+    pub cancelled: bool,
 }
 
 impl RunSummary {
@@ -77,6 +82,7 @@ impl RunSummary {
             deleted_bytes: report.deleted_bytes(),
             locked_files: report.categories.iter().map(|c| c.locked_files).sum(),
             errors: report.categories.iter().map(|c| c.error_count).sum(),
+            cancelled: report.cancelled,
         }
     }
 }
@@ -91,6 +97,10 @@ pub struct RunRequest {
     /// Every user profile and the system categories (administrators only);
     /// otherwise the caller's own profile.
     pub all_users: bool,
+    /// Send `Response::Progress` frames before the final answer (protocol 2).
+    /// Version 1 clients leave it out and get the answer only.
+    #[serde(default)]
+    pub progress: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -113,6 +123,9 @@ pub enum Request {
     },
     /// Administrators only.
     Resume,
+    /// Stop the runs the caller started; administrators also stop the
+    /// clean in progress, automatic ones included (protocol 2).
+    Cancel,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +151,8 @@ pub enum Response {
         config: Config,
     },
     Report(Report),
+    /// Sent before the final answer when `RunRequest::progress` is set.
+    Progress(Progress),
     History {
         runs: Vec<RunSummary>,
     },
@@ -266,7 +281,38 @@ pub fn call(request: &Request) -> Result<Response, IpcError> {
     call_pipe(PIPE_NAME, request, !dev_pipe_allowed())
 }
 
+/// Like [`call`], passing each `Response::Progress` frame to `on_progress`
+/// and returning the final answer. Set `RunRequest::progress` to get frames;
+/// a version 1 service sends none and just answers.
+pub fn call_with_progress(
+    request: &Request,
+    on_progress: impl FnMut(&Progress),
+) -> Result<Response, IpcError> {
+    let mut pipe = open_pipe(PIPE_NAME, !dev_pipe_allowed())?;
+    write_message(&mut pipe, request)?;
+    read_until_answer(&mut pipe, on_progress)
+}
+
+/// Reads frames until one that is not progress.
+fn read_until_answer<R: Read>(
+    r: &mut R,
+    mut on_progress: impl FnMut(&Progress),
+) -> Result<Response, IpcError> {
+    loop {
+        match read_message(r)? {
+            Response::Progress(p) => on_progress(&p),
+            answer => return Ok(answer),
+        }
+    }
+}
+
 fn call_pipe(name: &str, request: &Request, verify: bool) -> Result<Response, IpcError> {
+    let mut pipe = open_pipe(name, verify)?;
+    write_message(&mut pipe, request)?;
+    read_message(&mut pipe)
+}
+
+fn open_pipe(name: &str, verify: bool) -> Result<std::fs::File, IpcError> {
     use std::os::windows::fs::OpenOptionsExt;
     // SECURITY_SQOS_PRESENT | SecurityIdentification: the service may learn
     // who we are, but can never act as us.
@@ -277,7 +323,7 @@ fn call_pipe(name: &str, request: &Request, verify: bool) -> Result<Response, Ip
     const PIPE_CLIENT_ACCESS: u32 = 0x0012_008B;
 
     let deadline = Instant::now() + Duration::from_secs(10);
-    let mut pipe = loop {
+    let pipe = loop {
         match std::fs::OpenOptions::new()
             .access_mode(PIPE_CLIENT_ACCESS)
             .security_qos_flags(SECURITY_IDENTIFICATION)
@@ -295,8 +341,7 @@ fn call_pipe(name: &str, request: &Request, verify: bool) -> Result<Response, Ip
     if verify {
         verify_server(&pipe)?;
     }
-    write_message(&mut pipe, request)?;
-    read_message(&mut pipe)
+    Ok(pipe)
 }
 
 /// Current Unix time in seconds.
@@ -317,6 +362,7 @@ mod tests {
             level: Some(Level::Deep),
             only: vec!["user_temp".into()],
             all_users: true,
+            progress: true,
         });
         let mut buf = Vec::new();
         write_message(&mut buf, &req).unwrap();
@@ -406,6 +452,64 @@ mod tests {
         let result = call_pipe(&name, &Request::Resume, false).unwrap();
         assert_eq!(result, Response::Ok);
         assert_eq!(server.join().unwrap(), Some(Request::Resume));
+    }
+
+    #[test]
+    fn progress_frames_come_before_the_answer() {
+        let mut buf = Vec::new();
+        for i in 1..=3 {
+            let p = Progress {
+                category: format!("c{i}"),
+                index: i,
+                count: 3,
+                files: i as u64 * 10,
+                ..Progress::default()
+            };
+            write_message(&mut buf, &Response::Progress(p)).unwrap();
+        }
+        let report = Report {
+            cancelled: true,
+            ..Report::default()
+        };
+        write_message(&mut buf, &Response::Report(report.clone())).unwrap();
+        let mut seen = Vec::new();
+        let answer = read_until_answer(&mut buf.as_slice(), |p| seen.push(p.index)).unwrap();
+        assert_eq!(seen, vec![1, 2, 3]);
+        assert_eq!(answer, Response::Report(report));
+    }
+
+    #[test]
+    fn version_1_messages_still_parse() {
+        // A 0.1.x client: no `progress` field in its run request.
+        let old = br#"{"type":"clean","level":null,"only":[],"all_users":false}"#;
+        let req: Request = serde_json::from_slice(old).unwrap();
+        assert_eq!(req, Request::Clean(RunRequest::default()));
+        // A 0.1.x service: reports and history lines without `cancelled`.
+        let old_report = br#"{"type":"report","dry_run":true,"categories":[],"notes":[]}"#;
+        let resp: Response = serde_json::from_slice(old_report).unwrap();
+        assert_eq!(
+            resp,
+            Response::Report(Report {
+                dry_run: true,
+                ..Report::default()
+            })
+        );
+        let old_run = br#"{"started":1,"duration_ms":2,"trigger":"boot","dry_run":false,
+            "scope":"x","files":0,"bytes":0,"deleted_files":0,"deleted_bytes":0,
+            "locked_files":0,"errors":0}"#;
+        let run: RunSummary = serde_json::from_slice(old_run).unwrap();
+        assert!(!run.cancelled);
+    }
+
+    #[test]
+    fn version_1_answer_without_progress_frames() {
+        // A new client asking for progress from a 0.1.x service gets the
+        // answer alone, and that is fine.
+        let mut buf = Vec::new();
+        write_message(&mut buf, &Response::Busy).unwrap();
+        let mut frames = 0;
+        let answer = read_until_answer(&mut buf.as_slice(), |_| frames += 1).unwrap();
+        assert_eq!((answer, frames), (Response::Busy, 0));
     }
 
     #[test]

@@ -4,11 +4,13 @@
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use onlyclean_core::report::{format_bytes, format_utc};
-use onlyclean_core::{Config, Level, Report, builtin_providers};
+use onlyclean_core::{Config, Level, Progress, Report, builtin_providers};
 use onlyclean_engine::{Options, Target, fsx};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 #[derive(Parser)]
 #[command(
@@ -227,7 +229,7 @@ fn real_main() -> Result<ExitCode> {
 }
 
 fn service(action: ServiceAction) -> Result<ExitCode> {
-    use onlyclean_ipc::{Request, Response, RunRequest, call};
+    use onlyclean_ipc::{Request, Response, RunRequest, call, call_with_progress};
     let (request, json, verbose) = match action {
         ServiceAction::Status => (Request::Status, false, false),
         ServiceAction::History { limit } => (Request::History { limit }, false, false),
@@ -249,6 +251,7 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
                 level: a.level,
                 only: a.only,
                 all_users: a.all_users,
+                progress: true,
             };
             (Request::Scan(r), a.json, a.verbose)
         }
@@ -257,17 +260,41 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
                 level: a.level,
                 only: a.only,
                 all_users: a.all_users,
+                progress: true,
             };
             (Request::Clean(r), a.json, a.verbose)
         }
     };
-    let progress = match (&request, json) {
-        (Request::Clean(_), false) => Some(Progress::start("Pulizia")),
-        (Request::Scan(_), false) => Some(Progress::start("Analisi")),
+    let run_kind = match &request {
+        Request::Clean(_) => Some(("Pulizia", false)),
+        Request::Scan(_) => Some(("Analisi", true)),
         _ => None,
     };
-    let response = call(&request);
-    drop(progress);
+    let response = match run_kind {
+        Some((label, dry_run)) => {
+            let spinner = (!json).then(|| Spinner::start(label));
+            let update = spinner.as_ref().map(|s| s.updater(dry_run));
+            ctrl::on_ctrl_c(|| {
+                eprintln!(
+                    "\nAnnullamento richiesto: attendo il servizio (Ctrl+C di nuovo per uscire)..."
+                );
+                if let Ok(Response::Denied { message } | Response::Error { message }) =
+                    call(&Request::Cancel)
+                {
+                    eprintln!("Annullamento non riuscito: {message}");
+                }
+            });
+            let response = call_with_progress(&request, |p| {
+                if let Some(update) = &update {
+                    update(p);
+                }
+            });
+            ctrl::clear();
+            drop(spinner);
+            response
+        }
+        None => call(&request),
+    };
     match response? {
         Response::Status(s) => {
             println!(
@@ -307,7 +334,11 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
             } else {
                 print_report(&report, verbose);
             }
+            if report.cancelled {
+                return Ok(ExitCode::from(1));
+            }
         }
+        Response::Progress(_) => bail!("risposta inattesa dal servizio"),
         Response::Config { config } => print!("{}", config.to_toml()),
         Response::Ok => println!("Fatto."),
         Response::Busy => {
@@ -325,7 +356,7 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
 
 fn print_run(r: &onlyclean_ipc::RunSummary) {
     println!(
-        "  {}  {:<15} {:<22} liberati {:>10} ({} file){}",
+        "  {}  {:<15} {:<22} liberati {:>10} ({} file){}{}",
         format_utc(r.started),
         r.trigger.label(),
         r.scope,
@@ -335,7 +366,8 @@ fn print_run(r: &onlyclean_ipc::RunSummary) {
             format!(", {} errori", r.errors)
         } else {
             String::new()
-        }
+        },
+        if r.cancelled { ", annullata" } else { "" }
     );
 }
 
@@ -349,13 +381,28 @@ fn execute(config: &Config, args: &RunArgs, dry_run: bool) -> Result<Report> {
         Users::All => Target::AllUsers,
         Users::None => Target::SystemOnly,
     };
+    let spinner = (!args.json).then(|| Spinner::start(if dry_run { "Analisi" } else { "Pulizia" }));
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let cancel = Arc::clone(&cancel);
+        ctrl::on_ctrl_c(move || {
+            cancel.store(true, Ordering::SeqCst);
+            eprintln!("\nAnnullamento in corso (Ctrl+C di nuovo per uscire)...");
+        });
+    }
     let options = Options {
         dry_run,
         target,
         schedule_locked_on_reboot: config.schedule_locked_on_reboot,
-        cancel: None,
+        cancel: vec![cancel],
+        progress: spinner
+            .as_ref()
+            .map(|s| Arc::new(s.updater(dry_run)) as onlyclean_engine::ProgressFn),
     };
-    Ok(onlyclean_engine::run(&providers, &options))
+    let report = onlyclean_engine::run(&providers, &options);
+    ctrl::clear();
+    drop(spinner);
+    Ok(report)
 }
 
 fn run(config: &Config, args: &RunArgs, dry_run: bool) -> Result<ExitCode> {
@@ -365,7 +412,7 @@ fn run(config: &Config, args: &RunArgs, dry_run: bool) -> Result<ExitCode> {
     } else {
         print_report(&report, args.verbose);
     }
-    let had_errors = report.categories.iter().any(|c| c.error_count > 0);
+    let had_errors = report.cancelled || report.categories.iter().any(|c| c.error_count > 0);
     Ok(if had_errors {
         ExitCode::from(1)
     } else {
@@ -462,50 +509,113 @@ fn print_report(report: &Report, verbose: bool) {
     }
 }
 
-/// While a request runs in the service, shows "Pulizia in corso" with the
-/// elapsed time on stderr (only on a console, so redirected or JSON output
-/// stays clean). The line is erased when the answer arrives.
-struct Progress {
-    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+/// Width of the progress line on stderr.
+const LINE: usize = 100;
+
+/// While a scan or clean runs, shows "Pulizia in corso... 12 s" and the
+/// current category with the totals so far on stderr (only on a console, so
+/// redirected or JSON output stays clean). The line is erased at the end.
+struct Spinner {
+    done: Arc<AtomicBool>,
+    status: Arc<Mutex<String>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
-impl Progress {
-    fn start(label: &'static str) -> Progress {
-        use std::io::{IsTerminal, Write};
-        use std::sync::atomic::Ordering;
-        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+impl Spinner {
+    fn start(label: &'static str) -> Spinner {
+        use std::io::IsTerminal;
+        let done = Arc::new(AtomicBool::new(false));
+        let status = Arc::new(Mutex::new(String::new()));
         let thread = std::io::stderr().is_terminal().then(|| {
-            let done = std::sync::Arc::clone(&done);
+            let done = Arc::clone(&done);
+            let status = Arc::clone(&status);
             std::thread::spawn(move || {
                 let started = std::time::Instant::now();
                 let frames = ['|', '/', '-', '\\'];
                 let mut i = 0;
                 let mut err = std::io::stderr();
                 while !done.load(Ordering::SeqCst) {
-                    let _ = write!(
-                        err,
-                        "\r{} {label} in corso... {} s ",
+                    let status = status.lock().map(|s| s.clone()).unwrap_or_default();
+                    let line = format!(
+                        "{} {label} in corso... {} s  {status}",
                         frames[i % frames.len()],
                         started.elapsed().as_secs()
                     );
+                    let line: String = line.chars().take(LINE).collect();
+                    let _ = write!(err, "\r{line:LINE$}");
                     let _ = err.flush();
                     i += 1;
                     std::thread::sleep(std::time::Duration::from_millis(150));
                 }
-                let _ = write!(err, "\r{:60}\r", "");
+                let _ = write!(err, "\r{:LINE$}\r", "");
                 let _ = err.flush();
             })
         });
-        Progress { done, thread }
+        Spinner {
+            done,
+            status,
+            thread,
+        }
+    }
+
+    /// A callback that shows each progress report on the line.
+    fn updater(&self, dry_run: bool) -> impl Fn(&Progress) + Send + Sync + 'static {
+        let status = Arc::clone(&self.status);
+        move |p| {
+            if let Ok(mut s) = status.lock() {
+                *s = p.line(dry_run);
+            }
+        }
     }
 }
 
-impl Drop for Progress {
+impl Drop for Spinner {
     fn drop(&mut self) {
-        self.done.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.done.store(true, Ordering::SeqCst);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+/// Ctrl+C while a scan or clean runs: the first press calls the action set
+/// with [`ctrl::on_ctrl_c`] (stop between two files), a second one ends the
+/// program as usual. With no action set, Ctrl+C behaves as always.
+mod ctrl {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+    type Action = Box<dyn Fn() + Send>;
+    static ACTION: Mutex<Option<Action>> = Mutex::new(None);
+    static PRESSES: AtomicU32 = AtomicU32::new(0);
+    static INSTALLED: AtomicBool = AtomicBool::new(false);
+
+    unsafe extern "system" fn handler(kind: u32) -> i32 {
+        use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT};
+        if kind != CTRL_C_EVENT && kind != CTRL_BREAK_EVENT {
+            return 0;
+        }
+        let action = ACTION.lock().unwrap_or_else(|e| e.into_inner());
+        match action.as_ref() {
+            Some(a) if PRESSES.fetch_add(1, Ordering::SeqCst) == 0 => {
+                a();
+                1
+            }
+            _ => 0,
+        }
+    }
+
+    pub fn on_ctrl_c(action: impl Fn() + Send + 'static) {
+        *ACTION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(action));
+        PRESSES.store(0, Ordering::SeqCst);
+        if !INSTALLED.swap(true, Ordering::SeqCst) {
+            // SAFETY: `handler` is a valid handler routine for the whole
+            // life of the process.
+            unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(handler), 1) };
+        }
+    }
+
+    pub fn clear() {
+        *ACTION.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }

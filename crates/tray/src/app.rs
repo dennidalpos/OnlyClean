@@ -6,7 +6,7 @@ use crate::win;
 use crate::{Fact, MainWindow, ProviderRow, TrayIcon};
 use onlyclean_core::report::format_bytes;
 use onlyclean_core::{
-    Action, Config, CustomRule, Level, ProviderDef, Report, Scope, builtin_providers,
+    Action, Config, CustomRule, Level, Progress, ProviderDef, Report, Scope, builtin_providers,
     is_per_user_template,
 };
 use onlyclean_engine::{Options, Target, fsx};
@@ -144,6 +144,7 @@ fn connect_tray(tray: &TrayIcon) {
     });
     tray.on_pause(|| with_app(|app| app.admin_request(Request::Pause { hours: 24 })));
     tray.on_resume(|| with_app(|app| app.admin_request(Request::Resume)));
+    tray.on_cancel(|| with_app(App::cancel_any));
     tray.on_quit(|| {
         let _ = slint::quit_event_loop();
     });
@@ -153,6 +154,8 @@ fn connect_window(win: &MainWindow) {
     win.on_refresh(|| with_app(App::refresh));
     win.on_scan(|| with_app(|app| app.run_scan()));
     win.on_clean(|| with_app(|app| app.run_clean()));
+    win.on_cancel_run(|| with_app(App::cancel_own));
+    win.on_cancel_other(|| with_app(|app| app.admin_request(Request::Cancel)));
     win.on_pause(|h| {
         with_app(move |app| {
             app.admin_request(Request::Pause {
@@ -242,6 +245,16 @@ fn split_patterns(s: &str) -> Vec<String> {
         .filter(|p| !p.is_empty())
         .map(String::from)
         .collect()
+}
+
+/// Sends a scan or clean and forwards its progress to the UI thread.
+fn call_streaming(request: &Request, dry_run: bool) -> Result<Response, IpcError> {
+    onlyclean_ipc::call_with_progress(request, |p| {
+        let p = p.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            with_app(move |app| app.on_progress(&p, dry_run))
+        });
+    })
 }
 
 fn ipc_error(e: &IpcError) -> String {
@@ -434,7 +447,11 @@ impl App {
                 .map(|r| {
                     vec![
                         win::local_time(r.started),
-                        r.trigger.label().to_string(),
+                        if r.cancelled {
+                            format!("{} (annullata)", r.trigger.label())
+                        } else {
+                            r.trigger.label().to_string()
+                        },
                         r.scope.clone(),
                         format_bytes(r.deleted_bytes),
                         r.deleted_files.to_string(),
@@ -452,16 +469,21 @@ impl App {
             level: None,
             only: Vec::new(),
             all_users: self.is_admin() && self.win.get_all_users(),
+            progress: true,
         }
     }
 
     fn run_scan(&mut self) {
         let request = Request::Scan(self.run_request());
         self.say("Analisi in corso...", false);
+        self.start_running("Analisi");
         spawn(
             self,
-            move || onlyclean_ipc::call(&request),
-            |app, result| app.on_run_result(result, true),
+            move || call_streaming(&request, true),
+            |app, result| {
+                app.stop_running();
+                app.on_run_result(result, true);
+            },
         );
     }
 
@@ -469,18 +491,91 @@ impl App {
         let request = Request::Clean(self.run_request());
         self.say("Pulizia in corso...", false);
         self.tray.set_busy(true);
+        self.start_running("Pulizia");
         spawn(
             self,
-            move || onlyclean_ipc::call(&request),
+            move || call_streaming(&request, false),
             |app, result| {
+                app.stop_running();
                 app.on_run_result(result, false);
                 app.refresh();
             },
         );
     }
 
+    fn start_running(&mut self, label: &str) {
+        self.win.set_running(true);
+        self.win.set_run_progress(0.0);
+        self.win.set_run_text(format!("{label} in corso...").into());
+    }
+
+    fn stop_running(&mut self) {
+        self.win.set_running(false);
+        self.win.set_run_progress(0.0);
+        self.win.set_run_text(SharedString::new());
+    }
+
+    fn on_progress(&mut self, p: &Progress, dry_run: bool) {
+        if self.win.get_running() {
+            self.win.set_run_progress(p.fraction());
+            self.win.set_run_text(p.line(dry_run).into());
+        }
+    }
+
+    /// Stops the scan or clean started from this window: our own run, so no
+    /// administrator is needed.
+    fn cancel_own(&mut self) {
+        self.win.set_run_text("Annullamento in corso...".into());
+        std::thread::spawn(|| {
+            let message = match onlyclean_ipc::call(&Request::Cancel) {
+                Ok(Response::Ok) => None,
+                Ok(Response::Denied { message } | Response::Error { message }) => Some(message),
+                Ok(other) => Some(format!("risposta inattesa: {other:?}")),
+                Err(e) => Some(ipc_error(&e)),
+            };
+            if let Some(m) = message {
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_app(move |app| app.say(&format!("Annullamento non riuscito: {m}"), true))
+                });
+            }
+        });
+    }
+
+    /// From the tray menu: our own run if there is one, otherwise the clean
+    /// in progress (an automatic one), which needs an administrator.
+    fn cancel_any(&mut self) {
+        if self.win.get_running() {
+            self.cancel_own();
+        } else {
+            self.admin_request(Request::Cancel);
+        }
+    }
+
     fn on_run_result(&mut self, result: Result<Response, IpcError>, scan: bool) {
         match result {
+            Ok(Response::Report(report)) if report.cancelled => {
+                self.say(
+                    &format!(
+                        "{} annullata: {}.",
+                        if scan { "Analisi" } else { "Pulizia" },
+                        if scan {
+                            format!(
+                                "trovati {} in {} file fino a quel momento",
+                                format_bytes(report.total_bytes()),
+                                report.total_files()
+                            )
+                        } else {
+                            format!(
+                                "liberati {} in {} file prima dell'interruzione",
+                                format_bytes(report.deleted_bytes()),
+                                report.deleted_files()
+                            )
+                        }
+                    ),
+                    false,
+                );
+                self.push_report(report);
+            }
             Ok(Response::Report(report)) => {
                 self.say(
                     &if scan {
@@ -834,7 +929,7 @@ impl App {
 
 fn run_line(r: &RunSummary) -> String {
     format!(
-        "{} ({}, {}): liberati {} in {} file{}",
+        "{} ({}, {}): liberati {} in {} file{}{}",
         win::local_time(r.started),
         r.trigger.label(),
         r.scope,
@@ -844,6 +939,7 @@ fn run_line(r: &RunSummary) -> String {
             format!(", {} errori", r.errors)
         } else {
             String::new()
-        }
+        },
+        if r.cancelled { ", annullata" } else { "" }
     )
 }

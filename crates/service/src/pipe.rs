@@ -1,14 +1,14 @@
 //! Named pipe server: one thread accepts connections, one short-lived thread
 //! per client reads a request, identifies the caller and answers.
 
-use crate::app::App;
+use crate::app::{App, ProgressSink};
 use crate::log;
 use crate::win::{self, Handle, SecurityDescriptor};
 use onlyclean_ipc::{PIPE_NAME, Request, Response, read_message, write_message};
 use std::fs::File;
 use std::os::windows::io::FromRawHandle;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
@@ -153,13 +153,43 @@ fn handle_client(app: &App, pipe: Handle) {
     // SAFETY: `raw` is a valid, owned pipe handle.
     let mut file = unsafe { File::from_raw_handle(raw) };
     let response = match read_message::<_, Request>(&mut file) {
-        Ok(request) => app.handle(request, &caller),
+        Ok(request) => {
+            let sink = wants_progress(&request)
+                .then(|| file.try_clone().ok())
+                .flatten()
+                .map(progress_sink);
+            app.handle(request, &caller, sink)
+        }
         Err(e) => Response::Error {
             message: format!("richiesta non valida: {e}"),
         },
     };
     if let Err(e) = write_message(&mut file, &response) {
         log::warn(&format!("risposta a {}: {e}", caller.name));
+    }
+}
+
+fn wants_progress(request: &Request) -> bool {
+    matches!(request, Request::Scan(r) | Request::Clean(r) if r.progress)
+}
+
+/// Writes progress frames to the client. When a write fails the client is
+/// gone (closed, crashed, Ctrl+C): `gone` is set and the run stops.
+fn progress_sink(pipe: File) -> ProgressSink {
+    let gone = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&gone);
+    let pipe = Mutex::new(pipe);
+    ProgressSink {
+        send: Arc::new(move |p| {
+            if flag.load(Ordering::Relaxed) {
+                return;
+            }
+            let mut pipe = pipe.lock().unwrap_or_else(|e| e.into_inner());
+            if write_message(&mut *pipe, &Response::Progress(p.clone())).is_err() {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }),
+        gone,
     }
 }
 

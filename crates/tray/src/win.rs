@@ -101,7 +101,7 @@ fn from_hex(s: &str) -> Option<Vec<u8>> {
 fn elevatable(request: &Request) -> bool {
     matches!(
         request,
-        Request::SetConfig { .. } | Request::Pause { .. } | Request::Resume
+        Request::SetConfig { .. } | Request::Pause { .. } | Request::Resume | Request::Cancel
     )
 }
 

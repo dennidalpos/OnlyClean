@@ -12,4 +12,4 @@ pub use level::Level;
 pub use provider::{
     Action, Filter, Kind, ProviderDef, Scope, builtin_providers, is_per_user_template,
 };
-pub use report::{CategoryReport, Report};
+pub use report::{CategoryReport, Progress, Report};

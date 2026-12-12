@@ -6,7 +6,8 @@ pub mod context;
 pub mod fsx;
 pub mod guard;
 
-use clean::{Matcher, RunOptions, process_root};
+pub use clean::ProgressFn;
+use clean::{Matcher, RunOptions, Ticker, process_root};
 use context::{Profile, expand_template, resolve_wildcards};
 use guard::Guard;
 use onlyclean_core::{Action, CategoryReport, Filter, Kind, ProviderDef, Report, Scope};
@@ -61,13 +62,16 @@ pub enum Target {
     Profiles(Vec<Profile>),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Options {
     pub dry_run: bool,
     pub target: Target,
     pub schedule_locked_on_reboot: bool,
-    /// Set to true to stop as soon as possible (service shutdown).
-    pub cancel: Option<Arc<AtomicBool>>,
+    /// The run stops between two files as soon as any of these is true
+    /// (Cancel, service shutdown, client gone).
+    pub cancel: Vec<Arc<AtomicBool>>,
+    /// Called at the start of each category and a few times a second.
+    pub progress: Option<ProgressFn>,
 }
 
 impl Options {
@@ -76,7 +80,8 @@ impl Options {
             dry_run,
             target,
             schedule_locked_on_reboot: false,
-            cancel: None,
+            cancel: Vec::new(),
+            progress: None,
         }
     }
 }
@@ -114,13 +119,19 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         dry_run: options.dry_run,
         schedule_locked_on_reboot: options.schedule_locked_on_reboot && elevated,
         cancel: options.cancel.clone(),
+        ticker: options
+            .progress
+            .clone()
+            .map(|send| Ticker::new(send, providers.len())),
     };
 
     let mut skipped_system = Vec::new();
-    for provider in providers {
+    for (index, provider) in providers.iter().enumerate() {
         if run_opts.cancelled() {
-            report.notes.push("Interrotto prima del termine.".into());
             break;
+        }
+        if let Some(ticker) = &run_opts.ticker {
+            ticker.start(index + 1, &provider.name);
         }
         // Built-in system categories are pointless without elevation; custom
         // folders run with whatever access the caller has.
@@ -169,7 +180,14 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
                 }
             }
         }
+        if let Some(ticker) = &run_opts.ticker {
+            ticker.finish(&cat);
+        }
         report.categories.push(cat);
+    }
+    if run_opts.cancelled() {
+        report.cancelled = true;
+        report.notes.push("Interrotto prima del termine.".into());
     }
     if !skipped_system.is_empty() {
         report.notes.push(format!(
@@ -272,6 +290,57 @@ fn recycle_bin(
                 Err(reason) => cat.refused.push(reason),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+    use onlyclean_core::{CustomRule, Progress};
+    use std::sync::Mutex;
+    use std::sync::atomic::Ordering;
+
+    fn folder_rule(name: &str, dir: &std::path::Path) -> ProviderDef {
+        std::fs::write(dir.join("a.tmp"), b"12345").unwrap();
+        CustomRule {
+            name: name.into(),
+            path: dir.display().to_string(),
+            ..CustomRule::default()
+        }
+        .to_provider()
+    }
+
+    #[test]
+    fn reports_each_category_and_stops_when_cancelled() {
+        let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let providers = [folder_rule("uno", d1.path()), folder_rule("due", d2.path())];
+        let seen = Arc::new(Mutex::new(Vec::<Progress>::new()));
+
+        // Scan both: one frame per category start, totals carried over.
+        let mut options = Options::new(true, Target::SystemOnly);
+        let sink = Arc::clone(&seen);
+        options.progress = Some(Arc::new(move |p| sink.lock().unwrap().push(p.clone())));
+        let report = run(&providers, &options);
+        assert!(!report.cancelled);
+        let frames: Vec<(usize, String, u64)> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|p| (p.index, p.category.clone(), p.files))
+            .collect();
+        assert_eq!(frames, vec![(1, "uno".into(), 0), (2, "due".into(), 1)]);
+
+        // Cancel from the first progress frame: nothing after it runs.
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cancel);
+        let mut options = Options::new(false, Target::SystemOnly);
+        options.cancel = vec![Arc::clone(&cancel)];
+        options.progress = Some(Arc::new(move |_| flag.store(true, Ordering::SeqCst)));
+        let report = run(&providers, &options);
+        assert!(report.cancelled);
+        assert_eq!(report.deleted_files(), 0);
+        assert!(d1.path().join("a.tmp").exists() && d2.path().join("a.tmp").exists());
+        assert!(report.notes.iter().any(|n| n.contains("Interrotto")));
     }
 }
 

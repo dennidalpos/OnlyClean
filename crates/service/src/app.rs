@@ -5,14 +5,14 @@ use crate::win::{self, Caller};
 use onlyclean_core::report::format_bytes;
 use onlyclean_core::{Config, ProviderDef, Report, Scope};
 use onlyclean_engine::context::all_profiles;
-use onlyclean_engine::{Options, Target, fsx};
+use onlyclean_engine::{Options, ProgressFn, Target, fsx};
 use onlyclean_ipc::{
     PROTOCOL_VERSION, Request, Response, RunRequest, RunSummary, Status, Trigger, now_unix,
 };
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -75,6 +75,22 @@ pub enum Event {
     ConfigChanged,
 }
 
+/// A scan or clean in progress, for `Request::Cancel`.
+struct Running {
+    id: u64,
+    cancel: Arc<AtomicBool>,
+    /// SID of the client that started it; `None` for automatic runs.
+    owner: Option<String>,
+    dry_run: bool,
+}
+
+/// Progress frames for one client: where to send them, and a flag the
+/// sender sets when the client is gone (which stops the run).
+pub struct ProgressSink {
+    pub send: ProgressFn,
+    pub gone: Arc<AtomicBool>,
+}
+
 pub struct App {
     pub paths: Paths,
     /// Running as the real service: data folder hardened, owners checked.
@@ -83,6 +99,8 @@ pub struct App {
     pub cancel: Arc<AtomicBool>,
     state: Mutex<State>,
     events: Sender<Event>,
+    runs: Mutex<Vec<Running>>,
+    next_run: AtomicU64,
 }
 
 impl App {
@@ -102,6 +120,8 @@ impl App {
             cancel: Arc::new(AtomicBool::new(false)),
             state: Mutex::new(state),
             events,
+            runs: Mutex::new(Vec::new()),
+            next_run: AtomicU64::new(1),
         })
     }
 
@@ -184,8 +204,14 @@ impl App {
         runs
     }
 
+    fn runs(&self) -> std::sync::MutexGuard<'_, Vec<Running>> {
+        self.runs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Runs the engine and records the result. Cleans are serialized: a
-    /// manual clean while another runs gets `None` (busy).
+    /// manual clean while another runs gets `None` (busy). `owner` is the SID
+    /// of the client that asked, `None` for automatic runs.
+    #[allow(clippy::too_many_arguments)]
     fn execute(
         &self,
         providers: &[ProviderDef],
@@ -194,6 +220,8 @@ impl App {
         trigger: Trigger,
         scope: String,
         wait: bool,
+        owner: Option<String>,
+        sink: Option<ProgressSink>,
     ) -> Option<Report> {
         let _guard = if dry_run {
             None
@@ -205,13 +233,30 @@ impl App {
         let config = self.load_config();
         let started = now_unix();
         let clock = Instant::now();
+
+        let id = self.next_run.fetch_add(1, Ordering::Relaxed);
+        let run_cancel = Arc::new(AtomicBool::new(false));
+        self.runs().push(Running {
+            id,
+            cancel: Arc::clone(&run_cancel),
+            owner,
+            dry_run,
+        });
+        let mut cancel = vec![Arc::clone(&self.cancel), run_cancel];
+        let mut progress = None;
+        if let Some(sink) = sink {
+            cancel.push(sink.gone);
+            progress = Some(sink.send);
+        }
         let options = Options {
             dry_run,
             target,
             schedule_locked_on_reboot: config.schedule_locked_on_reboot,
-            cancel: Some(Arc::clone(&self.cancel)),
+            cancel,
+            progress,
         };
         let report = onlyclean_engine::run(providers, &options);
+        self.runs().retain(|r| r.id != id);
         if !dry_run {
             let summary = RunSummary::from_report(
                 &report,
@@ -221,8 +266,9 @@ impl App {
                 scope.clone(),
             );
             log::event(&format!(
-                "Pulizia {} ({scope}): liberati {} in {} file, {} in uso, {} errori, {:.1} s",
+                "Pulizia {} ({scope}){}: liberati {} in {} file, {} in uso, {} errori, {:.1} s",
                 trigger.label(),
+                if report.cancelled { " annullata" } else { "" },
                 format_bytes(summary.deleted_bytes),
                 summary.deleted_files,
                 summary.locked_files,
@@ -258,6 +304,8 @@ impl App {
             trigger,
             "tutti gli utenti".into(),
             true,
+            None,
+            None,
         );
     }
 
@@ -290,6 +338,8 @@ impl App {
             Trigger::Logon,
             name,
             true,
+            None,
+            None,
         );
     }
 
@@ -363,7 +413,12 @@ impl App {
     ///   their own profile;
     /// - only elevated administrators change the configuration, pause, clean
     ///   system categories or other users' profiles.
-    pub fn handle(&self, request: Request, caller: &Caller) -> Response {
+    pub fn handle(
+        &self,
+        request: Request,
+        caller: &Caller,
+        sink: Option<ProgressSink>,
+    ) -> Response {
         let denied = |what: &str| Response::Denied {
             message: format!("{what} richiede un amministratore (esegui come amministratore)"),
         };
@@ -425,12 +480,46 @@ impl App {
                 self.save_state(&state);
                 Response::Ok
             }
-            Request::Scan(run) => self.client_run(&run, caller, true),
-            Request::Clean(run) => self.client_run(&run, caller, false),
+            Request::Scan(run) => self.client_run(&run, caller, true, sink),
+            Request::Clean(run) => self.client_run(&run, caller, false, sink),
+            Request::Cancel => self.cancel_runs(caller),
         }
     }
 
-    fn client_run(&self, run: &RunRequest, caller: &Caller, dry_run: bool) -> Response {
+    /// Stops the caller's own runs; an administrator also stops any clean,
+    /// automatic ones included. Scans of other users are left alone.
+    fn cancel_runs(&self, caller: &Caller) -> Response {
+        let runs = self.runs();
+        if runs.is_empty() {
+            return Response::Error {
+                message: "Nessuna analisi o pulizia in corso.".into(),
+            };
+        }
+        let mut stopped = 0;
+        for run in runs.iter() {
+            if may_cancel(run.owner.as_deref(), run.dry_run, caller) {
+                run.cancel.store(true, Ordering::SeqCst);
+                stopped += 1;
+            }
+        }
+        if stopped == 0 {
+            return Response::Denied {
+                message: "Annullare una pulizia avviata da altri richiede un amministratore \
+                          (esegui come amministratore)"
+                    .into(),
+            };
+        }
+        log::info(&format!("annullamento richiesto da {}", caller.name));
+        Response::Ok
+    }
+
+    fn client_run(
+        &self,
+        run: &RunRequest,
+        caller: &Caller,
+        dry_run: bool,
+        sink: Option<ProgressSink>,
+    ) -> Response {
         if run.all_users && !caller.is_admin {
             return Response::Denied {
                 message: "Pulire tutti gli utenti richiede un amministratore (esegui come amministratore)".into(),
@@ -462,7 +551,17 @@ impl App {
                 None => (Target::SystemOnly, caller.name.clone()),
             }
         };
-        match self.execute(&providers, target, dry_run, Trigger::Manual, scope, false) {
+        let sink = sink.filter(|_| run.progress);
+        match self.execute(
+            &providers,
+            target,
+            dry_run,
+            Trigger::Manual,
+            scope,
+            false,
+            Some(caller.sid.clone()),
+            sink,
+        ) {
             None => Response::Busy,
             Some(mut report) => {
                 if !caller.is_admin {
@@ -478,6 +577,12 @@ impl App {
         self.cancel.store(true, Ordering::SeqCst);
         let _ = self.events.send(Event::Stop);
     }
+}
+
+/// The client that started a run may stop it; an administrator may stop any
+/// clean (automatic ones too), but not another user's scan.
+fn may_cancel(owner: Option<&str>, dry_run: bool, caller: &Caller) -> bool {
+    owner == Some(caller.sid.as_str()) || (caller.is_admin && !dry_run)
 }
 
 /// What a standard user may clean through the service: their own profile and
@@ -511,6 +616,30 @@ fn hide_system_paths(report: &mut Report, providers: &[ProviderDef]) {
 mod tests {
     use super::*;
     use onlyclean_core::CustomRule;
+
+    #[test]
+    fn who_may_cancel() {
+        let user = Caller {
+            sid: "S-1-5-21-1".into(),
+            name: "u".into(),
+            is_admin: false,
+        };
+        let admin = Caller {
+            sid: "S-1-5-21-2".into(),
+            name: "a".into(),
+            is_admin: true,
+        };
+        // Own runs, scan or clean.
+        assert!(may_cancel(Some("S-1-5-21-1"), false, &user));
+        assert!(may_cancel(Some("S-1-5-21-1"), true, &user));
+        // Someone else's clean or an automatic one: administrators only.
+        assert!(!may_cancel(Some("S-1-5-21-2"), false, &user));
+        assert!(!may_cancel(None, false, &user));
+        assert!(may_cancel(None, false, &admin));
+        assert!(may_cancel(Some("S-1-5-21-1"), false, &admin));
+        // Another user's scan is theirs, even for an administrator.
+        assert!(!may_cancel(Some("S-1-5-21-1"), true, &admin));
+    }
 
     #[test]
     fn standard_users_keep_profile_and_allowed_folders() {

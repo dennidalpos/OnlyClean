@@ -55,6 +55,7 @@ onlyclean-service console --data-dir <cartella> [--boot] [--seconds N]   # prova
 - **Registro eventi**: avvio, arresto, riepilogo di ogni pulizia, avvisi ed errori nel registro Applicazione, origine `OnlyClean` (ID evento 1 informazione, 2 avviso, 3 errore). I testi stanno in `onlyclean-service.exe` stesso (tabella messaggi generata da `crates/service/build.rs`), senza dipendere da .NET.
 - **Permessi sulla pipe**: chiunque abbia fatto l'accesso al PC può leggere stato, configurazione e storico e pulire il **proprio** profilo. Modificare le impostazioni, sospendere, pulire le categorie di sistema o tutti gli utenti richiede un **amministratore elevato** (con UAC, "Esegui come amministratore"). Il servizio riconosce il chiamante dalla pipe, mai dal contenuto del messaggio; le connessioni di rete sono rifiutate.
 - **Anti-impostore**: il servizio crea la pipe con proprietario SYSTEM e tray/CLI verificano il proprietario prima di inviare qualsiasi richiesta. Se il servizio è fermo e un altro utente crea `\\.\pipe\OnlyClean`, il client rifiuta la connessione. CLI e servizio vanno aggiornati insieme (l'MSI lo fa): un client nuovo non parla con un servizio 0.1.0/0.1.1.
+- **Avanzamento e annullamento** (protocollo 2, dalla 0.2.0): durante analisi e pulizie CLI e tray mostrano la categoria in corso e i totali finora. Ctrl+C nella CLI (o Annulla nella tray) ferma l'esecuzione tra un file e l'altro e il report risulta "annullato"; un secondo Ctrl+C chiude subito la CLI. Ognuno può annullare ciò che ha avviato; una pulizia avviata da altri o automatica la annulla solo un amministratore. I client 0.1.x continuano a funzionare con il servizio nuovo, senza avanzamento.
 - **Console di sviluppo**: `onlyclean-service console` non gira come SYSTEM, quindi la sua pipe ha un altro proprietario. Solo le build debug dei client la accettano, con `$env:ONLYCLEAN_DEV_PIPE = '1'`; le build release mai.
 
 ```powershell
@@ -71,7 +72,7 @@ onlyclean service resume               # amministratore
 
 `onlyclean-tray` gira per ogni utente, senza privilegi, e passa sempre dal servizio: non elimina mai nulla da sola.
 
-- **Icona**: clic per aprire la finestra; menu con Pulisci ora, Analizza, Pausa per 24 ore / Riprendi, Esci. Il tooltip mostra l'ultima pulizia.
+- **Icona**: clic per aprire la finestra; menu con Pulisci ora, Analizza, Annulla la pulizia in corso (quando ce n'è una), Pausa per 24 ore / Riprendi, Esci. Il tooltip mostra l'ultima pulizia.
 - **Notifiche**: a fine pulizia (anche automatica) una notifica di Windows riporta lo spazio liberato.
 - **Finestra**: Panoramica (stato del servizio, spazio libero, Analizza/Pulisci, pausa), Livelli e categorie, Pianificazione, Cartelle personalizzate (editor delle regole e "Prova regola", che elenca i file trovati con i permessi dell'utente senza eliminare nulla), Anteprima (per categoria e file più grandi), Storico, Informazioni.
 - **Amministratore**: salvare le impostazioni, mettere in pausa o riprendere richiede un amministratore elevato. Se la tray non lo è, rilancia sé stessa con UAC solo per quella richiesta; la richiesta viaggia sulla riga di comando (visibile nei dettagli di UAC), non in un file.

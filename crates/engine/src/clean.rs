@@ -2,12 +2,13 @@
 
 use crate::fsx;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
-use onlyclean_core::{Action, CategoryReport, Filter};
+use onlyclean_core::{Action, CategoryReport, Filter, Progress};
+use std::cell::{Cell, RefCell};
 use std::fs::Metadata;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 const MAX_DEPTH: usize = 64;
 
@@ -70,14 +71,84 @@ impl Matcher {
 pub struct RunOptions {
     pub dry_run: bool,
     pub schedule_locked_on_reboot: bool,
-    pub cancel: Option<Arc<AtomicBool>>,
+    /// The run stops as soon as any of these is true.
+    pub cancel: Vec<Arc<AtomicBool>>,
+    pub ticker: Option<Ticker>,
 }
 
 impl RunOptions {
     pub fn cancelled(&self) -> bool {
-        self.cancel
-            .as_ref()
-            .is_some_and(|c| c.load(Ordering::Relaxed))
+        self.cancel.iter().any(|c| c.load(Ordering::Relaxed))
+    }
+}
+
+/// Receives the progress of a run.
+pub type ProgressFn = Arc<dyn Fn(&Progress) + Send + Sync>;
+
+/// How often progress is reported while a category runs.
+const TICK_EVERY: Duration = Duration::from_millis(250);
+
+/// Sends [`Progress`] at the start of each category and at most every
+/// [`TICK_EVERY`] while it runs. Single-threaded, like the walk.
+pub struct Ticker {
+    send: ProgressFn,
+    count: usize,
+    index: Cell<usize>,
+    category: RefCell<String>,
+    /// Totals of the categories already finished.
+    done: Cell<(u64, u64, u64, u64)>,
+    last: Cell<Instant>,
+}
+
+impl Ticker {
+    pub fn new(send: ProgressFn, count: usize) -> Ticker {
+        Ticker {
+            send,
+            count,
+            index: Cell::new(0),
+            category: RefCell::new(String::new()),
+            done: Cell::new((0, 0, 0, 0)),
+            last: Cell::new(Instant::now()),
+        }
+    }
+
+    /// A new category starts (`index` is 1-based).
+    pub fn start(&self, index: usize, name: &str) {
+        self.index.set(index);
+        *self.category.borrow_mut() = name.to_string();
+        self.emit(&CategoryReport::default());
+    }
+
+    /// The current category ended with these totals.
+    pub fn finish(&self, cat: &CategoryReport) {
+        let (f, b, df, db) = self.done.get();
+        self.done.set((
+            f + cat.files,
+            b + cat.bytes,
+            df + cat.deleted_files,
+            db + cat.deleted_bytes,
+        ));
+    }
+
+    /// Called often inside a category: sends only when it is time.
+    pub fn tick(&self, cat: &CategoryReport) {
+        if self.last.get().elapsed() >= TICK_EVERY {
+            self.emit(cat);
+        }
+    }
+
+    fn emit(&self, cat: &CategoryReport) {
+        let (f, b, df, db) = self.done.get();
+        (self.send)(&Progress {
+            category: self.category.borrow().clone(),
+            index: self.index.get(),
+            count: self.count,
+            files: f + cat.files,
+            bytes: b + cat.bytes,
+            deleted_files: df + cat.deleted_files,
+            deleted_bytes: db + cat.deleted_bytes,
+        });
+        self.last.set(Instant::now());
     }
 }
 
@@ -168,6 +239,13 @@ impl Walk<'_> {
         self.report.bytes += size;
         self.report
             .consider_largest(&path.display().to_string(), size);
+        self.remove(path, meta, size);
+        if let Some(ticker) = &self.opts.ticker {
+            ticker.tick(self.report);
+        }
+    }
+
+    fn remove(&mut self, path: &Path, meta: &Metadata, size: u64) {
         if self.opts.dry_run {
             return;
         }
@@ -271,10 +349,62 @@ mod tests {
         let opts = RunOptions {
             dry_run,
             schedule_locked_on_reboot: false,
-            cancel: None,
+            cancel: Vec::new(),
+            ticker: None,
         };
         process_root(root, filter, &m, action, &opts, &mut r);
         r
+    }
+
+    #[test]
+    fn ticker_reports_categories_and_running_totals() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<Progress>::new()));
+        let sink = Arc::clone(&seen);
+        let t = Ticker::new(
+            Arc::new(move |p: &Progress| sink.lock().unwrap().push(p.clone())),
+            2,
+        );
+        t.start(1, "a");
+        let cat = CategoryReport {
+            files: 3,
+            bytes: 30,
+            ..CategoryReport::default()
+        };
+        t.tick(&cat); // too soon: not sent
+        t.finish(&cat);
+        t.start(2, "b");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[1].category, "b");
+        assert_eq!((seen[1].index, seen[1].count), (2, 2));
+        assert_eq!((seen[1].files, seen[1].bytes), (3, 30));
+        assert!((seen[1].fraction() - 0.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn cancel_stops_before_deleting() {
+        let t = tree();
+        let m = Matcher::new(&Filter::default()).unwrap();
+        let mut r = CategoryReport::new("t", "t");
+        let opts = RunOptions {
+            dry_run: false,
+            schedule_locked_on_reboot: false,
+            cancel: vec![
+                Arc::new(AtomicBool::new(false)),
+                Arc::new(AtomicBool::new(true)),
+            ],
+            ticker: None,
+        };
+        process_root(
+            t.path(),
+            &Filter::default(),
+            &m,
+            Action::Delete,
+            &opts,
+            &mut r,
+        );
+        assert_eq!(r.deleted_files, 0);
+        assert!(t.path().join("a.tmp").exists());
     }
 
     #[test]

@@ -84,6 +84,52 @@ pub struct Report {
     pub categories: Vec<CategoryReport>,
     /// Notes such as "system categories skipped: not elevated".
     pub notes: Vec<String>,
+    /// Stopped before the end (Cancel, service shutdown, client gone).
+    /// Missing in reports from older services.
+    #[serde(default)]
+    pub cancelled: bool,
+}
+
+/// Where a running scan or clean is, sent while it runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Progress {
+    /// Name of the category being processed.
+    pub category: String,
+    /// 1-based position of that category, out of `count`.
+    pub index: usize,
+    pub count: usize,
+    /// Totals of the run so far, all categories.
+    pub files: u64,
+    pub bytes: u64,
+    pub deleted_files: u64,
+    pub deleted_bytes: u64,
+}
+
+impl Progress {
+    /// Completed fraction, counting categories: 0.0 to 1.0.
+    pub fn fraction(&self) -> f32 {
+        if self.count == 0 {
+            return 0.0;
+        }
+        (self.index.saturating_sub(1) as f32 / self.count as f32).clamp(0.0, 1.0)
+    }
+
+    /// One line for a status bar: "Cache dei browser (3/9): 1234 file, 5.6 MB".
+    pub fn line(&self, dry_run: bool) -> String {
+        let amount = if dry_run || self.deleted_files == 0 && self.deleted_bytes == 0 {
+            format!("{} file, {}", self.files, format_bytes(self.bytes))
+        } else {
+            format!(
+                "liberati {} ({} file)",
+                format_bytes(self.deleted_bytes),
+                self.deleted_files
+            )
+        };
+        format!(
+            "{} ({}/{}): {amount}",
+            self.category, self.index, self.count
+        )
+    }
 }
 
 impl Report {
