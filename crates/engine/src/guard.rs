@@ -17,6 +17,20 @@ pub struct Guard {
     protected: Vec<String>,
     /// The root may not be equal to, inside, or an ancestor of these.
     forbidden_subtrees: Vec<String>,
+    /// Folders (as written, lower case) that may legitimately be junctions,
+    /// like `C:\Users` moved to another disk: a link in a root's path is
+    /// accepted only on one of these or on one of their ancestors.
+    relocatable: Vec<String>,
+}
+
+/// Lower case, `\` separators, no trailing `\` (except a drive root), not
+/// canonicalized: the path as written.
+fn literal(path: &Path) -> String {
+    let mut s = path.display().to_string().replace('/', "\\").to_lowercase();
+    while s.ends_with('\\') && s.len() > 3 {
+        s.pop();
+    }
+    s
 }
 
 fn norm(path: &Path) -> String {
@@ -56,6 +70,7 @@ impl Guard {
         let mut protected: Vec<PathBuf> = vec![windir.clone(), system_drive.join("Users")];
         protected.extend(env_path("ProgramData"));
         protected.extend(env_path("PUBLIC"));
+        let mut relocatable = protected.clone();
 
         let mut subtrees: Vec<PathBuf> = [
             "System32",
@@ -76,13 +91,21 @@ impl Guard {
         .collect();
         for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
             subtrees.extend(env_path(var));
+            relocatable.extend(env_path(var));
         }
         subtrees.push(system_drive.join("System Volume Information"));
         subtrees.push(system_drive.join("Recovery"));
 
+        // Every profile of the machine is protected, not only the ones being
+        // cleaned: a link must never lead a clean of one user into another
+        // user's profile.
         let mut all_profiles: Vec<Profile> = profiles.to_vec();
         all_profiles.extend(Profile::current());
+        all_profiles.extend(crate::context::all_profiles());
         for p in &all_profiles {
+            relocatable.push(p.dir.clone());
+            relocatable.push(p.local_appdata.clone());
+            relocatable.push(p.roaming_appdata.clone());
             protected.push(p.dir.clone());
             protected.push(p.local_appdata.clone());
             protected.push(p.roaming_appdata.clone());
@@ -118,7 +141,56 @@ impl Guard {
         Guard {
             protected: protected.iter().map(|p| norm(p)).collect(),
             forbidden_subtrees: subtrees.iter().map(|p| norm(p)).collect(),
+            relocatable: relocatable.iter().map(|p| literal(p)).collect(),
         }
+    }
+
+    /// Checks a root found for a category: no link anywhere in its path
+    /// (except on relocated system folders), then [`Guard::check_root`]. For a
+    /// per-user category (`owner`), the root must also stay inside that
+    /// user's profile once links are resolved.
+    pub fn check_job(&self, root: &Path, owner: Option<&Profile>) -> Result<PathBuf, String> {
+        self.check_links(root)?;
+        let canonical = self.check_root(root)?;
+        if let Some(profile) = owner {
+            let home = norm(&profile.dir);
+            let n = norm(&canonical);
+            if n == home || !is_same_or_ancestor(&home, &n) {
+                return Err(format!(
+                    "{}: fuori dal profilo {}",
+                    canonical.display(),
+                    profile.dir.display()
+                ));
+            }
+        }
+        Ok(canonical)
+    }
+
+    /// Refuses a symlink, junction or mount point in any component of `root`
+    /// as written, unless that component is a relocatable system folder or
+    /// one of its ancestors.
+    fn check_links(&self, root: &Path) -> Result<(), String> {
+        let mut prefix = PathBuf::new();
+        for component in root.components() {
+            prefix.push(component);
+            if prefix.parent().is_none() {
+                continue; // prefix or drive root
+            }
+            let Ok(meta) = std::fs::symlink_metadata(&prefix) else {
+                continue; // missing: check_root reports it
+            };
+            if crate::fsx::is_reparse_point(&meta) {
+                let p = literal(&prefix);
+                if !self.relocatable.iter().any(|r| is_same_or_ancestor(&p, r)) {
+                    return Err(format!(
+                        "{}: il percorso passa per un collegamento ({})",
+                        root.display(),
+                        prefix.display()
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Returns the canonical root when it may be cleaned, or the reason why not.
@@ -204,6 +276,46 @@ mod tests {
         }
         let tmp = tempfile::tempdir().unwrap();
         assert!(g.check_root(tmp.path()).is_ok());
+    }
+
+    fn junction(link: &Path, target: &Path) {
+        let ok = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "mklink /J {}", link.display());
+    }
+
+    #[test]
+    fn refuses_a_link_in_the_middle_of_a_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir_all(real.join("sub").join("Cache")).unwrap();
+        junction(&tmp.path().join("link"), &real);
+        let g = guard();
+        assert!(g.check_job(&real.join("sub").join("Cache"), None).is_ok());
+        let err = g
+            .check_job(&tmp.path().join("link").join("sub").join("Cache"), None)
+            .unwrap_err();
+        assert!(err.contains("collegamento"), "{err}");
+    }
+
+    #[test]
+    fn per_user_roots_stay_in_their_profile() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
+        std::fs::create_dir_all(a.join("Cache")).unwrap();
+        std::fs::create_dir_all(b.join("Cache")).unwrap();
+        let owner = Profile::from_dir(a.clone(), None);
+        let g = guard();
+        assert!(g.check_job(&a.join("Cache"), Some(&owner)).is_ok());
+        let err = g.check_job(&b.join("Cache"), Some(&owner)).unwrap_err();
+        assert!(err.contains("fuori dal profilo"), "{err}");
+        assert!(g.check_job(&a, Some(&owner)).is_err(), "the profile itself");
     }
 
     #[test]

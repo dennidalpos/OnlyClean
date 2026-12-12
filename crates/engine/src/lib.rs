@@ -90,6 +90,8 @@ impl Options {
 struct Job {
     root: PathBuf,
     filter: Filter,
+    /// The profile a per-user root was expanded for.
+    owner: Option<Profile>,
 }
 
 /// Scans (`dry_run`) or cleans the given providers.
@@ -159,7 +161,7 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
                 Err(e) => cat.error(e),
                 Ok(matcher) => {
                     for job in jobs(provider, &profiles, &mut cat) {
-                        match guard.check_root(&job.root) {
+                        match guard.check_job(&job.root, job.owner.as_ref()) {
                             Ok(root) => {
                                 cat.roots.push(root.display().to_string());
                                 process_root(
@@ -229,6 +231,7 @@ fn jobs(provider: &ProviderDef, profiles: &[Profile], cat: &mut CategoryReport) 
                             out.push(Job {
                                 root,
                                 filter: provider.filter.clone(),
+                                owner: profile.cloned(),
                             });
                         }
                     }
@@ -279,7 +282,7 @@ fn recycle_bin(
             if !root.is_dir() {
                 continue;
             }
-            match guard.check_root(&root) {
+            match guard.check_job(&root, None) {
                 Ok(root) => {
                     cat.roots.push(root.display().to_string());
                     process_root(&root, &filter, &matcher, Action::Delete, opts, cat);
