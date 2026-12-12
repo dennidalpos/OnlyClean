@@ -486,11 +486,16 @@ impl App {
             Request::Scan(run) => self.client_run(&run, caller, true, sink),
             Request::Clean(run) => self.client_run(&run, caller, false, sink),
             Request::Cancel => self.cancel_runs(caller),
-            Request::RegistryClean { ids } => {
+            Request::RegistryClean { ids, categories } => {
                 if !caller.is_admin {
                     return denied("Pulire il registro di sistema (HKLM)");
                 }
-                match onlyclean_registry::clean(Hive::Hklm, &ids, &self.paths.backups) {
+                match onlyclean_registry::clean_selection(
+                    Hive::Hklm,
+                    &ids,
+                    &categories,
+                    &self.paths.backups,
+                ) {
                     Ok(result) => {
                         log::event(&format!(
                             "registro HKLM pulito da {}: {} voci rimosse, {} non riuscite, backup {}",

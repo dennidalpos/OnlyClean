@@ -6,8 +6,8 @@ use crate::win;
 use crate::{Fact, MainWindow, ProviderRow, RegRow, TrayIcon};
 use onlyclean_core::report::format_bytes;
 use onlyclean_core::{
-    Action, Config, CustomRule, Hive, Level, Progress, ProviderDef, RegBackup, RegEntry, Report,
-    Scope, builtin_providers, is_per_user_template,
+    Action, Config, CustomRule, Hive, Level, Progress, ProviderDef, RegBackup, RegCategory,
+    RegEntry, Report, Scope, builtin_providers, is_per_user_template,
 };
 use onlyclean_engine::{Options, Target, fsx};
 use onlyclean_ipc::{
@@ -879,7 +879,8 @@ impl App {
                 .map(RegEntry::id)
                 .collect()
         };
-        let (user, machine) = (ids(Hive::Hkcu), ids(Hive::Hklm));
+        let user = ids(Hive::Hkcu);
+        let (machine, machine_categories) = machine_selection(&self.reg_entries, &selected);
         self.say("Backup e rimozione delle voci del registro...", false);
         spawn(
             self,
@@ -911,10 +912,13 @@ impl App {
                     Ok(None) => {}
                     Err(e) => app.say(&e, true),
                 }
-                if machine.is_empty() {
+                if machine.is_empty() && machine_categories.is_empty() {
                     app.reg_scan();
                 } else {
-                    app.admin_request(Request::RegistryClean { ids: machine });
+                    app.admin_request(Request::RegistryClean {
+                        ids: machine,
+                        categories: machine_categories,
+                    });
                 }
             },
         );
@@ -1170,4 +1174,74 @@ fn run_line(r: &RunSummary) -> String {
         },
         if r.cancelled { ", annullata" } else { "" }
     )
+}
+
+/// The HKLM part of a registry selection, as sent to the service: a
+/// category whose proposed HKLM entries are all selected goes by name (the
+/// service scans again and takes all of it), the others by id. This keeps
+/// the request short enough for the UAC command line.
+fn machine_selection(
+    proposed: &[RegEntry],
+    selected: &[RegEntry],
+) -> (Vec<String>, Vec<RegCategory>) {
+    let machine = |e: &&RegEntry| e.hive == Hive::Hklm;
+    let mut ids = Vec::new();
+    let mut categories = Vec::new();
+    for category in RegCategory::ALL {
+        let picked: Vec<&RegEntry> = selected
+            .iter()
+            .filter(machine)
+            .filter(|e| e.category == category)
+            .collect();
+        if picked.is_empty() {
+            continue;
+        }
+        let total = proposed
+            .iter()
+            .filter(machine)
+            .filter(|e| e.category == category)
+            .count();
+        if picked.len() == total && total > 1 {
+            categories.push(category);
+        } else {
+            ids.extend(picked.iter().map(|e| e.id()));
+        }
+    }
+    (ids, categories)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(category: RegCategory, hive: Hive, key: &str) -> RegEntry {
+        RegEntry {
+            category,
+            hive,
+            key: key.into(),
+            value: None,
+            name: String::new(),
+            reason: String::new(),
+        }
+    }
+
+    #[test]
+    fn whole_categories_go_by_name() {
+        let proposed = vec![
+            entry(RegCategory::SharedDlls, Hive::Hklm, "A"),
+            entry(RegCategory::SharedDlls, Hive::Hklm, "B"),
+            entry(RegCategory::AppPaths, Hive::Hklm, "C"),
+            entry(RegCategory::AppPaths, Hive::Hklm, "D"),
+            entry(RegCategory::Uninstall, Hive::Hklm, "E"),
+            entry(RegCategory::Mru, Hive::Hkcu, "F"),
+        ];
+        // All SharedDLLs, one App Path, the only Uninstall entry, an HKCU one.
+        let selected: Vec<RegEntry> = [0, 1, 2, 4, 5].map(|i| proposed[i].clone()).to_vec();
+        let (ids, categories) = machine_selection(&proposed, &selected);
+        assert_eq!(categories, [RegCategory::SharedDlls]);
+        assert_eq!(ids, [r"HKLM\E", r"HKLM\C"]);
+
+        let (ids, categories) = machine_selection(&proposed, &[]);
+        assert!(ids.is_empty() && categories.is_empty());
+    }
 }

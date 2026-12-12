@@ -621,13 +621,21 @@ fn clean_entries(hive: Hive, entries: &[RegEntry], dir: &Path) -> io::Result<Reg
 /// Removes the selected entries of `hive`, by id. A new scan runs first and
 /// only what it still proposes is touched; the rest is reported as skipped.
 pub fn clean(hive: Hive, ids: &[String], backup_dir: &Path) -> io::Result<RegCleanResult> {
-    let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    clean_selection(hive, ids, &[], backup_dir)
+}
+
+/// Like [`clean`], also removing every entry the new scan proposes in
+/// `categories` (used when all of a category is selected, so a long list of
+/// ids does not have to travel).
+pub fn clean_selection(
+    hive: Hive,
+    ids: &[String],
+    categories: &[RegCategory],
+    backup_dir: &Path,
+) -> io::Result<RegCleanResult> {
     let current = scan(hive);
     let found: HashSet<String> = current.iter().map(RegEntry::id).collect();
-    let selected: Vec<RegEntry> = current
-        .into_iter()
-        .filter(|e| wanted.contains(e.id().as_str()))
-        .collect();
+    let selected = select(current, ids, categories);
     let mut result = clean_entries(hive, &selected, backup_dir)?;
     result.skipped = ids
         .iter()
@@ -635,6 +643,15 @@ pub fn clean(hive: Hive, ids: &[String], backup_dir: &Path) -> io::Result<RegCle
         .cloned()
         .collect();
     Ok(result)
+}
+
+/// The entries whose id is in `ids` or whose category is in `categories`.
+fn select(entries: Vec<RegEntry>, ids: &[String], categories: &[RegCategory]) -> Vec<RegEntry> {
+    let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    entries
+        .into_iter()
+        .filter(|e| categories.contains(&e.category) || wanted.contains(e.id().as_str()))
+        .collect()
 }
 
 // ------------------------------------------------------------------ restore
@@ -684,6 +701,35 @@ pub fn user_backup_dir() -> PathBuf {
 mod tests {
     use super::*;
     use winreg::enums::KEY_ALL_ACCESS;
+
+    #[test]
+    fn select_by_id_or_category() {
+        let entry = |category, key: &str| RegEntry {
+            category,
+            hive: Hive::Hklm,
+            key: key.into(),
+            value: None,
+            name: String::new(),
+            reason: String::new(),
+        };
+        let all = vec![
+            entry(RegCategory::SharedDlls, "A"),
+            entry(RegCategory::SharedDlls, "B"),
+            entry(RegCategory::AppPaths, "C"),
+            entry(RegCategory::Uninstall, "D"),
+        ];
+        let keys = |v: Vec<RegEntry>| v.into_iter().map(|e| e.key).collect::<Vec<_>>();
+        assert_eq!(
+            keys(select(
+                all.clone(),
+                &[r"HKLM\C".into()],
+                &[RegCategory::SharedDlls]
+            )),
+            ["A", "B", "C"]
+        );
+        assert_eq!(keys(select(all.clone(), &[], &[])), Vec::<String>::new());
+        assert_eq!(keys(select(all, &[r"HKLM\D".into()], &[])), ["D"]);
+    }
 
     /// A private tree under HKCU, removed at the end.
     struct TestKey(String);

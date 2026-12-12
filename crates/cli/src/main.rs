@@ -527,7 +527,10 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
             }
             let machine_ids = ids(Hive::Hklm);
             if !machine_ids.is_empty() {
-                match call(&Request::RegistryClean { ids: machine_ids })? {
+                match call(&Request::RegistryClean {
+                    ids: machine_ids,
+                    categories: Vec::new(),
+                })? {
                     Response::RegistryCleaned(result) => {
                         failed |=
                             print_reg_result("HKLM", &result, r"%ProgramData%\OnlyClean\backups");

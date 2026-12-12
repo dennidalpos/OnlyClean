@@ -5,7 +5,7 @@
 //! followed by that many bytes of JSON. The service identifies the caller
 //! from the pipe itself, never from the message.
 
-use onlyclean_core::{Config, Level, Progress, RegBackup, RegCleanResult, Report};
+use onlyclean_core::{Config, Level, Progress, RegBackup, RegCategory, RegCleanResult, Report};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -128,9 +128,13 @@ pub enum Request {
     Cancel,
     /// Remove these HKLM registry entries (ids from a scan): the service
     /// scans again, backs up, then removes what is still proposed.
-    /// Administrators only (protocol 2).
+    /// Administrators only (protocol 2). `categories`: also everything the
+    /// new scan proposes in these categories, so selecting all of a large
+    /// category fits on the UAC command line (0.2.1, empty by default).
     RegistryClean {
         ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        categories: Vec<RegCategory>,
     },
     /// HKLM registry backups kept by the service. Administrators only.
     RegistryBackups,
@@ -409,6 +413,26 @@ pub fn now_unix() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registry_clean_categories_are_optional() {
+        let old: Request =
+            serde_json::from_str(r#"{"type":"registry_clean","ids":["HKLM\\X"]}"#).unwrap();
+        assert_eq!(
+            old,
+            Request::RegistryClean {
+                ids: vec![r"HKLM\X".into()],
+                categories: Vec::new(),
+            }
+        );
+        let new = Request::RegistryClean {
+            ids: Vec::new(),
+            categories: vec![RegCategory::SharedDlls],
+        };
+        let json = serde_json::to_string(&new).unwrap();
+        assert!(json.contains("shared_dlls"), "{json}");
+        assert_eq!(serde_json::from_str::<Request>(&json).unwrap(), new);
+    }
 
     #[test]
     fn pipe_suffix_is_a_plain_name() {

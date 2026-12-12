@@ -158,7 +158,12 @@ pub fn run_elevated(request: &Request) -> Result<(), String> {
     let json = serde_json::to_vec(request).map_err(|e| e.to_string())?;
     // Hex doubles it; a command line holds 32767 characters.
     if json.len() > 14_000 {
-        return Err("troppe voci per una sola richiesta: selezionane meno".into());
+        return Err(
+            "troppe voci singole per una sola conferma di amministratore: \
+             seleziona tutte le voci di una categoria (viaggia come categoria) \
+             oppure meno voci alla volta"
+                .into(),
+        );
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let file = wide(exe.as_os_str());
