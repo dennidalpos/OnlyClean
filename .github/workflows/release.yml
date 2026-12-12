@@ -1,0 +1,75 @@
+name: Release
+
+# Pushing a tag vX.Y.Z builds the MSI from that commit and publishes a GitHub
+# release with the MSI, its SHA-256 and the CHANGELOG.md section of X.Y.Z.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag matches the workspace version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "il tag $env:GITHUB_REF_NAME non corrisponde alla versione $version di Cargo.toml"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $lines = Get-Content CHANGELOG.md
+          $start = ($lines | Select-String -Pattern "^## $([regex]::Escape($version))( |$)").LineNumber
+          if (-not $start) { throw "CHANGELOG.md non ha la sezione $version" }
+          $notes = $lines | Select-Object -Skip $start | ForEach-Object -Begin { $go = $true } -Process {
+            if ($_ -match '^## ') { $go = $false }
+            if ($go) { $_ }
+          }
+          $notes += '', 'MSI non firmato: Windows SmartScreen può chiedere conferma. Controllo del download: `Get-FileHash <msi> -Algorithm SHA256` deve dare il valore nel file `.sha256`.'
+          ($notes -join "`n").Trim() | Set-Content release-notes.md -Encoding utf8
+      - name: Toolchain
+        run: rustup show
+      - name: Dependency key
+        id: deps
+        shell: pwsh
+        run: |
+          $lock = Get-Content Cargo.lock -Raw
+          $external = ($lock -split '(?m)^\[\[package\]\]' | Where-Object { $_ -match '(?m)^source = ' }) -join ''
+          $text = (rustc -Vv | Out-String) + $external
+          $sha = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text))
+          "key=$([Convert]::ToHexString($sha).Substring(0, 16).ToLower())" >> $env:GITHUB_OUTPUT
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build
+          key: ${{ steps.deps.outputs.key }}
+          add-rust-environment-hash-key: false
+          save-if: false
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Release build and MSI
+        shell: pwsh
+        run: ./scripts/build-msi.ps1
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $msi = Get-Item "artifacts\OnlyClean-${{ steps.version.outputs.version }}-x64.msi"
+          $hash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($msi.Name)" | Set-Content "$($msi.FullName).sha256" -Encoding ascii
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          gh release create $env:GITHUB_REF_NAME `
+            "artifacts/OnlyClean-$v-x64.msi" "artifacts/OnlyClean-$v-x64.msi.sha256" `
+            --title "OnlyClean $v" --notes-file release-notes.md --verify-tag

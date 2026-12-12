@@ -1,0 +1,42 @@
+# Novità
+
+Le note di ogni release GitHub sono la sezione della sua versione. Gli MSI non sono ancora firmati: Windows SmartScreen può chiedere conferma all'apertura. Il file `.sha256` allegato serve a controllare il download:
+
+```powershell
+(Get-FileHash .\OnlyClean-<versione>-x64.msi -Algorithm SHA256).Hash
+```
+
+## 0.2.1 (2026-12-12)
+
+- Tray, registro di sistema (HKLM): dopo la conferma UAC riporta quante voci sono state rimosse e il nome del backup creato; dopo un ripristino nomina il backup usato.
+- Tray, registro di sistema: se di una categoria sono selezionate tutte le voci proposte, la richiesta la indica per nome, così basta una sola conferma UAC anche con centinaia di voci SharedDLLs. Con troppe voci singole un messaggio spiega come procedere.
+- Protocollo: `RegistryClean` accetta un elenco facoltativo di categorie. Servizio, CLI e tray vanno aggiornati insieme (l'MSI lo fa).
+- Motore: una regola personalizzata con uno schema non valido segue lo stesso percorso delle altre categorie nei totali di avanzamento.
+- Sviluppo: nelle build debug `ONLYCLEAN_PIPE_NAME` fa girare servizio in console, CLI e tray su una pipe separata, accanto al servizio installato.
+- CI più veloce quando cambiano solo le versioni dei crate interni.
+
+## 0.2.0 (2026-12-12)
+
+- Avanzamento in tempo reale e annullamento di analisi e pulizie (protocollo 2): Ctrl+C nella CLI, barra e Annulla nella tray, "Annulla la pulizia in corso" nel menu.
+- Pulizia del registro conservativa e solo a richiesta (fase 5): cinque categorie, anteprima, backup `.reg` e ripristino; HKCU dal processo dell'utente, HKLM tramite il servizio solo per gli amministratori. Comandi `onlyclean registry` e scheda Registro nella tray.
+- Eseguibili più piccoli (profilo release ottimizzato per dimensione).
+
+## 0.1.4 (2026-12-12)
+
+- L'MSI avvia la tray a fine installazione (`LAUNCHTRAY`; con `/qn` solo se `LAUNCHTRAY=1`).
+
+## 0.1.3 (2026-12-12)
+
+- Tray per utente con finestra delle impostazioni (Slint), notifiche e richieste da amministratore tramite UAC (fase 4).
+
+## 0.1.2 (2026-12-11)
+
+- Correzioni del servizio e dell'MSI dalle prove reali; i client rifiutano una pipe che non appartiene a LocalSystem.
+
+## 0.1.1 (2026-12-11)
+
+- Il livello scelto all'installazione resta valido se `config.toml` non indica `level`.
+
+## 0.1.0 (2026-12-11)
+
+- Modello, motore di pulizia e CLI (fasi 1–2), servizio Windows con pipe (fase 3), installer MSI con WiX 5.

@@ -2,7 +2,7 @@
 
 Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e Windows Server 2016–2025 (x64).
 
-> Stato: **0.2.1** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Mancano firma del codice e release (vedi [docs/ROADMAP.md](docs/ROADMAP.md)).
+> Stato: **0.2.1** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Gli MSI sono pubblicati nelle release GitHub, non ancora firmati (vedi [CHANGELOG.md](CHANGELOG.md) e [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Struttura
 
@@ -43,6 +43,8 @@ Per compilare l'MSI (serve l'SDK .NET per WiX v5, installato come strumento loca
 ```powershell
 pwsh scripts\build-msi.ps1     # -> artifacts\OnlyClean-<versione>-x64.msi
 ```
+
+Rilascio: con la versione aggiornata in `Cargo.toml` e la sua sezione in `CHANGELOG.md`, `git tag vX.Y.Z` e `git push origin vX.Y.Z` avviano il flusso `Release`, che compila l'MSI e pubblica la release con il file `.sha256` e le note.
 
 WiX è fermo alla v5 di proposito: dalla v6 l'uso richiede di accettare la licenza "Open Source Maintenance Fee".
 

@@ -15,3 +15,5 @@
    - Tray avviata subito a fine installazione (`LAUNCHTRAY`). ✅ (0.1.4)
    - Avanzamento in streaming e Annulla per analisi e pulizie (protocollo 2). ✅ (0.2.0)
 7. Pubblicazione e firma del codice.
+   - Release GitHub dal tag `vX.Y.Z` con MSI, SHA-256 e note da `CHANGELOG.md`. ✅ (0.2.1)
+   - Firma Authenticode di exe e MSI: da scegliere il certificato.
