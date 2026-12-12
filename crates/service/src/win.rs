@@ -201,6 +201,35 @@ pub fn pipe_caller(pipe: HANDLE) -> Option<Caller> {
     }
 }
 
+/// User SID of the process on the other end of a pipe, readable before the
+/// client has sent anything (impersonation is not). Only for counting
+/// connections: process ids can be reused, so it never grants anything.
+pub fn pipe_client_process_sid(pipe: HANDLE) -> Option<String> {
+    use windows_sys::Win32::Security::TOKEN_QUERY;
+    use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let mut pid = 0u32;
+    // SAFETY: valid pipe handle and out-pointers; handles owned by `Handle`.
+    unsafe {
+        if GetNamedPipeClientProcessId(pipe, &mut pid) == 0 {
+            return None;
+        }
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let process = Handle(process);
+        let mut token: HANDLE = std::ptr::null_mut();
+        if OpenProcessToken(process.0, TOKEN_QUERY, &mut token) == 0 {
+            return None;
+        }
+        let token = Handle(token);
+        token_user(token.0).map(|(sid, _)| sid)
+    }
+}
+
 /// True when this process runs as LocalSystem.
 pub fn running_as_system() -> bool {
     use windows_sys::Win32::Security::TOKEN_QUERY;
