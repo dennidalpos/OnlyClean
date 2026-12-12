@@ -4,7 +4,7 @@
 use crate::app::{App, ProgressSink};
 use crate::log;
 use crate::win::{self, Handle, SecurityDescriptor};
-use onlyclean_ipc::{PIPE_NAME, Request, Response, read_message, write_message};
+use onlyclean_ipc::{Request, Response, pipe_name, read_message, write_message};
 use std::fs::File;
 use std::os::windows::io::FromRawHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,7 +39,7 @@ const ERROR_PIPE_CONNECTED: i32 = 535;
 
 fn create_instance(sd: &SecurityDescriptor, first: bool) -> std::io::Result<Handle> {
     use windows_sys::Win32::System::Pipes::CreateNamedPipeW;
-    let name = win::wide(PIPE_NAME);
+    let name = win::wide(pipe_name());
     let sa = SECURITY_ATTRIBUTES {
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: sd.as_ptr(),
@@ -94,11 +94,12 @@ pub fn serve(app: Arc<App>, stop: Arc<AtomicBool>) {
         Ok(p) => p,
         Err(e) => {
             return log::error(&format!(
-                "impossibile creare {PIPE_NAME}: {e} (un'altra istanza è attiva?)"
+                "impossibile creare {}: {e} (un'altra istanza è attiva?)",
+                pipe_name()
             ));
         }
     };
-    log::info(&format!("in ascolto su {PIPE_NAME}"));
+    log::info(&format!("in ascolto su {}", pipe_name()));
     loop {
         let connected = wait_for_client(&listening);
         if stop.load(Ordering::SeqCst) {
@@ -199,5 +200,5 @@ pub fn wake() {
     // Same rights as a normal client, so it also works in console mode.
     let _ = std::fs::OpenOptions::new()
         .access_mode(0x0012_008B)
-        .open(PIPE_NAME);
+        .open(pipe_name());
 }

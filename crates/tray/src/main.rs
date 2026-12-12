@@ -20,6 +20,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--elevated") {
         let hex = args.get(1).map(String::as_str).unwrap_or("");
+        // An elevated process does not inherit our environment: a debug tray
+        // on its own pipe passes the name after the request.
+        #[cfg(debug_assertions)]
+        if let (Some("--pipe"), Some(name)) = (args.get(2).map(String::as_str), args.get(3)) {
+            // SAFETY: still single-threaded, nothing reads the environment yet.
+            unsafe { std::env::set_var(onlyclean_ipc::PIPE_NAME_ENV, name) };
+        }
         std::process::exit(win::elevated_helper(hex) as i32);
     }
     let open_window = args.iter().any(|a| a == "--open");

@@ -35,8 +35,13 @@ pub enum Instance {
 pub fn single_instance() -> Instance {
     use windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS;
     use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, SetEvent};
-    let mutex_name = wide(MUTEX_NAME);
-    let event_name = wide(OPEN_EVENT_NAME);
+    // A debug tray on its own pipe (ONLYCLEAN_PIPE_NAME) is its own instance,
+    // so it starts next to the installed tray.
+    let suffix = onlyclean_ipc::dev_pipe_suffix()
+        .map(|s| format!(".{s}"))
+        .unwrap_or_default();
+    let mutex_name = wide(format!("{MUTEX_NAME}{suffix}"));
+    let event_name = wide(format!("{OPEN_EVENT_NAME}{suffix}"));
     // SAFETY: valid names; handles are kept (mutex, event) or closed.
     unsafe {
         let mutex = CreateMutexW(std::ptr::null(), 0, mutex_name.as_ptr());
@@ -158,7 +163,11 @@ pub fn run_elevated(request: &Request) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let file = wide(exe.as_os_str());
     let verb = wide("runas");
-    let params = wide(format!("--elevated {}", to_hex(&json)));
+    let mut params = format!("--elevated {}", to_hex(&json));
+    if let Some(name) = onlyclean_ipc::dev_pipe_suffix() {
+        params.push_str(&format!(" --pipe {name}"));
+    }
+    let params = wide(params);
     // SAFETY: all strings outlive the call; the process handle is closed.
     unsafe {
         let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();

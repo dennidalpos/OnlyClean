@@ -291,14 +291,48 @@ pub fn verify_server(pipe: &std::fs::File) -> Result<(), IpcError> {
     }
 }
 
-/// Debug builds accept a non-LocalSystem pipe when [`DEV_PIPE_ENV`] is `1`.
+/// Environment variable that, in debug builds only, replaces the pipe name
+/// (just the last part, e.g. `OnlyCleanDev`) for the console service, the CLI
+/// and the tray, so they can be tried next to the installed service. Release
+/// builds ignore it.
+pub const PIPE_NAME_ENV: &str = "ONLYCLEAN_PIPE_NAME";
+
+/// The pipe name chosen with [`PIPE_NAME_ENV`] (debug builds only), when it
+/// is set to a valid name: letters, digits, `.`, `-` and `_`, at most 64.
+pub fn dev_pipe_suffix() -> Option<String> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let name = std::env::var(PIPE_NAME_ENV).ok()?;
+    valid_pipe_suffix(&name).then_some(name)
+}
+
+fn valid_pipe_suffix(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+/// The pipe to create or open: [`PIPE_NAME`], or the debug override.
+pub fn pipe_name() -> String {
+    match dev_pipe_suffix() {
+        Some(name) => format!(r"\\.\pipe\{name}"),
+        None => PIPE_NAME.to_string(),
+    }
+}
+
+/// Debug builds accept a non-LocalSystem pipe when [`DEV_PIPE_ENV`] is `1`
+/// or a pipe name of their own is set (a console service never owns its pipe
+/// as SYSTEM).
 fn dev_pipe_allowed() -> bool {
-    cfg!(debug_assertions) && std::env::var(DEV_PIPE_ENV).is_ok_and(|v| v == "1")
+    cfg!(debug_assertions)
+        && (std::env::var(DEV_PIPE_ENV).is_ok_and(|v| v == "1") || dev_pipe_suffix().is_some())
 }
 
 /// Sends one request to the service and waits for the answer.
 pub fn call(request: &Request) -> Result<Response, IpcError> {
-    call_pipe(PIPE_NAME, request, !dev_pipe_allowed())
+    call_pipe(&pipe_name(), request, !dev_pipe_allowed())
 }
 
 /// Like [`call`], passing each `Response::Progress` frame to `on_progress`
@@ -308,7 +342,7 @@ pub fn call_with_progress(
     request: &Request,
     on_progress: impl FnMut(&Progress),
 ) -> Result<Response, IpcError> {
-    let mut pipe = open_pipe(PIPE_NAME, !dev_pipe_allowed())?;
+    let mut pipe = open_pipe(&pipe_name(), !dev_pipe_allowed())?;
     write_message(&mut pipe, request)?;
     read_until_answer(&mut pipe, on_progress)
 }
@@ -375,6 +409,15 @@ pub fn now_unix() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pipe_suffix_is_a_plain_name() {
+        assert!(valid_pipe_suffix("OnlyCleanDev"));
+        assert!(valid_pipe_suffix("only-clean_2.test"));
+        for bad in ["", r"..\OnlyClean", "a/b", "con sp", &"x".repeat(65)] {
+            assert!(!valid_pipe_suffix(bad), "{bad:?}");
+        }
+    }
 
     #[test]
     fn frames_round_trip() {
