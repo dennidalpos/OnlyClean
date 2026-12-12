@@ -2,7 +2,7 @@
 
 Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e Windows Server 2016–2025 (x64).
 
-> Stato: **0.2.1** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Gli MSI sono pubblicati nelle release GitHub, non ancora firmati (vedi [CHANGELOG.md](CHANGELOG.md) e [docs/ROADMAP.md](docs/ROADMAP.md)).
+> Stato: **0.2.2** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Gli MSI sono pubblicati nelle release GitHub, non ancora firmati (vedi [CHANGELOG.md](CHANGELOG.md) e [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Struttura
 
@@ -19,10 +19,10 @@ Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e
 ## Installazione (MSI)
 
 ```powershell
-msiexec /i OnlyClean-0.2.1-x64.msi                           # installazione normale (richiede UAC)
-msiexec /i OnlyClean-0.2.1-x64.msi /qn LEVEL=light           # silenziosa, per GPO/Intune/SCCM
-msiexec /i OnlyClean-0.2.1-x64.msi /qn LAUNCHTRAY=1          # silenziosa, con la tray avviata subito
-msiexec /x OnlyClean-0.2.1-x64.msi /qn                       # disinstallazione
+msiexec /i OnlyClean-0.2.2-x64.msi                           # installazione normale (richiede UAC)
+msiexec /i OnlyClean-0.2.2-x64.msi /qn LEVEL=light           # silenziosa, per GPO/Intune/SCCM
+msiexec /i OnlyClean-0.2.2-x64.msi /qn LAUNCHTRAY=1          # silenziosa, con la tray avviata subito
+msiexec /x OnlyClean-0.2.2-x64.msi /qn                       # disinstallazione
 ```
 
 Il nome del file segue la versione (`OnlyClean-<versione>-x64.msi`): sostituiscilo con quello che hai scaricato o compilato.
@@ -173,6 +173,8 @@ remove_empty_dirs = false
 action = "recycle_bin"              # delete | recycle_bin | report_only (predefinito)
 ```
 
+`recycle_bin` funziona solo quando la pulizia gira senza privilegi (CLI dell'utente): dal servizio o da un processo elevato la regola si limita a segnalare, perché lo spostamento nel cestino passa per percorso e un collegamento potrebbe dirottarlo.
+
 Un percorso con `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%`, `%TEMP%` o `%USERSID%` viene applicato a ogni profilo utente, e ogni utente può pulirlo per sé tramite il servizio. Una regola con percorso fisso (es. `C:\AppLogs`) è di sistema: tramite il servizio la pulisce solo un amministratore elevato, a meno che la regola non abbia `allow_users = true` (predefinito `false`). In quel caso anche un utente standard può pulirla, ma non ne vede i nomi dei file.
 
 ## Sicurezza
@@ -181,9 +183,11 @@ Regole nel codice, non modificabili dalla configurazione:
 
 - mai la radice di un disco, `C:\Windows`, `C:\Users`, `ProgramData`, un profilo utente, `AppData\Local|Roaming`, Documenti/Desktop/Immagini…, né una cartella che li contiene;
 - mai dentro `System32`, `SysWOW64`, `WinSxS`, `Installer`, `servicing`, `Program Files`, OneDrive/Dropbox/Google Drive;
-- le radici vengono canonicalizzate (una junction verso un'area protetta viene rifiutata);
+- le radici vengono canonicalizzate e nessun componente del loro percorso può essere un collegamento (salvo cartelle di sistema spostate, come `C:\Users` su un altro disco); una categoria per utente resta dentro il profilo di quell'utente e tutti i profili del PC sono protetti;
+- ogni cartella viene aperta senza seguire collegamenti, il suo percorso reale viene riletto dall'handle e confrontato con quello atteso, e si elenca e si cancella solo tramite quell'handle: una cartella sostituita da una junction durante la pulizia viene rifiutata, mai seguita;
+- il servizio pulisce le cartelle di un utente connesso con il token di quell'utente (seconda difesa);
 - symlink, junction e segnaposto cloud non vengono mai seguiti né eliminati;
-- file in uso saltati (o eliminati al riavvio, se scelto);
+- file in uso saltati; con `schedule_locked_on_reboot` eliminati al riavvio solo se nessun utente non amministratore può modificare il loro percorso;
 - l'età di un file è la più recente tra creazione e modifica.
 
 ## Sviluppo

@@ -6,6 +6,15 @@ Le note di ogni release GitHub sono la sezione della sua versione. Gli MSI non s
 (Get-FileHash .\OnlyClean-<versione>-x64.msi -Algorithm SHA256).Hash
 ```
 
+## 0.2.2 (2026-12-12)
+
+Correzioni di sicurezza: aggiornare. Nella 0.2.1 e precedenti un utente standard poteva far cancellare al servizio file fuori dalle cartelle previste.
+
+- Pulizia per handle: ogni cartella e ogni file vengono aperti senza seguire collegamenti, il percorso reale viene verificato e la cancellazione passa per quell'handle. Una cartella sostituita da una junction durante la pulizia viene rifiutata.
+- Nessun collegamento nel percorso di una radice (salvo cartelle di sistema spostate); le categorie per utente restano nel profilo dell'utente e tutti i profili del PC sono protetti.
+- Il servizio pulisce le cartelle di un utente connesso con il token di quell'utente.
+- Con privilegi (servizio o riga di comando elevata) l'azione "cestino" si limita a segnalare e l'eliminazione al riavvio si pianifica solo su percorsi che nessun utente non amministratore può modificare.
+
 ## 0.2.1 (2026-12-12)
 
 - Tray, registro di sistema (HKLM): dopo la conferma UAC riporta quante voci sono state rimosse e il nome del backup creato; dopo un ripristino nomina il backup usato.
