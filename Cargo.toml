@@ -16,6 +16,9 @@ unsafe_op_in_unsafe_fn = "deny"
 all = { level = "warn", priority = -1 }
 
 [profile.release]
+# Size over speed: cleaning is I/O bound and the tray draws a small window.
+# Tray exe 12.7 MB -> 10.2 MB ("z": 9.4 MB, but it slows the software renderer).
+opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
