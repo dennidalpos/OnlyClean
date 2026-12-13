@@ -467,6 +467,9 @@ export component MainWindow inherits Window {
                                 model: ["Elimina", "Sposta nel cestino", "Solo elenco (non tocca i file)"];
                                 current-index <=> root.edit-action;
                             }
+                            if root.edit-action == 1: Hint {
+                                text: "Le pulizie del servizio (automatiche e \"Pulisci ora\") non spostano nel cestino: elencano i file e li lasciano dove sono. Il cestino funziona solo con \"onlyclean clean\" da un prompt senza privilegi. Per liberare spazio scegli \"Elimina\".";
+                            }
                             CheckBox {
                                 text: "Attiva";
                                 checked <=> root.edit-enabled;

@@ -165,9 +165,10 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         // so there the rule only reports.
         let action = if provider.action == Action::RecycleBin && elevated && !options.dry_run {
             report.notes.push(format!(
-                "{}: lo spostamento nel cestino non si esegue con privilegi di amministratore \
-                 (né dal servizio), solo segnalazione. Usa \"elimina\" oppure la riga di comando \
-                 senza privilegi.",
+                "{}: file solo elencati e lasciati al loro posto, perché dal servizio o con \
+                 privilegi di amministratore lo spostamento nel cestino non si esegue. Per \
+                 liberare spazio usa l'azione \"elimina\", oppure \"onlyclean clean\" senza \
+                 privilegi.",
                 provider.name
             ));
             Action::ReportOnly
