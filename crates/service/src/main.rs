@@ -14,6 +14,7 @@ mod app;
 mod install;
 mod log;
 mod pipe;
+mod tray;
 mod win;
 
 use anyhow::{Result, bail};
@@ -195,6 +196,11 @@ fn run_service() -> Result<()> {
         "servizio avviato (versione {})",
         env!("CARGO_PKG_VERSION")
     ));
+    // After an install or upgrade: bring back the trays the installer closed.
+    {
+        let app = Arc::clone(&app);
+        std::thread::spawn(move || tray::restart_after_upgrade(&app));
+    }
 
     app.scheduler(rx, false);
 

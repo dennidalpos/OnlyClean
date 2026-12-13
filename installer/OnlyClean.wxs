@@ -132,9 +132,15 @@
       </Component>
     </ComponentGroup>
 
-    <!-- The tray must not hold its files during an upgrade or uninstall. -->
+    <!-- No OnlyClean program may hold its files during an upgrade or
+         uninstall. A silent upgrade (GPO, msiexec /qn as LocalSystem) cannot
+         reach the windows in the users' sessions, so whatever is still
+         running is terminated, in every session. After an install or
+         upgrade the service starts the tray again in the open sessions. -->
     <util:CloseApplication Id="CloseTray" Target="onlyclean-tray.exe" CloseMessage="yes"
                            TerminateProcess="0" RebootPrompt="no" />
+    <util:CloseApplication Id="CloseCli" Target="onlyclean.exe"
+                           TerminateProcess="1" RebootPrompt="no" />
 
     <!-- Tray started when the install ends, so the icon shows up without a
          new logon. It must run unelevated, as the user who installed.

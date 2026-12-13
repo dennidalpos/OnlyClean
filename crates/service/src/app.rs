@@ -70,6 +70,9 @@ pub struct State {
     pub last_interval_run: Option<u64>,
     pub last_low_disk_run: Option<u64>,
     pub last_run: Option<RunSummary>,
+    /// Version whose first start already restarted the trays the
+    /// installer closed.
+    pub tray_started_for: Option<String>,
 }
 
 pub enum Event {
@@ -130,6 +133,18 @@ impl App {
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// True on the first start of this version: after an install or
+    /// upgrade, not after a reboot or a service restart.
+    pub fn tray_restart_due(&self) -> bool {
+        self.state().tray_started_for.as_deref() != Some(env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn mark_tray_restarted(&self) {
+        let mut state = self.state();
+        state.tray_started_for = Some(env!("CARGO_PKG_VERSION").into());
+        self.save_state(&state);
     }
 
     fn save_state(&self, state: &State) {
@@ -695,6 +710,25 @@ mod tests {
         assert!(!is_backup_name(r"C:\x\registro-hklm-x.reg"));
         assert!(!is_backup_name("registro-hklm-x/../../y.reg"));
         assert!(!is_backup_name("registro-hklm-x.txt"));
+    }
+
+    #[test]
+    fn tray_restart_once_per_version() {
+        let dir = std::env::temp_dir().join(format!("onlyclean-tray-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let new_app = || {
+            let (tx, _rx) = std::sync::mpsc::channel();
+            App::new(Paths::new(dir.clone()), false, tx).unwrap()
+        };
+        // State from an older version, without the field: due.
+        std::fs::write(dir.join("state.json"), br#"{"paused_until":null}"#).unwrap();
+        let app = new_app();
+        assert!(app.tray_restart_due());
+        app.mark_tray_restarted();
+        assert!(!app.tray_restart_due());
+        // A service restart (or reboot) with the same version: not due.
+        assert!(!new_app().tray_restart_due());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

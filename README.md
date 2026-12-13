@@ -34,7 +34,8 @@ L'MSI:
 - registra l'origine `OnlyClean` nel Registro eventi;
 - crea `%ProgramData%\OnlyClean` già con i permessi protetti, prima che il servizio parta;
 - `LEVEL` (`light` | `standard` | `deep`, predefinito `standard`) è il livello usato finché non esiste un `config.toml`; viene salvato in `HKLM\SOFTWARE\OnlyClean\DefaultLevel` e mantenuto negli aggiornamenti;
-- aggiorna le versioni precedenti senza doppioni; la disinstallazione lascia configurazione, storico e log in `%ProgramData%\OnlyClean`.
+- aggiorna le versioni precedenti senza doppioni; la disinstallazione lascia configurazione, storico e log in `%ProgramData%\OnlyClean`;
+- negli aggiornamenti, anche silenziosi come SYSTEM (GPO, Intune, SCCM) con utenti collegati, chiude da sé servizio, tray e CLI in tutte le sessioni; finita l'installazione il servizio riavvia la tray, senza privilegi, nelle sessioni utente aperte (una volta per versione).
 
 Requisiti: Windows 10 1607+ / Windows Server 2016+, x64. Se avevi registrato il servizio a mano con `onlyclean-service install`, rimuovilo prima con `onlyclean-service uninstall`.
 
