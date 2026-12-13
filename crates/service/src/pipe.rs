@@ -8,7 +8,7 @@ use onlyclean_ipc::{
     IpcError, MAX_REQUEST, Request, Response, pipe_name, read_message_up_to, write_message,
 };
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::windows::io::FromRawHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -43,6 +43,9 @@ const ERROR_OPERATION_ABORTED: i32 = 995;
 
 /// A client has this long to send its whole request.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// A client has this long to read the final answer (progress frames are
+/// written by the run itself and stop it when the client is gone).
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Connections one user (SID) may have open at the same time; more are
 /// refused at once, so no one can take every pipe instance.
 const MAX_CONNECTIONS_PER_USER: usize = 8;
@@ -123,7 +126,7 @@ pub fn serve(app: Arc<App>, stop: Arc<AtomicBool>) {
                 match connected {
                     Ok(()) => {
                         let app = Arc::clone(&app);
-                        std::thread::spawn(move || handle_client(&app, client));
+                        std::thread::spawn(move || drop(handle_client(&app, client)));
                     }
                     Err(e) => log::warn(&format!("connessione alla pipe: {e}")),
                 }
@@ -131,20 +134,40 @@ pub fn serve(app: Arc<App>, stop: Arc<AtomicBool>) {
             Err(e) => {
                 // Out of instances or resources: serve this client on its own
                 // thread like the others, then get a listening instance back,
-                // backing off instead of spinning. While that client's
-                // instance is open the name is still ours (a further
-                // instance); once it is gone we need a first instance again.
+                // backing off instead of spinning. While an instance of ours
+                // is open the name is still ours and a further instance is
+                // safe; once none is, only a first instance is (a further one
+                // could join a pipe someone else created meanwhile).
                 log::error(&format!("nuova istanza della pipe: {e}"));
+                // True while the instance lent to the client is open. The
+                // client thread clears it and closes the instance under the
+                // lock, so a check under the same lock cannot be outdated.
+                let lent = Arc::new(Mutex::new(true));
                 if connected.is_ok() {
                     let app = Arc::clone(&app);
-                    std::thread::spawn(move || handle_client(&app, listening));
+                    let open = Arc::clone(&lent);
+                    std::thread::spawn(move || {
+                        let file = handle_client(&app, listening);
+                        let mut open = open.lock().unwrap_or_else(|e| e.into_inner());
+                        drop(file);
+                        *open = false;
+                    });
                 }
+                // Otherwise `listening` stays open here until replaced.
                 let mut delay = Duration::from_secs(1);
                 listening = loop {
                     if stop.load(Ordering::SeqCst) {
                         return;
                     }
-                    match create_instance(&sd, true).or_else(|_| create_instance(&sd, false)) {
+                    let next = create_instance(&sd, true).or_else(|e| {
+                        let open = lent.lock().unwrap_or_else(|e| e.into_inner());
+                        if *open {
+                            create_instance(&sd, false)
+                        } else {
+                            Err(e)
+                        }
+                    });
+                    match next {
                         Ok(p) => break p,
                         Err(_) => {
                             std::thread::sleep(delay);
@@ -157,11 +180,19 @@ pub fn serve(app: Arc<App>, stop: Arc<AtomicBool>) {
     }
 }
 
-fn handle_client(app: &App, pipe: Handle) {
+/// Serves one client and gives its instance back, still open: dropping the
+/// returned `File` closes it.
+fn handle_client(app: &App, pipe: Handle) -> File {
     // Count the connection against its user first. The client process's
     // token is readable at once; impersonation (who is asking, for the
     // permissions) only works after the client has written its request.
-    let owner = win::pipe_client_process_sid(pipe.0).unwrap_or_else(|| "?".into());
+    let owner = win::pipe_client_process_sid(pipe.0).unwrap_or_else(|| {
+        log::warn(
+            "SID del processo client della pipe non leggibile: connessione contata nel \
+             gruppo condiviso \"?\"",
+        );
+        "?".into()
+    });
     // `File` takes ownership of the handle and closes it.
     let raw = pipe.0;
     std::mem::forget(pipe);
@@ -171,18 +202,19 @@ fn handle_client(app: &App, pipe: Handle) {
         log::warn(&format!(
             "{owner}: più di {MAX_CONNECTIONS_PER_USER} connessioni aperte, rifiutata"
         ));
-        let _ = write_message(
+        let _ = write_response(
             &mut file,
             &Response::Error {
                 message: "troppe connessioni aperte verso il servizio: riprova tra poco".into(),
             },
+            RESPONSE_TIMEOUT,
         );
-        return;
+        return file;
     };
     let request = read_request(&mut file, REQUEST_TIMEOUT);
     let Some(caller) = win::pipe_caller(raw) else {
         log::warn("client della pipe non identificabile: connessione chiusa");
-        return;
+        return file;
     };
     let response = match request {
         Ok(request) => {
@@ -199,9 +231,10 @@ fn handle_client(app: &App, pipe: Handle) {
             message: format!("richiesta non valida: {e}"),
         },
     };
-    if let Err(e) = write_message(&mut file, &response) {
+    if let Err(e) = write_response(&mut file, &response, RESPONSE_TIMEOUT) {
         log::warn(&format!("risposta a {}: {e}", caller.name));
     }
+    file
 }
 
 /// Open connections per SID, one entry each.
@@ -230,16 +263,52 @@ impl Drop for Slot {
     }
 }
 
-/// Reads the request, giving up after `timeout`: a watchdog cancels this
-/// thread's blocking read (CancelSynchronousIo) until the read is over, so a
-/// client that connects and sends nothing, or trickles bytes, is dropped.
+/// Reads the request, giving up after `timeout`, so a client that connects
+/// and sends nothing, or trickles bytes, is dropped.
 fn read_request<R: Read>(r: &mut R, timeout: Duration) -> Result<Request, IpcError> {
+    let result = with_deadline(timeout, || read_message_up_to(r, MAX_REQUEST))?;
+    match result {
+        Err(IpcError::Io(e)) if e.raw_os_error() == Some(ERROR_OPERATION_ABORTED) => {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("richiesta non ricevuta entro {} s", timeout.as_secs()),
+            )
+            .into())
+        }
+        other => other,
+    }
+}
+
+/// Writes the final answer, giving up after `timeout`: a client that never
+/// reads a large answer cannot keep this thread and its connection slot.
+fn write_response<W: Write>(
+    w: &mut W,
+    response: &Response,
+    timeout: Duration,
+) -> Result<(), IpcError> {
+    match with_deadline(timeout, || write_message(w, response))? {
+        Err(IpcError::Io(e)) if e.raw_os_error() == Some(ERROR_OPERATION_ABORTED) => {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("risposta non letta entro {} s", timeout.as_secs()),
+            )
+            .into())
+        }
+        other => other,
+    }
+}
+
+/// Runs `op`, blocking I/O of this thread included, for at most `timeout`: a
+/// watchdog cancels the thread's synchronous I/O (CancelSynchronousIo) from
+/// the deadline until `op` returns, so a blocked read or write fails with
+/// ERROR_OPERATION_ABORTED.
+fn with_deadline<T>(timeout: Duration, op: impl FnOnce() -> T) -> std::io::Result<T> {
     use windows_sys::Win32::System::IO::CancelSynchronousIo;
     use windows_sys::Win32::System::Threading::{GetCurrentThreadId, OpenThread, THREAD_TERMINATE};
     // SAFETY: opens this very thread; the handle is owned by `Handle`.
     let thread = unsafe { OpenThread(THREAD_TERMINATE, 0, GetCurrentThreadId()) };
     if thread.is_null() {
-        return Err(std::io::Error::last_os_error().into());
+        return Err(std::io::Error::last_os_error());
     }
     let thread = Handle(thread);
     let done = Arc::new((Mutex::new(false), Condvar::new()));
@@ -251,8 +320,8 @@ fn read_request<R: Read>(r: &mut R, timeout: Duration) -> Result<Request, IpcErr
         let mut finished = lock.lock().unwrap_or_else(|e| e.into_inner());
         loop {
             let now = Instant::now();
-            // Before the deadline wait for the read; after it, cancel again
-            // every 50 ms, in case the reader was between two reads.
+            // Before the deadline wait for `op`; after it, cancel again
+            // every 50 ms, in case the thread was between two calls.
             let wait = deadline
                 .saturating_duration_since(now)
                 .max(Duration::from_millis(50));
@@ -265,13 +334,13 @@ fn read_request<R: Read>(r: &mut R, timeout: Duration) -> Result<Request, IpcErr
             }
             if Instant::now() >= deadline {
                 // SAFETY: the handle outlives this thread (joined below). The
-                // lock is held, so the reader cannot have moved on to other
-                // I/O: it marks the read done under the same lock first.
+                // lock is held, so the thread cannot have moved on to other
+                // I/O: it marks `op` done under the same lock first.
                 unsafe { CancelSynchronousIo(target as _) };
             }
         }
     });
-    let result = read_message_up_to(r, MAX_REQUEST);
+    let result = op();
     {
         let (lock, wake) = &*done;
         *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
@@ -279,16 +348,7 @@ fn read_request<R: Read>(r: &mut R, timeout: Duration) -> Result<Request, IpcErr
     }
     let _ = watchdog.join();
     drop(thread);
-    match result {
-        Err(IpcError::Io(e)) if e.raw_os_error() == Some(ERROR_OPERATION_ABORTED) => {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                format!("richiesta non ricevuta entro {} s", timeout.as_secs()),
-            )
-            .into())
-        }
-        other => other,
-    }
+    Ok(result)
 }
 
 fn wants_progress(request: &Request) -> bool {
@@ -365,6 +425,35 @@ mod tests {
         write_message(&mut writer, &Request::Resume).unwrap();
         let request = read_request(&mut reader, Duration::from_secs(5)).unwrap();
         assert_eq!(request, Request::Resume);
+    }
+
+    fn large_response() -> Response {
+        Response::Error {
+            message: "x".repeat(1024 * 1024),
+        }
+    }
+
+    #[test]
+    fn unread_response_is_dropped_after_the_timeout() {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        let start = Instant::now();
+        let result = write_response(&mut writer, &large_response(), Duration::from_millis(300));
+        assert!(
+            matches!(&result, Err(IpcError::Io(e)) if e.kind() == std::io::ErrorKind::TimedOut),
+            "{result:?}"
+        );
+        assert!(start.elapsed() < Duration::from_secs(5));
+        drop(reader);
+    }
+
+    #[test]
+    fn read_response_is_written() {
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        let client = std::thread::spawn(move || {
+            onlyclean_ipc::read_message::<_, Response>(&mut reader).unwrap()
+        });
+        write_response(&mut writer, &large_response(), Duration::from_secs(10)).unwrap();
+        assert_eq!(client.join().unwrap(), large_response());
     }
 
     #[test]
