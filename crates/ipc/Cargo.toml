@@ -6,7 +6,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-onlyclean-core = { version = "0.2.3", path = "../core" }
+onlyclean-core = { version = "0.2.4", path = "../core" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"

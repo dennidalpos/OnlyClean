@@ -6,6 +6,13 @@ Le note di ogni release GitHub sono la sezione della sua versione. Gli MSI non s
 (Get-FileHash .\OnlyClean-<versione>-x64.msi -Algorithm SHA256).Hash
 ```
 
+## 0.2.4 (2026-12-13)
+
+- Servizio: anche la risposta finale ha un tempo limite (30 secondi). Un client che non la legge non tiene più occupati un thread e uno dei suoi 8 posti.
+- Servizio: viene registrato nel log quando non si riesce a leggere l'utente del processo client, che allora finisce nel gruppo condiviso di connessioni "?".
+- Servizio: se non riesce a creare una nuova istanza della pipe, si aggancia a una istanza successiva solo mentre una delle sue è ancora aperta. Non può più finire su una pipe creata da altri e resta raggiungibile durante una pulizia lunga.
+- Tray, cartelle personalizzate: con l'azione "Sposta nel cestino" la finestra spiega che le pulizie del servizio (automatiche e "Pulisci ora") elencano soltanto i file, senza spostarli. Il cestino funziona solo con `onlyclean clean` da un prompt senza privilegi. Anche la nota nel report è più chiara.
+
 ## 0.2.3 (2026-12-12)
 
 - Servizio: un client ha 10 secondi per inviare la richiesta, poi la connessione viene chiusa; al massimo 8 connessioni aperte per utente; le richieste sono limitate a 1 MB e la memoria cresce solo con i dati ricevuti. Un utente non può più rendere il servizio irraggiungibile per gli altri.

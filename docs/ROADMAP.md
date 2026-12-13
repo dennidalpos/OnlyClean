@@ -19,3 +19,4 @@
    - Firma Authenticode di exe e MSI: da scegliere il certificato.
 8. **Sicurezza della pulizia come SYSTEM** — cancellazione per handle verificato, niente collegamenti nei percorsi delle radici, impersonazione dell'utente connesso, cestino e riavvio limitati con privilegi. ✅ (0.2.2)
    - Pipe del servizio: tempo limite sulla richiesta, al massimo 8 connessioni per utente, richieste fino a 1 MB lette a blocchi. ✅ (0.2.3)
+   - Tempo limite anche sulla risposta, log dei client senza SID leggibile, ripiego della pipe solo su istanze proprie. ✅ (0.2.4)
