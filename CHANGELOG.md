@@ -9,7 +9,8 @@ Le note di ogni release GitHub sono la sezione della sua versione. Gli MSI non s
 ## 0.2.5 (2026-12-13)
 
 - Installer: gli aggiornamenti silenziosi (GPO, Intune, SCCM con `msiexec /qn` come SYSTEM) chiudono da sé tray e riga di comando in tutte le sessioni degli utenti collegati, oltre al servizio, così nessun file resta bloccato.
-- Servizio: alla prima partenza dopo un'installazione o un aggiornamento aspetta che Windows Installer abbia finito e riavvia la tray, senza privilegi, in ogni sessione utente aperta dove non è attiva. Un riavvio del PC o del servizio non la riapre.
+- Servizio: alla prima partenza dopo un'installazione o un aggiornamento aspetta che Windows Installer abbia finito e riavvia la tray, senza privilegi, in ogni sessione utente aperta dove non è attiva. Una tray della versione precedente rimasta aperta viene sostituita. Succede una volta per pacchetto installato: un riavvio del PC o del servizio non la riapre. Il log del servizio riporta sessioni trovate e tray avviate.
+- Installer: una reinstallazione dello stesso pacchetto non chiude più tray e riga di comando; una nuova build della stessa versione aggiorna quella installata invece di affiancarla.
 
 ## 0.2.4 (2026-12-13)
 

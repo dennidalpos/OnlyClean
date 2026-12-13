@@ -4,7 +4,9 @@
 //! silent upgrade by GPO runs as LocalSystem, with users logged on). On its
 //! first start with a new version the service waits for the Windows
 //! Installer transaction to end, then starts the tray again, unelevated, in
-//! every user session where it is not running.
+//! every user session where it is not running. A tray that started before
+//! the service survived the installer and is replaced. Once per installed
+//! package (ProductCode), so a reboot or a service restart does nothing.
 
 use crate::app::App;
 use crate::log;
@@ -20,7 +22,8 @@ const INSTALLER_WAIT: Duration = Duration::from_secs(15 * 60);
 
 /// Runs on its own thread at service start.
 pub fn restart_after_upgrade(app: &App) {
-    if !app.tray_restart_due() {
+    let id = install_id();
+    if !app.tray_restart_due(&id) {
         return;
     }
     let deadline = Instant::now() + INSTALLER_WAIT;
@@ -45,12 +48,40 @@ pub fn restart_after_upgrade(app: &App) {
         .filter(|p| p.is_file())
     else {
         log::warn("onlyclean-tray.exe non trovato accanto al servizio: tray non riavviata");
-        app.mark_tray_restarted();
+        app.mark_tray_restarted(&id);
         return;
     };
-    let running = tray_sessions();
-    for session in user_sessions() {
-        if running.contains(&session) {
+    let sessions = user_sessions();
+    let trays = trays();
+    log::info(&format!(
+        "riavvio della tray dopo l'installazione: sessioni {sessions:?}, tray attive {:?}",
+        trays
+            .iter()
+            .map(|t| (t.session, t.pid, t.stale))
+            .collect::<Vec<_>>()
+    ));
+    // A tray older than this service survived the installer: it runs the
+    // previous version (or holds its files), so it is replaced.
+    let stale = trays.iter().filter(|t| t.stale).count();
+    for tray in trays.iter().filter(|t| t.stale) {
+        match terminate(tray.pid) {
+            Ok(()) => log::info(&format!(
+                "tray della versione precedente chiusa (pid {}, sessione {})",
+                tray.pid, tray.session
+            )),
+            Err(e) => log::warn(&format!(
+                "impossibile chiudere la tray precedente (pid {}, sessione {}): {e}",
+                tray.pid, tray.session
+            )),
+        }
+    }
+    if stale > 0 {
+        // Let the closed trays release their single-instance mutex.
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    for session in sessions {
+        if trays.iter().any(|t| t.session == session && !t.stale) {
+            log::info(&format!("tray già attiva nella sessione {session}"));
             continue;
         }
         match start_in_session(session, &exe) {
@@ -60,7 +91,16 @@ pub fn restart_after_upgrade(app: &App) {
             )),
         }
     }
-    app.mark_tray_restarted();
+    app.mark_tray_restarted(&id);
+}
+
+/// The installed package: its ProductCode (new with every MSI build, written
+/// by the installer), or the version when it is missing.
+fn install_id() -> String {
+    winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\OnlyClean")
+        .and_then(|k| k.get_value::<String, _>("ProductCode"))
+        .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into())
 }
 
 /// True while a Windows Installer transaction holds its global mutex.
@@ -98,13 +138,63 @@ fn user_sessions() -> Vec<u32> {
     }
 }
 
-/// Sessions where a tray process is running.
-fn tray_sessions() -> Vec<u32> {
+/// A running tray process.
+struct Tray {
+    pid: u32,
+    session: u32,
+    /// Started before this service: left over from the previous version.
+    stale: bool,
+}
+
+/// Creation time of a process (FILETIME as u64), if it can be read.
+fn started_at(pid: u32) -> Option<u64> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: the handle is closed by `Handle`; out-pointers are valid.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let h = Handle(h);
+        let zero = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        if GetProcessTimes(h.0, &mut created, &mut exited, &mut kernel, &mut user) == 0 {
+            return None;
+        }
+        Some((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+    }
+}
+
+fn terminate(pid: u32) -> std::io::Result<()> {
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    // SAFETY: the handle is closed by `Handle`.
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if h.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let h = Handle(h);
+        if TerminateProcess(h.0, 0) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// Running tray processes.
+fn trays() -> Vec<Tray> {
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
     };
     use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    let service_start = started_at(std::process::id());
     let mut found = Vec::new();
     // SAFETY: the snapshot handle is closed by `Handle`; the entry is
     // initialised with its size as the API requires.
@@ -128,7 +218,16 @@ fn tray_sessions() -> Vec<u32> {
             if name.eq_ignore_ascii_case(TRAY_EXE)
                 && ProcessIdToSessionId(entry.th32ProcessID, &mut session) != 0
             {
-                found.push(session);
+                let pid = entry.th32ProcessID;
+                let stale = matches!(
+                    (started_at(pid), service_start),
+                    (Some(tray), Some(service)) if tray < service
+                );
+                found.push(Tray {
+                    pid,
+                    session,
+                    stale,
+                });
             }
             ok = Process32NextW(snap.0, &mut entry);
         }
@@ -189,4 +288,25 @@ fn start_in_session(session: u32, exe: &Path) -> std::io::Result<()> {
         drop(Handle(pi.hProcess));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_current_session_is_listed() {
+        use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+        let mut session = 0u32;
+        // SAFETY: valid out-pointer.
+        assert_ne!(
+            unsafe { ProcessIdToSessionId(std::process::id(), &mut session) },
+            0
+        );
+        if session != 0 {
+            assert!(user_sessions().contains(&session));
+        }
+        // Readable without privileges for our own processes.
+        assert!(started_at(std::process::id()).is_some());
+    }
 }

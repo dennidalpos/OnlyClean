@@ -70,8 +70,8 @@ pub struct State {
     pub last_interval_run: Option<u64>,
     pub last_low_disk_run: Option<u64>,
     pub last_run: Option<RunSummary>,
-    /// Version whose first start already restarted the trays the
-    /// installer closed.
+    /// Installed package (ProductCode, or version) whose first start
+    /// already restarted the trays the installer closed.
     pub tray_started_for: Option<String>,
 }
 
@@ -135,15 +135,15 @@ impl App {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// True on the first start of this version: after an install or
-    /// upgrade, not after a reboot or a service restart.
-    pub fn tray_restart_due(&self) -> bool {
-        self.state().tray_started_for.as_deref() != Some(env!("CARGO_PKG_VERSION"))
+    /// True on the first start of an installed package: after an install
+    /// or upgrade, not after a reboot or a service restart.
+    pub fn tray_restart_due(&self, install_id: &str) -> bool {
+        self.state().tray_started_for.as_deref() != Some(install_id)
     }
 
-    pub fn mark_tray_restarted(&self) {
+    pub fn mark_tray_restarted(&self, install_id: &str) {
         let mut state = self.state();
-        state.tray_started_for = Some(env!("CARGO_PKG_VERSION").into());
+        state.tray_started_for = Some(install_id.into());
         self.save_state(&state);
     }
 
@@ -713,7 +713,7 @@ mod tests {
     }
 
     #[test]
-    fn tray_restart_once_per_version() {
+    fn tray_restart_once_per_install() {
         let dir = std::env::temp_dir().join(format!("onlyclean-tray-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let new_app = || {
@@ -723,11 +723,13 @@ mod tests {
         // State from an older version, without the field: due.
         std::fs::write(dir.join("state.json"), br#"{"paused_until":null}"#).unwrap();
         let app = new_app();
-        assert!(app.tray_restart_due());
-        app.mark_tray_restarted();
-        assert!(!app.tray_restart_due());
-        // A service restart (or reboot) with the same version: not due.
-        assert!(!new_app().tray_restart_due());
+        assert!(app.tray_restart_due("{A}"));
+        app.mark_tray_restarted("{A}");
+        assert!(!app.tray_restart_due("{A}"));
+        // A service restart (or reboot) with the same package: not due.
+        assert!(!new_app().tray_restart_due("{A}"));
+        // Another package (a rebuild or a new version): due again.
+        assert!(new_app().tray_restart_due("{B}"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

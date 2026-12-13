@@ -27,7 +27,10 @@
            Compressed="yes">
     <SummaryInformation Description="OnlyClean - pulizia di file temporanei e cache di Windows" />
 
-    <MajorUpgrade DowngradeErrorMessage="È già installata una versione più recente di OnlyClean." />
+    <!-- A rebuild of the same version replaces the installed one instead of
+         landing next to it (each build has its own ProductCode). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="È già installata una versione più recente di OnlyClean." />
     <MediaTemplate EmbedCab="yes" />
 
     <Property Id="ARPCOMMENTS" Value="Pulizia di file temporanei e cache di Windows" />
@@ -136,11 +139,15 @@
          uninstall. A silent upgrade (GPO, msiexec /qn as LocalSystem) cannot
          reach the windows in the users' sessions, so whatever is still
          running is terminated, in every session. After an install or
-         upgrade the service starts the tray again in the open sessions. -->
+         upgrade the service starts the tray again in the open sessions.
+         Only when files are replaced or removed (new install, upgrade,
+         uninstall): a reinstall of the same package leaves them running. -->
     <util:CloseApplication Id="CloseTray" Target="onlyclean-tray.exe" CloseMessage="yes"
-                           TerminateProcess="0" RebootPrompt="no" />
+                           TerminateProcess="0" RebootPrompt="no"
+                           Condition="NOT Installed OR REMOVE~=&quot;ALL&quot;" />
     <util:CloseApplication Id="CloseCli" Target="onlyclean.exe"
-                           TerminateProcess="1" RebootPrompt="no" />
+                           TerminateProcess="1" RebootPrompt="no"
+                           Condition="NOT Installed OR REMOVE~=&quot;ALL&quot;" />
 
     <!-- Tray started when the install ends, so the icon shows up without a
          new logon. It must run unelevated, as the user who installed.
@@ -184,6 +191,8 @@
           <RegistryValue Name="DefaultLevel" Type="string" Value="[LEVEL]" KeyPath="yes" />
           <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
           <RegistryValue Name="Version" Type="string" Value="$(Version)" />
+          <!-- New with every package: the service restarts the trays once per install. -->
+          <RegistryValue Name="ProductCode" Type="string" Value="[ProductCode]" />
         </RegistryKey>
       </Component>
 
