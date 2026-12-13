@@ -2,7 +2,7 @@
 
 Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e Windows Server 2016–2025 (x64).
 
-> Stato: **0.2.4** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Gli MSI sono pubblicati nelle release GitHub, non ancora firmati (vedi [CHANGELOG.md](CHANGELOG.md) e [docs/ROADMAP.md](docs/ROADMAP.md)).
+> Stato: **0.2.5** — modello, motore di pulizia, riga di comando, servizio Windows, tray con finestra, installer MSI, avanzamento e annullamento delle pulizie, pulizia del registro a richiesta. Gli MSI sono pubblicati nelle release GitHub, non ancora firmati (vedi [CHANGELOG.md](CHANGELOG.md) e [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Struttura
 
@@ -19,10 +19,10 @@ Pulizia automatica di file temporanei e cache per Windows 10 1607+, Windows 11 e
 ## Installazione (MSI)
 
 ```powershell
-msiexec /i OnlyClean-0.2.4-x64.msi                           # installazione normale (richiede UAC)
-msiexec /i OnlyClean-0.2.4-x64.msi /qn LEVEL=light           # silenziosa, per GPO/Intune/SCCM
-msiexec /i OnlyClean-0.2.4-x64.msi /qn LAUNCHTRAY=1          # silenziosa, con la tray avviata subito
-msiexec /x OnlyClean-0.2.4-x64.msi /qn                       # disinstallazione
+msiexec /i OnlyClean-0.2.5-x64.msi                           # installazione normale (richiede UAC)
+msiexec /i OnlyClean-0.2.5-x64.msi /qn LEVEL=light           # silenziosa, per GPO/Intune/SCCM
+msiexec /i OnlyClean-0.2.5-x64.msi /qn LAUNCHTRAY=1          # silenziosa, con la tray avviata subito
+msiexec /x OnlyClean-0.2.5-x64.msi /qn                       # disinstallazione
 ```
 
 Il nome del file segue la versione (`OnlyClean-<versione>-x64.msi`): sostituiscilo con quello che hai scaricato o compilato.

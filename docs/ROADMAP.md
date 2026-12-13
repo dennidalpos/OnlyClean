@@ -16,6 +16,7 @@
    - Avanzamento in streaming e Annulla per analisi e pulizie (protocollo 2). ✅ (0.2.0)
 7. Pubblicazione e firma del codice.
    - Release GitHub dal tag `vX.Y.Z` con MSI, SHA-256 e note da `CHANGELOG.md`. ✅ (0.2.1)
+   - Aggiornamenti silenziosi come SYSTEM: chiusura di tray e CLI in tutte le sessioni, tray riavviata dal servizio. ✅ (0.2.5)
    - Firma Authenticode di exe e MSI: da scegliere il certificato.
 8. **Sicurezza della pulizia come SYSTEM** — cancellazione per handle verificato, niente collegamenti nei percorsi delle radici, impersonazione dell'utente connesso, cestino e riavvio limitati con privilegi. ✅ (0.2.2)
    - Pipe del servizio: tempo limite sulla richiesta, al massimo 8 connessioni per utente, richieste fino a 1 MB lette a blocchi. ✅ (0.2.3)

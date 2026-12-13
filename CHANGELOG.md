@@ -6,6 +6,11 @@ Le note di ogni release GitHub sono la sezione della sua versione. Gli MSI non s
 (Get-FileHash .\OnlyClean-<versione>-x64.msi -Algorithm SHA256).Hash
 ```
 
+## 0.2.5 (2026-12-13)
+
+- Installer: gli aggiornamenti silenziosi (GPO, Intune, SCCM con `msiexec /qn` come SYSTEM) chiudono da sé tray e riga di comando in tutte le sessioni degli utenti collegati, oltre al servizio, così nessun file resta bloccato.
+- Servizio: alla prima partenza dopo un'installazione o un aggiornamento aspetta che Windows Installer abbia finito e riavvia la tray, senza privilegi, in ogni sessione utente aperta dove non è attiva. Un riavvio del PC o del servizio non la riapre.
+
 ## 0.2.4 (2026-12-13)
 
 - Servizio: anche la risposta finale ha un tempo limite (30 secondi). Un client che non la legge non tiene più occupati un thread e uno dei suoi 8 posti.
