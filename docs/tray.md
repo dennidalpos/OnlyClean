@@ -24,7 +24,7 @@ When a clean ends, including automatic ones, a Windows notification shows the sp
 
 | Tab | What it does |
 |---|---|
-| **Overview** (Panoramica) | Service state, current user, last clean, free space; Scan, Clean now, pause or resume automatic cleaning. Administrators can include all users and system categories. |
+| **Overview** (Panoramica) | Service state, current user, last clean, free space with a bar of the used share of the system drive (red below the low-space threshold of the schedule, or 10%) and the space the last scan found; Scan, Clean now, pause or resume automatic cleaning. Administrators can include all users and system categories. |
 | **Levels and categories** (Livelli e categorie) | The level, and a switch for each built-in category. A category changed by hand is marked with • until you go back to the level only. Also: delete files in use at the next restart. |
 | **Schedule** (Pianificazione) | At startup, at each sign-in, every N hours, below a free-space threshold. |
 | **Custom folders** (Cartelle personalizzate) | Rule editor: path, include and exclude patterns, minimum age and size, action, subfolders. **Test rule** (Prova regola) lists the matching files with your own rights and deletes nothing. |

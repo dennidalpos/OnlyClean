@@ -24,4 +24,5 @@
 9. **Audit and standard paths:** more Windows 10/11 folders (SystemTemp, service temp, Store apps, Remote Desktop, more browsers and shader caches), configuration tolerant of unknown categories, accessibility of the window, English documentation. ✅ (unreleased)
    - To verify as administrator: the new system categories.
    - Messages in empty lists, and "Clean now..." from the tray scans first and waits for a confirmation. ✅ (unreleased)
-   - Proposed interface improvements: folder picker for custom rules, disk usage bar.
+   - Disk usage bar and space found by the last scan on the Overview. ✅ (unreleased)
+   - Proposed interface improvements: folder picker for custom rules.

@@ -38,6 +38,8 @@ struct App {
     reg_backups: Vec<RegBackup>,
     jobs: u32,
     refreshing: bool,
+    /// Free and total bytes of the system drive at the last refresh.
+    disk: Option<(u64, u64)>,
 }
 
 thread_local! {
@@ -131,6 +133,7 @@ pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformEr
             reg_backups: Vec::new(),
             jobs: 0,
             refreshing: false,
+            disk: None,
         })
     });
     with_app(|app| {
@@ -470,6 +473,7 @@ impl App {
             },
             |app, (status, config, history, drive, space)| {
                 app.refreshing = false;
+                app.disk = space;
                 app.win.set_free_space(match space {
                     Some((free, total)) => t!(
                         "Spazio libero sul disco {drive} {} di {}",
@@ -501,8 +505,33 @@ impl App {
                 if let Ok(Response::History { runs }) = history {
                     app.push_history(&runs);
                 }
+                app.push_disk();
             },
         );
+    }
+
+    /// Disk bar of the Overview: used share, red below the low-space
+    /// threshold of the schedule (10% when that trigger is off), and the
+    /// space the last scan found.
+    fn push_disk(&mut self) {
+        match self.disk {
+            Some((free, total)) if total > 0 => {
+                let threshold = self.saved.triggers.low_disk_free_percent.unwrap_or(10);
+                self.win
+                    .set_disk_used((total - free.min(total)) as f32 / total as f32);
+                self.win.set_disk_low(is_low(free, total, threshold));
+            }
+            _ => self.win.set_disk_used(-1.0),
+        }
+        let reclaimable = match &self.report {
+            Some(r) if r.dry_run && !r.cancelled && r.total_bytes() > 0 => t!(
+                "Recuperabili circa {} (ultima analisi)",
+                "About {} can be freed (last scan)",
+                format_bytes(r.total_bytes())
+            ),
+            _ => String::new(),
+        };
+        self.win.set_reclaimable(reclaimable.into());
     }
 
     fn on_disconnected(&mut self, why: String) {
@@ -877,6 +906,7 @@ impl App {
         self.win.set_largest_files(items(Vec::new()));
         self.win.set_preview_selected(-1);
         self.report = Some(report);
+        self.push_disk();
     }
 
     fn show_largest(&self, index: i32) {
@@ -1499,9 +1529,22 @@ fn machine_selection(
     (ids, categories)
 }
 
+/// Free space below `percent` of the drive.
+fn is_low(free: u64, total: u64, percent: u8) -> bool {
+    u128::from(free) * 100 < u128::from(total) * u128::from(percent)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_disk_threshold() {
+        assert!(is_low(9, 100, 10));
+        assert!(!is_low(10, 100, 10));
+        assert!(!is_low(500 << 30, 1000 << 30, 10));
+        assert!(is_low(u64::MAX / 100, u64::MAX, 5));
+    }
 
     fn entry(category: RegCategory, hive: Hive, key: &str) -> RegEntry {
         RegEntry {

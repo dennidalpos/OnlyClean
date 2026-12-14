@@ -21,6 +21,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Tray: empty lists now say what to do instead of showing a blank area: "No cleans recorded yet" in History, "Press Scan to see what would be cleaned" in Preview, "No rules yet: press New" in Custom folders and "Press "Scan the registry"" in Registry before the first registry scan.
 - Tray: **Clean now...** in the icon menu no longer deletes straight away. It opens the window on **Preview**, scans, and cleans only when you press **Confirm: clean now**.
 - Command line: `--help` and the help of every subcommand are in Italian too when the language is Italian. Parsing errors (unknown option, missing value) stay in English.
+- Tray: the **Overview** shows a bar with the used share of the system drive, red when free space is below the low-space threshold of the schedule (10% when that trigger is off), and "About X can be freed (last scan)" after a scan.
 - Command line: the free space line no longer shows a double colon ("Free space on C:: ..."); it now reads "Free space on drive C: 316.8 GB of 464.6 GB", with "(after the clean)" at the end after a clean.
 
 ## 0.2.5 (2026-12-13)
