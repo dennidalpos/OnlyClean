@@ -16,6 +16,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod errors_it;
 mod help_it;
 
 #[derive(Parser)]
@@ -207,6 +208,17 @@ fn main() -> ExitCode {
     }
 }
 
+/// Prints a parsing error and exits with clap's code: in Italian for the
+/// kinds `errors_it` knows, otherwise clap's own output (help and version
+/// included).
+fn parse_error(e: clap::Error, italian: bool) -> ! {
+    if italian && let Some(text) = errors_it::render(&e) {
+        eprint!("{text}");
+        std::process::exit(e.exit_code());
+    }
+    e.exit()
+}
+
 /// "Yes" to a [s/N] or [y/N] question, in either language.
 fn is_yes(answer: &str) -> bool {
     matches!(
@@ -221,11 +233,15 @@ fn real_main() -> Result<ExitCode> {
         "Pulizia di file temporanei e cache di Windows",
         "Cleans Windows temporary files and caches",
     );
+    let italian = onlyclean_i18n::current() == onlyclean_i18n::Lang::It;
     let mut command = Cli::command().about(about);
-    if onlyclean_i18n::current() == onlyclean_i18n::Lang::It {
+    if italian {
         command = help_it::localize(command);
     }
-    let cli = Cli::from_arg_matches(&command.get_matches()).unwrap_or_else(|e| e.exit());
+    let cli = command
+        .try_get_matches()
+        .and_then(|m| Cli::from_arg_matches(&m))
+        .unwrap_or_else(|e| parse_error(e, italian));
     let config_path = cli.config.clone().unwrap_or_else(default_config_path);
     let load = || {
         onlyclean_engine::load_config(&config_path)

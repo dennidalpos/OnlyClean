@@ -1,8 +1,7 @@
 //! Italian `--help`. The texts in the clap definitions (doc comments) are
 //! the English ones; when the language is Italian the built command tree is
 //! walked once and every about, argument help, heading and usage line is
-//! replaced. Clap's own words that are not reachable this way ("Usage:" in
-//! error messages, the error messages themselves) stay in English.
+//! replaced. Parsing errors are translated apart, in `errors_it`.
 
 use clap::{Arg, Command};
 use std::path::Path;
