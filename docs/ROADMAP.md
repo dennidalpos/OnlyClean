@@ -21,8 +21,8 @@
 8. **Security of cleaning as SYSTEM:** deletion through verified handles, no links in root paths, impersonation of the signed-in user, recycle bin and restart deletion limited when privileged. ✅ (0.2.2)
    - Service pipe: request time limit, at most 8 connections per user, requests up to 1 MB read in chunks. ✅ (0.2.3)
    - Time limit on the answer too, log of clients without a readable SID, pipe fallback only on its own instances. ✅ (0.2.4)
-9. **Audit and standard paths:** more Windows 10/11 folders (SystemTemp, service temp, Store apps, Remote Desktop, more browsers and shader caches), configuration tolerant of unknown categories, accessibility of the window, English documentation. ✅ (unreleased)
+9. **Audit and standard paths:** more Windows 10/11 folders (SystemTemp, service temp, Store apps, Remote Desktop, more browsers and shader caches), configuration tolerant of unknown categories, accessibility of the window, English documentation. ✅ (0.2.6)
    - To verify as administrator: the new system categories.
-   - Messages in empty lists, and "Clean now..." from the tray scans first and waits for a confirmation. ✅ (unreleased)
-   - Disk usage bar and space found by the last scan on the Overview. ✅ (unreleased)
-   - Folder picker for custom rules. ✅ (unreleased)
+   - Messages in empty lists, and "Clean now..." from the tray scans first and waits for a confirmation. ✅ (0.2.6)
+   - Disk usage bar and space found by the last scan on the Overview. ✅ (0.2.6)
+   - Folder picker for custom rules. ✅ (0.2.6)

@@ -6,7 +6,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 (Get-FileHash .\OnlyClean-<version>-x64.msi -Algorithm SHA256).Hash
 ```
 
-## Unreleased
+## 0.2.6 (2026-12-14)
 
 - Categories: new standard Windows 10/11 paths. Windows temp now includes `%WINDIR%\SystemTemp` (the SYSTEM temp folder introduced by the 2024 updates) and the temp folders of the LocalService and NetworkService accounts. Old system logs also include WindowsUpdate, waasmedic, SIH, NetSetup and DPX.
 - Categories: the Chromium browser cache also covers the Beta, Dev and Canary channels of Edge and Chrome, Brave, Vivaldi and Opera, plus the GPU shader caches (GrShaderCache, ShaderCache, Dawn). Firefox also includes its startup cache. The shader cache includes the NVIDIA, AMD and Intel driver caches.
