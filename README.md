@@ -125,8 +125,8 @@ onlyclean registry restore registro-hkcu-20261212-101500.reg
 
 | Livello | Cosa aggiunge |
 |---|---|
-| `light` | Temp utente e di Windows (> 24 h), miniature |
-| `standard` (predefinito) | Cache Internet, Edge/Chrome/Firefox, shader DirectX, segnalazione errori, Ottimizzazione recapito, log di sistema > 30 giorni |
+| `light` | Temp utente, di Windows, di SYSTEM (`SystemTemp`) e dei servizi (> 24 h), miniature |
+| `standard` (predefinito) | Cache Internet, browser (Edge, Chrome, Brave, Vivaldi, Opera, Firefox), shader DirectX e dei driver video, app di Microsoft Store (> 24 h), Desktop remoto, segnalazione errori, Ottimizzazione recapito, log di sistema > 30 giorni |
 | `deep` | Download di Windows Update > 10 giorni (saltati se il servizio Windows Update è attivo), dump di arresti, cestino |
 
 `prefetch` non è mai attivo per livello: solo se abilitato a mano. Ogni categoria si può forzare in `[providers]`.

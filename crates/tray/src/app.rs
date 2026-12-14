@@ -594,14 +594,18 @@ impl App {
         );
     }
 
+    /// Also greys out Scan / Clean now in the tray menu: a second run would
+    /// only get "busy" and hide this one's progress.
     fn start_running(&mut self, label: &str) {
         self.win.set_running(true);
+        self.tray.set_running(true);
         self.win.set_run_progress(0.0);
         self.win.set_run_text(format!("{label} in corso...").into());
     }
 
     fn stop_running(&mut self) {
         self.win.set_running(false);
+        self.tray.set_running(false);
         self.win.set_run_progress(0.0);
         self.win.set_run_text(SharedString::new());
     }

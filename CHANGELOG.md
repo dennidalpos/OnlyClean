@@ -6,6 +6,15 @@ Le note di ogni release GitHub sono la sezione della sua versione. Gli MSI non s
 (Get-FileHash .\OnlyClean-<versione>-x64.msi -Algorithm SHA256).Hash
 ```
 
+## Non ancora rilasciato
+
+- Categorie: nuovi percorsi standard di Windows 10/11. Temp di Windows comprende ora `%WINDIR%\SystemTemp` (la cartella temporanea di SYSTEM introdotta dagli aggiornamenti del 2024) e le Temp dei servizi LocalService e NetworkService. Log di sistema vecchi comprende anche WindowsUpdate, waasmedic, SIH, NetSetup e DPX.
+- Categorie: la cache dei browser Chromium copre anche i canali Beta, Dev e Canary di Edge e Chrome, Brave, Vivaldi e Opera, più le cache degli shader GPU (GrShaderCache, ShaderCache, Dawn). Firefox comprende anche la cache di avvio. Cache shader comprende le cache dei driver NVIDIA, AMD e Intel.
+- Categorie nuove (livello Standard): "Cache app di Microsoft Store" (cache e temp delle app Store più vecchi di 24 ore) e "Cache Desktop remoto".
+- Configurazione: una categoria sconosciuta in `[providers]` (per esempio da un'altra versione) viene ignorata con un avviso nel log del servizio e in `onlyclean config check`. Prima invalidava tutto il file e il servizio tornava alle impostazioni predefinite.
+- Tray: mentre gira un'analisi o una pulizia avviata dalla finestra, "Analizza" e "Pulisci ora" nel menu dell'icona sono disattivati. Prima una seconda richiesta riceveva "il servizio sta già pulendo" e nascondeva l'avanzamento della prima.
+- Tray: finestra più bassa (altezza minima 520 px, la Panoramica scorre), messaggi di errore leggibili anche col tema scuro, etichette accessibili per lettori di schermo su campi e selettori, "Deseleziona tutto" nel Registro, avviso UAC solo per chi non è amministratore.
+
 ## 0.2.5 (2026-12-13)
 
 - Installer: gli aggiornamenti silenziosi (GPO, Intune, SCCM con `msiexec /qn` come SYSTEM) chiudono da sé tray e riga di comando in tutte le sessioni degli utenti collegati, oltre al servizio, così nessun file resta bloccato.

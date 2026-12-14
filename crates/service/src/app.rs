@@ -364,6 +364,7 @@ impl App {
 
     /// The scheduler: boot trigger, then logon events and periodic checks.
     pub fn scheduler(&self, events: Receiver<Event>, force_boot: bool) {
+        self.warn_unknown_providers();
         let config = self.load_config();
         let at_boot = force_boot || win::uptime_ms() < BOOT_WINDOW_MS;
         if config.triggers.on_boot && at_boot {
@@ -385,6 +386,21 @@ impl App {
                 Ok(Event::ConfigChanged) => log::info("configurazione aggiornata"),
                 Err(RecvTimeoutError::Timeout) => self.periodic(),
             }
+        }
+    }
+
+    /// Said once at start (the config is read every minute): categories of
+    /// config.toml that this version does not know are ignored.
+    fn warn_unknown_providers(&self) {
+        let Ok(text) = std::fs::read_to_string(&self.paths.config) else {
+            return;
+        };
+        let unknown = Config::unknown_providers(&text);
+        if !unknown.is_empty() {
+            log::warn(&format!(
+                "config.toml: categorie sconosciute ignorate in [providers]: {}",
+                unknown.join(", ")
+            ));
         }
     }
 

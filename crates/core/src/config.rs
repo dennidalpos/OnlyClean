@@ -24,6 +24,10 @@ pub enum ConfigError {
     Invalid(String),
 }
 
+fn builtin_ids() -> Vec<String> {
+    builtin_providers().into_iter().map(|p| p.id).collect()
+}
+
 /// When the service runs an automatic clean. Edited from the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -161,10 +165,35 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Parses and validates a configuration. Entries of `[providers]` that
+    /// are not built-in categories (renamed or removed by another version)
+    /// are dropped instead of invalidating the whole file:
+    /// [`Config::unknown_providers`] lists them for a warning.
     pub fn from_toml(text: &str) -> Result<Config, ConfigError> {
-        let config: Config = toml::from_str(text)?;
+        let mut config: Config = toml::from_str(text)?;
+        let known = builtin_ids();
+        config.providers.retain(|id, _| known.contains(id));
         config.validate()?;
         Ok(config)
+    }
+
+    /// The `[providers]` entries of `text` that [`Config::from_toml`] drops
+    /// because no built-in category has that id.
+    pub fn unknown_providers(text: &str) -> Vec<String> {
+        let Ok(table) = toml::from_str::<toml::Table>(text) else {
+            return Vec::new();
+        };
+        let known = builtin_ids();
+        table
+            .get("providers")
+            .and_then(toml::Value::as_table)
+            .map(|p| {
+                p.keys()
+                    .filter(|id| !known.contains(*id))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// Like [`Config::from_toml`], but a file without `level` gets
@@ -214,7 +243,7 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<(), ConfigError> {
-        let known: Vec<String> = builtin_providers().into_iter().map(|p| p.id).collect();
+        let known = builtin_ids();
         for id in self.providers.keys() {
             if !known.contains(id) {
                 return Err(ConfigError::Invalid(format!(
@@ -422,8 +451,23 @@ allow_users = true
     }
 
     #[test]
+    fn unknown_categories_are_dropped_not_fatal() {
+        let text = "level = \"deep\"\n[providers]\nnot_a_provider = true\nprefetch = true\n\
+                    [triggers]\non_logon = true\n";
+        let c = Config::from_toml(text).unwrap();
+        assert_eq!(c.level, Level::Deep, "the rest of the file is kept");
+        assert!(c.triggers.on_logon);
+        assert_eq!(c.providers.len(), 1);
+        assert_eq!(c.providers.get("prefetch"), Some(&true));
+        assert_eq!(Config::unknown_providers(text), ["not_a_provider"]);
+        assert!(Config::unknown_providers("level = \"light\"").is_empty());
+        let mut written = c.clone();
+        written.providers.insert("not_a_provider".into(), true);
+        assert!(written.validate().is_err(), "never written back");
+    }
+
+    #[test]
     fn rejects_bad_configs() {
-        assert!(Config::from_toml("[providers]\nnot_a_provider = true").is_err());
         assert!(Config::from_toml("unknown_key = 1").is_err());
         assert!(
             Config::from_toml("[[custom_rule]]\nname = \"x\"").is_err(),

@@ -273,6 +273,13 @@ fn real_main() -> Result<ExitCode> {
                         .with_context(|| file.display().to_string())?;
                     Config::from_toml(&text)?;
                     println!("{}: valida", file.display());
+                    let unknown = Config::unknown_providers(&text);
+                    if !unknown.is_empty() {
+                        println!(
+                            "attenzione: categorie sconosciute ignorate in [providers]: {}",
+                            unknown.join(", ")
+                        );
+                    }
                 }
             }
             Ok(ExitCode::SUCCESS)

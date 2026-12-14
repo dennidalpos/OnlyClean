@@ -439,6 +439,27 @@ mod service_owned_tests {
         assert!(!skip_while_service_active(&temp, false, |_| Some(true)));
     }
 
+    /// Every existing folder of a built-in per-user category passes the
+    /// guard for its own profile: nothing is refused as protected.
+    #[test]
+    fn builtin_user_roots_pass_the_guard() {
+        let profile = Profile::current().unwrap();
+        let guard = Guard::new(std::slice::from_ref(&profile));
+        for p in onlyclean_core::builtin_providers() {
+            if p.scope != Scope::PerUser || p.kind != Kind::Folders {
+                continue;
+            }
+            let mut cat = CategoryReport::new(&p.id, &p.name);
+            for job in jobs(&p, std::slice::from_ref(&profile), &mut cat) {
+                if let Err(reason) = guard.check_job(&job.root, Some(&profile)) {
+                    // A link on this machine is refused on purpose.
+                    assert!(reason.contains("collegamento"), "{}: {reason}", p.id);
+                }
+            }
+            assert!(cat.errors.is_empty(), "{}: {:?}", p.id, cat.errors);
+        }
+    }
+
     #[test]
     fn queries_real_services() {
         assert!(fsx::service_active("wuauserv").is_some());

@@ -125,6 +125,8 @@ struct B {
     scope: Scope,
     kind: Kind,
     roots: &'static [&'static str],
+    /// Roots generated in code, after `roots` (e.g. browser × profile folder).
+    more_roots: Vec<String>,
     include: &'static [&'static str],
     min_age_hours: u64,
     recursive: bool,
@@ -141,6 +143,7 @@ impl B {
             scope,
             kind: Kind::Folders,
             roots: &[],
+            more_roots: Vec::new(),
             include: &[],
             min_age_hours: 0,
             recursive: true,
@@ -156,7 +159,12 @@ impl B {
             description: self.description.into(),
             scope: self.scope,
             kind: self.kind,
-            roots: self.roots.iter().map(|s| s.to_string()).collect(),
+            roots: self
+                .roots
+                .iter()
+                .map(|s| s.to_string())
+                .chain(self.more_roots)
+                .collect(),
             filter: Filter {
                 include: self.include.iter().map(|s| s.to_string()).collect(),
                 exclude: Vec::new(),
@@ -173,17 +181,58 @@ impl B {
     }
 }
 
+/// Chromium-based browsers (every release channel), below `%LOCALAPPDATA%`,
+/// whose profiles are `User Data\<profile>`.
+const CHROMIUM_BROWSERS: [&str; 11] = [
+    r"Microsoft\Edge",
+    r"Microsoft\Edge Beta",
+    r"Microsoft\Edge Dev",
+    r"Microsoft\Edge SxS",
+    r"Google\Chrome",
+    r"Google\Chrome Beta",
+    r"Google\Chrome Dev",
+    r"Google\Chrome SxS",
+    r"BraveSoftware\Brave-Browser",
+    r"BraveSoftware\Brave-Browser-Beta",
+    "Vivaldi",
+];
+
+/// Disposable folders inside each Chromium profile: HTTP, script and GPU
+/// shader caches. History, passwords, cookies and site data are elsewhere.
+const CHROMIUM_PROFILE_CACHES: [&str; 6] = [
+    "Cache",
+    "Code Cache",
+    "GPUCache",
+    "DawnCache",
+    "DawnGraphiteCache",
+    "DawnWebGPUCache",
+];
+
+/// GPU shader caches shared by all the profiles of a Chromium browser.
+const CHROMIUM_SHARED_CACHES: [&str; 2] = ["GrShaderCache", "ShaderCache"];
+
+fn chromium_roots() -> Vec<String> {
+    let mut out = Vec::new();
+    for browser in CHROMIUM_BROWSERS {
+        let data = format!(r"%LOCALAPPDATA%\{browser}\User Data");
+        for cache in CHROMIUM_PROFILE_CACHES {
+            out.push(format!(r"{data}\*\{cache}"));
+        }
+        for cache in CHROMIUM_SHARED_CACHES {
+            out.push(format!(r"{data}\{cache}"));
+        }
+    }
+    // Opera keeps only caches below %LOCALAPPDATA% ("Opera Stable",
+    // "Opera GX Stable"...); its profile is in %APPDATA%.
+    for cache in CHROMIUM_PROFILE_CACHES {
+        out.push(format!(r"%LOCALAPPDATA%\Opera Software\*\{cache}"));
+    }
+    out
+}
+
 /// The built-in cleaning categories, in display order.
 pub fn builtin_providers() -> Vec<ProviderDef> {
     use Scope::{PerUser, System};
-    let chromium_cache: &[&str] = &[
-        r"%LOCALAPPDATA%\Microsoft\Edge\User Data\*\Cache",
-        r"%LOCALAPPDATA%\Microsoft\Edge\User Data\*\Code Cache",
-        r"%LOCALAPPDATA%\Microsoft\Edge\User Data\*\GPUCache",
-        r"%LOCALAPPDATA%\Google\Chrome\User Data\*\Cache",
-        r"%LOCALAPPDATA%\Google\Chrome\User Data\*\Code Cache",
-        r"%LOCALAPPDATA%\Google\Chrome\User Data\*\GPUCache",
-    ];
     [
         B {
             description: "File temporanei dell'utente più vecchi di 24 ore.",
@@ -193,8 +242,13 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
             ..B::folders("user_temp", "Temp utente", PerUser)
         },
         B {
-            description: "File temporanei di Windows più vecchi di 24 ore.",
-            roots: &[r"%WINDIR%\Temp"],
+            description: "File temporanei di Windows, di SYSTEM (SystemTemp) e dei servizi di sistema più vecchi di 24 ore.",
+            roots: &[
+                r"%WINDIR%\Temp",
+                r"%WINDIR%\SystemTemp",
+                r"%WINDIR%\ServiceProfiles\LocalService\AppData\Local\Temp",
+                r"%WINDIR%\ServiceProfiles\NetworkService\AppData\Local\Temp",
+            ],
             min_age_hours: DAY,
             min_level: Some(Level::Light),
             ..B::folders("windows_temp", "Temp di Windows", System)
@@ -215,19 +269,46 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
             ..B::folders("inet_cache", "Cache Internet di Windows", PerUser)
         },
         B {
-            description: "Cache di Microsoft Edge e Google Chrome (tutti i profili). Cronologia, password e cookie non vengono toccati.",
-            roots: chromium_cache,
-            ..B::folders("browser_chromium", "Cache Edge e Chrome", PerUser)
+            description: "Cache di Edge, Chrome, Brave, Vivaldi e Opera (tutti i profili e i canali Beta/Dev/Canary), comprese quelle degli shader. Cronologia, password e cookie non vengono toccati.",
+            more_roots: chromium_roots(),
+            ..B::folders("browser_chromium", "Cache Edge, Chrome e simili", PerUser)
         },
         B {
-            description: "Cache di Mozilla Firefox (tutti i profili).",
-            roots: &[r"%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2"],
+            description: "Cache di Mozilla Firefox (tutti i profili), compresa la cache di avvio.",
+            roots: &[
+                r"%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2",
+                r"%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\startupCache",
+            ],
             ..B::folders("browser_firefox", "Cache Firefox", PerUser)
         },
         B {
-            description: "Cache degli shader DirectX (ricreata dai giochi/app).",
-            roots: &[r"%LOCALAPPDATA%\D3DSCache"],
-            ..B::folders("shader_cache", "Cache shader DirectX", PerUser)
+            description: "Cache degli shader di DirectX e dei driver video NVIDIA, AMD e Intel (ricreate da giochi e app).",
+            roots: &[
+                r"%LOCALAPPDATA%\D3DSCache",
+                r"%LOCALAPPDATA%\NVIDIA\DXCache",
+                r"%LOCALAPPDATA%\NVIDIA\GLCache",
+                r"%LOCALAPPDATA%\AMD\DxCache",
+                r"%LOCALAPPDATA%\AMD\DxcCache",
+                r"%LOCALAPPDATA%\AMD\VkCache",
+                r"%LOCALAPPDATA%\AMD\GLCache",
+                r"%USERPROFILE%\AppData\LocalLow\Intel\ShaderCache",
+            ],
+            ..B::folders("shader_cache", "Cache shader", PerUser)
+        },
+        B {
+            description: "Cache e file temporanei delle app di Microsoft Store più vecchi di 24 ore (cartelle che Windows stesso può svuotare).",
+            roots: &[
+                r"%LOCALAPPDATA%\Packages\*\AC\INetCache",
+                r"%LOCALAPPDATA%\Packages\*\AC\Temp",
+                r"%LOCALAPPDATA%\Packages\*\TempState",
+            ],
+            min_age_hours: DAY,
+            ..B::folders("store_apps", "Cache app di Microsoft Store", PerUser)
+        },
+        B {
+            description: "Cache delle immagini di Desktop remoto (ricreata alla connessione successiva).",
+            roots: &[r"%LOCALAPPDATA%\Microsoft\Terminal Server Client\Cache"],
+            ..B::folders("rdp_cache", "Cache Desktop remoto", PerUser)
         },
         B {
             description: "Rapporti errori di Windows dell'utente.",
@@ -249,8 +330,17 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
             ..B::folders("delivery_optimization", "Ottimizzazione recapito", System)
         },
         B {
-            description: "Log di manutenzione di Windows più vecchi di 30 giorni.",
-            roots: &[r"%WINDIR%\Logs\CBS", r"%WINDIR%\Logs\DISM", r"%WINDIR%\Logs\MoSetup"],
+            description: "Log di manutenzione e aggiornamento di Windows più vecchi di 30 giorni.",
+            roots: &[
+                r"%WINDIR%\Logs\CBS",
+                r"%WINDIR%\Logs\DISM",
+                r"%WINDIR%\Logs\MoSetup",
+                r"%WINDIR%\Logs\WindowsUpdate",
+                r"%WINDIR%\Logs\waasmedic",
+                r"%WINDIR%\Logs\SIH",
+                r"%WINDIR%\Logs\NetSetup",
+                r"%WINDIR%\Logs\DPX",
+            ],
             include: &["*.log", "*.cab", "*.etl"],
             min_age_hours: 30 * DAY,
             remove_empty_dirs: false,
@@ -322,6 +412,25 @@ mod tests {
                     p.id
                 );
             }
+        }
+    }
+
+    #[test]
+    fn chromium_roots_cover_every_browser_and_no_profile_data() {
+        let p = builtin_providers()
+            .into_iter()
+            .find(|p| p.id == "browser_chromium")
+            .unwrap();
+        for browser in CHROMIUM_BROWSERS {
+            assert!(p.roots.iter().any(|r| r.contains(browser)), "{browser}");
+        }
+        assert!(p.roots.iter().any(|r| r.contains("Opera Software")));
+        let unique: HashSet<_> = p.roots.iter().collect();
+        assert_eq!(unique.len(), p.roots.len(), "no duplicate roots");
+        // Every root ends in a cache folder, never a profile or User Data.
+        for root in &p.roots {
+            let last = root.rsplit('\\').next().unwrap();
+            assert!(last.contains("Cache"), "{root}");
         }
     }
 

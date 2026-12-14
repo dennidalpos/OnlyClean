@@ -2,9 +2,9 @@
 // which talks to the service over the named pipe; nothing here touches files.
 
 import {
-    AboutSlint, Button, CheckBox, ComboBox, GroupBox, HorizontalBox, LineEdit, ListView,
-    Palette, ProgressIndicator, ScrollView, SpinBox, StandardListView, StandardTableView, Switch,
-    TabWidget, VerticalBox,
+    AboutSlint, Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ListView, Palette,
+    ProgressIndicator, ScrollView, SpinBox, StandardListView, StandardTableView, TabWidget,
+    VerticalBox,
 } from "std-widgets.slint";
 
 export struct ProviderRow {
@@ -35,6 +35,8 @@ export component TrayIcon inherits SystemTrayIcon {
     in property <string> tip: "OnlyClean";
     in property <bool> paused;
     in property <bool> busy;
+    // A scan or clean started from the window is running.
+    in property <bool> running;
     callback open();
     callback clean-now();
     callback scan();
@@ -54,17 +56,17 @@ export component TrayIcon inherits SystemTrayIcon {
         }
         MenuSeparator { }
         MenuItem {
-            title: busy ? "Pulizia in corso..." : "Pulisci ora";
-            enabled: !busy;
+            title: busy ? "Pulizia in corso..." : running ? "Analisi in corso..." : "Pulisci ora";
+            enabled: !busy && !running;
             activated => { clean-now(); }
         }
         MenuItem {
             title: "Analizza";
-            enabled: !busy;
+            enabled: !busy && !running;
             activated => { scan(); }
         }
-        if busy: MenuItem {
-            title: "Annulla la pulizia in corso";
+        if busy || running: MenuItem {
+            title: running ? "Annulla l'operazione in corso" : "Annulla la pulizia in corso";
             activated => { cancel(); }
         }
         MenuItem {
@@ -114,7 +116,7 @@ export component MainWindow inherits Window {
     in property <image> app-icon;
     icon: app-icon;
     min-width: 820px;
-    min-height: 600px;
+    min-height: 520px;
     preferred-width: 900px;
     preferred-height: 660px;
 
@@ -223,6 +225,7 @@ export component MainWindow inherits Window {
             // ------------------------------------------------ Panoramica
             Tab {
                 title: "Panoramica";
+                ScrollView {
                 VerticalBox {
                     alignment: start;
                     Section { text: "Servizio"; }
@@ -281,7 +284,8 @@ export component MainWindow inherits Window {
                             clicked => { root.refresh(); }
                         }
                     }
-                    Hint { text: "Mettere in pausa o riprendere richiede un amministratore: verrà chiesta la conferma di Windows (UAC)."; }
+                    if !root.is-admin: Hint { text: "Mettere in pausa o riprendere richiede un amministratore: verrà chiesta la conferma di Windows (UAC)."; }
+                }
                 }
             }
 
@@ -297,6 +301,7 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
                         ComboBox {
+                            accessible-label: "Livello di pulizia";
                             model: ["Leggero", "Standard", "Profondo"];
                             current-index <=> root.level;
                             selected => { root.level-changed(self.current-index); }
@@ -363,6 +368,7 @@ export component MainWindow inherits Window {
                             toggled => { root.schedule-edited(); }
                         }
                         SpinBox {
+                            accessible-label: "Intervallo in ore";
                             minimum: 1;
                             maximum: 720;
                             enabled: root.interval-on;
@@ -383,6 +389,7 @@ export component MainWindow inherits Window {
                             toggled => { root.schedule-edited(); }
                         }
                         SpinBox {
+                            accessible-label: "Soglia di spazio libero in percentuale";
                             minimum: 1;
                             maximum: 90;
                             enabled: root.low-disk-on;
@@ -429,25 +436,34 @@ export component MainWindow inherits Window {
                         VerticalBox {
                             alignment: start;
                             Text { text: "Nome"; }
-                            LineEdit { text <=> root.edit-name; }
+                            LineEdit {
+                                accessible-label: "Nome";
+                                text <=> root.edit-name;
+                            }
                             Text { text: "Cartella (ammessi %VAR% e segmenti *)"; }
                             LineEdit {
+                                accessible-label: "Cartella";
                                 text <=> root.edit-path;
                                 placeholder-text: "%USERPROFILE%\\Downloads";
                                 edited(t) => { root.path-edited(t); }
                             }
                             Text { text: "Includi (modelli separati da virgola, vuoto = tutti)"; }
                             LineEdit {
+                                accessible-label: "Includi";
                                 text <=> root.edit-include;
                                 placeholder-text: "*.zip, *.msi";
                             }
                             Text { text: "Escludi"; }
-                            LineEdit { text <=> root.edit-exclude; }
+                            LineEdit {
+                                accessible-label: "Escludi";
+                                text <=> root.edit-exclude;
+                            }
                             HorizontalBox {
                                 padding: 0;
                                 VerticalLayout {
                                     Text { text: "Età minima (giorni)"; }
                                     SpinBox {
+                                        accessible-label: "Età minima in giorni";
                                         minimum: 0;
                                         maximum: 3650;
                                         value <=> root.edit-min-age-days;
@@ -456,6 +472,7 @@ export component MainWindow inherits Window {
                                 VerticalLayout {
                                     Text { text: "Dimensione minima (KB)"; }
                                     SpinBox {
+                                        accessible-label: "Dimensione minima in KB";
                                         minimum: 0;
                                         maximum: 100000000;
                                         value <=> root.edit-min-size-kb;
@@ -464,6 +481,7 @@ export component MainWindow inherits Window {
                             }
                             Text { text: "Azione"; }
                             ComboBox {
+                                accessible-label: "Azione";
                                 model: ["Elimina", "Sposta nel cestino", "Solo elenco (non tocca i file)"];
                                 current-index <=> root.edit-action;
                             }
@@ -605,7 +623,7 @@ export component MainWindow inherits Window {
                             clicked => { root.reg-select-all(true); }
                         }
                         Button {
-                            text: "Nessuna";
+                            text: "Deseleziona tutto";
                             enabled: root.reg-selected-count > 0 && !root.reg-confirm;
                             clicked => { root.reg-select-all(false); }
                         }
@@ -715,7 +733,9 @@ export component MainWindow inherits Window {
             padding: 0;
             Text {
                 text: root.message;
-                color: root.message-is-error ? #d13438 : Palette.foreground;
+                // Readable red on both themes (WCAG AA on the window background).
+                color: !root.message-is-error ? Palette.foreground
+                    : Palette.color-scheme == ColorScheme.dark ? #ff99a4 : #c42b1c;
                 wrap: word-wrap;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
