@@ -302,3 +302,15 @@ msgstr "Save settings"
 
 msgid "Salva impostazioni (amministratore)"
 msgstr "Save settings (administrator)"
+
+msgid "Nessuna regola: premi Nuova"
+msgstr "No rules yet: press New"
+
+msgid "Premi Analizza per vedere cosa verrebbe pulito"
+msgstr "Press Scan to see what would be cleaned"
+
+msgid "Nessuna pulizia ancora registrata"
+msgstr "No cleans recorded yet"
+
+msgid "Premi \"Analizza il registro\""
+msgstr "Press \"Scan the registry\""
