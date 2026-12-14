@@ -1,5 +1,6 @@
 //! Who and where we clean: user profiles, `%VAR%` expansion and `*` segments.
 
+use onlyclean_i18n::t;
 use std::path::{Path, PathBuf};
 
 /// A user profile whose per-user categories are cleaned.
@@ -99,7 +100,7 @@ pub fn expand_vars(
         let after = &rest[start + 1..];
         let end = after
             .find('%')
-            .ok_or_else(|| format!("'%' non chiuso in {template}"))?;
+            .ok_or_else(|| t!("'%' non chiuso in {template}", "unclosed '%' in {template}"))?;
         let name = after[..end].to_ascii_uppercase();
         if name.is_empty() {
             return Err(format!("variabile vuota in {template}"));

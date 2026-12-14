@@ -101,18 +101,18 @@ fn wait_for_client(pipe: &Handle) -> std::io::Result<()> {
 pub fn serve(app: Arc<App>, stop: Arc<AtomicBool>) {
     let sd = match SecurityDescriptor::from_sddl(&pipe_sddl()) {
         Ok(sd) => sd,
-        Err(e) => return log::error(&format!("descrittore di sicurezza della pipe: {e}")),
+        Err(e) => return log::error(&format!("pipe security descriptor: {e}")),
     };
     let mut listening = match create_instance(&sd, true) {
         Ok(p) => p,
         Err(e) => {
             return log::error(&format!(
-                "impossibile creare {}: {e} (un'altra istanza è attiva?)",
+                "cannot create {}: {e} (is another instance running?)",
                 pipe_name()
             ));
         }
     };
-    log::info(&format!("in ascolto su {}", pipe_name()));
+    log::info(&format!("listening on {}", pipe_name()));
     loop {
         let connected = wait_for_client(&listening);
         if stop.load(Ordering::SeqCst) {
@@ -128,7 +128,7 @@ pub fn serve(app: Arc<App>, stop: Arc<AtomicBool>) {
                         let app = Arc::clone(&app);
                         std::thread::spawn(move || drop(handle_client(&app, client)));
                     }
-                    Err(e) => log::warn(&format!("connessione alla pipe: {e}")),
+                    Err(e) => log::warn(&format!("pipe connection: {e}")),
                 }
             }
             Err(e) => {
@@ -138,7 +138,7 @@ pub fn serve(app: Arc<App>, stop: Arc<AtomicBool>) {
                 // is open the name is still ours and a further instance is
                 // safe; once none is, only a first instance is (a further one
                 // could join a pipe someone else created meanwhile).
-                log::error(&format!("nuova istanza della pipe: {e}"));
+                log::error(&format!("new pipe instance: {e}"));
                 // True while the instance lent to the client is open. The
                 // client thread clears it and closes the instance under the
                 // lock, so a check under the same lock cannot be outdated.
@@ -188,8 +188,8 @@ fn handle_client(app: &App, pipe: Handle) -> File {
     // permissions) only works after the client has written its request.
     let owner = win::pipe_client_process_sid(pipe.0).unwrap_or_else(|| {
         log::warn(
-            "SID del processo client della pipe non leggibile: connessione contata nel \
-             gruppo condiviso \"?\"",
+            "cannot read the SID of the pipe client process: connection counted in the \
+             shared \"?\" group",
         );
         "?".into()
     });
@@ -200,12 +200,18 @@ fn handle_client(app: &App, pipe: Handle) -> File {
     let mut file = unsafe { File::from_raw_handle(raw) };
     let Some(_slot) = Slot::take(&owner) else {
         log::warn(&format!(
-            "{owner}: più di {MAX_CONNECTIONS_PER_USER} connessioni aperte, rifiutata"
+            "{owner}: more than {MAX_CONNECTIONS_PER_USER} open connections, refused"
         ));
         let _ = write_response(
             &mut file,
             &Response::Error {
-                message: "troppe connessioni aperte verso il servizio: riprova tra poco".into(),
+                message: onlyclean_i18n::with_lang(onlyclean_i18n::sid_lang(&owner), || {
+                    onlyclean_i18n::pick(
+                        "troppe connessioni aperte verso il servizio: riprova tra poco",
+                        "too many open connections to the service: try again shortly",
+                    )
+                })
+                .into(),
             },
             RESPONSE_TIMEOUT,
         );
@@ -213,10 +219,12 @@ fn handle_client(app: &App, pipe: Handle) -> File {
     };
     let request = read_request(&mut file, REQUEST_TIMEOUT);
     let Some(caller) = win::pipe_caller(raw) else {
-        log::warn("client della pipe non identificabile: connessione chiusa");
+        log::warn("cannot identify the pipe client: connection closed");
         return file;
     };
-    let response = match request {
+    // Answers, notes and category names in the caller's language.
+    let lang = onlyclean_i18n::sid_lang(&caller.sid);
+    let response = onlyclean_i18n::with_lang(lang, || match request {
         Ok(request) => {
             let sink = wants_progress(&request)
                 .then(|| file.try_clone().ok())
@@ -228,11 +236,11 @@ fn handle_client(app: &App, pipe: Handle) -> File {
             message: e.to_string(),
         },
         Err(e) => Response::Error {
-            message: format!("richiesta non valida: {e}"),
+            message: onlyclean_i18n::t!("richiesta non valida: {e}", "invalid request: {e}"),
         },
-    };
+    });
     if let Err(e) = write_response(&mut file, &response, RESPONSE_TIMEOUT) {
-        log::warn(&format!("risposta a {}: {e}", caller.name));
+        log::warn(&format!("answer to {}: {e}", caller.name));
     }
     file
 }
@@ -271,7 +279,7 @@ fn read_request<R: Read>(r: &mut R, timeout: Duration) -> Result<Request, IpcErr
         Err(IpcError::Io(e)) if e.raw_os_error() == Some(ERROR_OPERATION_ABORTED) => {
             Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
-                format!("richiesta non ricevuta entro {} s", timeout.as_secs()),
+                format!("request not received within {} s", timeout.as_secs()),
             )
             .into())
         }
@@ -290,7 +298,7 @@ fn write_response<W: Write>(
         Err(IpcError::Io(e)) if e.raw_os_error() == Some(ERROR_OPERATION_ABORTED) => {
             Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
-                format!("risposta non letta entro {} s", timeout.as_secs()),
+                format!("answer not read within {} s", timeout.as_secs()),
             )
             .into())
         }

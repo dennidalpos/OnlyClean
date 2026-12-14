@@ -209,23 +209,71 @@ pub enum Response {
     },
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum IpcError {
-    #[error("il servizio OnlyClean non è in esecuzione")]
     NotRunning,
-    #[error("il servizio OnlyClean non risponde")]
     Timeout,
-    #[error("comunicazione con il servizio")]
-    Io(#[from] std::io::Error),
-    #[error("messaggio non valido")]
-    Json(#[from] serde_json::Error),
-    #[error("messaggio troppo grande ({0} byte)")]
+    Io(std::io::Error),
+    Json(serde_json::Error),
     TooLarge(u32),
-    #[error(
-        "la pipe OnlyClean non è del servizio (proprietario {0}): richiesta non inviata; \
-         riavvia il servizio OnlyClean"
-    )]
     Untrusted(String),
+}
+
+/// In the current language (see `onlyclean-i18n`).
+impl std::fmt::Display for IpcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use onlyclean_i18n::{pick, t};
+        f.write_str(&match self {
+            IpcError::NotRunning => pick(
+                "il servizio OnlyClean non è in esecuzione",
+                "the OnlyClean service is not running",
+            )
+            .to_string(),
+            IpcError::Timeout => pick(
+                "il servizio OnlyClean non risponde",
+                "the OnlyClean service does not answer",
+            )
+            .to_string(),
+            IpcError::Io(_) => pick(
+                "comunicazione con il servizio",
+                "communication with the service",
+            )
+            .to_string(),
+            IpcError::Json(_) => pick("messaggio non valido", "invalid message").to_string(),
+            IpcError::TooLarge(n) => t!(
+                "messaggio troppo grande ({n} byte)",
+                "message too large ({n} bytes)"
+            ),
+            IpcError::Untrusted(owner) => t!(
+                "la pipe OnlyClean non è del servizio (proprietario {owner}): richiesta non \
+                 inviata; riavvia il servizio OnlyClean",
+                "the OnlyClean pipe does not belong to the service (owner {owner}): request \
+                 not sent; restart the OnlyClean service"
+            ),
+        })
+    }
+}
+
+impl std::error::Error for IpcError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            IpcError::Io(e) => Some(e),
+            IpcError::Json(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for IpcError {
+    fn from(e: std::io::Error) -> Self {
+        IpcError::Io(e)
+    }
+}
+
+impl From<serde_json::Error> for IpcError {
+    fn from(e: serde_json::Error) -> Self {
+        IpcError::Json(e)
+    }
 }
 
 pub fn write_message<W: Write, T: Serialize>(w: &mut W, value: &T) -> Result<(), IpcError> {

@@ -6,7 +6,7 @@ use windows_sys::Win32::Globalization::{
     MUI_LANGUAGE_NAME,
 };
 use winreg::RegKey;
-use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_USERS, KEY_SET_VALUE};
 
 /// The display language of the current user: the first of the preferred UI
 /// languages, or the default UI language.
@@ -117,6 +117,17 @@ pub fn hive_lang(user_root: &RegKey) -> Lang {
         })
         .and_then(|v| v.into_iter().find(|s| !s.is_empty()));
     preferred.map_or_else(system_lang, |tag| Lang::from_tag(&tag))
+}
+
+/// Language of the user with this SID, from their hive under HKEY_USERS
+/// when it is loaded (they are signed in), else the system language.
+pub fn sid_lang(sid: &str) -> Lang {
+    match RegKey::predef(HKEY_USERS).open_subkey(sid) {
+        Ok(root) => hive_lang(&root),
+        Err(_) => env_override()
+            .and_then(|v| Pref::parse(&v).lang())
+            .unwrap_or_else(system_lang),
+    }
 }
 
 /// The language of the current user (environment, override, Windows), also

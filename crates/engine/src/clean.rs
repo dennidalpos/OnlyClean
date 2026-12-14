@@ -4,6 +4,7 @@ use crate::fsx;
 use crate::handle::{self, Entry};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use onlyclean_core::{Action, CategoryReport, Filter, Progress};
+use onlyclean_i18n::t;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::sync::Arc;
@@ -33,7 +34,12 @@ fn build(patterns: &[String]) -> Result<(GlobSet, GlobSet), String> {
             .case_insensitive(true)
             .literal_separator(true)
             .build()
-            .map_err(|e| format!("schema non valido \"{raw}\": {e}"))?;
+            .map_err(|e| {
+                t!(
+                    "schema non valido \"{raw}\": {e}",
+                    "invalid pattern \"{raw}\": {e}"
+                )
+            })?;
         if pattern.contains('/') {
             paths.add(glob)
         } else {
@@ -288,9 +294,11 @@ impl Walk<'_> {
                     if fsx::replaceable_by_users(path) {
                         if !self.reboot_refused {
                             self.reboot_refused = true;
-                            self.report.error(format!(
+                            self.report.error(t!(
                                 "{}: eliminazione al riavvio non pianificata, la cartella è \
                                  modificabile da utenti non amministratori",
+                                "{}: deletion at restart not scheduled, the folder can be \
+                                 changed by non-administrators",
                                 path.display()
                             ));
                         }
@@ -298,8 +306,9 @@ impl Walk<'_> {
                     }
                     match fsx::delete_on_reboot(path) {
                         Ok(()) => self.report.scheduled_on_reboot += 1,
-                        Err(e) => self.report.error(format!(
+                        Err(e) => self.report.error(t!(
                             "{}: pianificazione al riavvio: {e}",
+                            "{}: scheduling at restart: {e}",
                             path.display()
                         )),
                     }
@@ -624,7 +633,9 @@ mod tests {
         );
         assert_eq!(r.deleted_files, 0);
         assert!(
-            r.errors.iter().any(|e| e.contains("cambiato")),
+            r.errors
+                .iter()
+                .any(|e| e.contains("cambiato") || e.contains("changed")),
             "{:?}",
             r.errors
         );

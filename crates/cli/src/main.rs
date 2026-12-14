@@ -9,6 +9,7 @@ use onlyclean_core::{
     builtin_providers,
 };
 use onlyclean_engine::{Options, Target, fsx};
+use onlyclean_i18n::{pick, t};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -198,14 +199,28 @@ fn main() -> ExitCode {
     match real_main() {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("errore: {e:#}");
+            eprintln!("{}: {e:#}", pick("errore", "error"));
             ExitCode::from(2)
         }
     }
 }
 
+/// "Yes" to a [s/N] or [y/N] question, in either language.
+fn is_yes(answer: &str) -> bool {
+    matches!(
+        answer.trim().to_lowercase().as_str(),
+        "s" | "si" | "sì" | "y" | "yes"
+    )
+}
+
 fn real_main() -> Result<ExitCode> {
-    let cli = Cli::parse();
+    use clap::{CommandFactory, FromArgMatches};
+    let about = pick(
+        "Pulizia di file temporanei e cache di Windows",
+        "Cleans Windows temporary files and caches",
+    );
+    let cli = Cli::from_arg_matches(&Cli::command().about(about).get_matches())
+        .unwrap_or_else(|e| e.exit());
     let config_path = cli.config.clone().unwrap_or_else(default_config_path);
     let load = || {
         onlyclean_engine::load_config(&config_path)
@@ -223,17 +238,18 @@ fn real_main() -> Result<ExitCode> {
                     return Ok(ExitCode::SUCCESS);
                 }
                 print!(
-                    "\nProcedere con la pulizia di {} file? [s/N] ",
-                    preview.total_files()
+                    "{}",
+                    t!(
+                        "\nProcedere con la pulizia di {} file? [s/N] ",
+                        "\nClean {} files? [y/N] ",
+                        preview.total_files()
+                    )
                 );
                 std::io::stdout().flush()?;
                 let mut answer = String::new();
                 std::io::stdin().read_line(&mut answer)?;
-                if !matches!(
-                    answer.trim().to_lowercase().as_str(),
-                    "s" | "si" | "sì" | "y" | "yes"
-                ) {
-                    println!("Annullato.");
+                if !is_yes(&answer) {
+                    println!("{}", pick("Annullato.", "Cancelled."));
                     return Ok(ExitCode::SUCCESS);
                 }
             }
@@ -244,11 +260,14 @@ fn real_main() -> Result<ExitCode> {
             if let Some(level) = level {
                 config.level = level;
             }
-            println!("Livello: {}\n", config.level);
+            println!("{}", t!("Livello: {}\n", "Level: {}\n", config.level));
             for p in builtin_providers() {
                 let on = if config.is_enabled(&p) { "[x]" } else { "[ ]" };
-                let min = p.min_level.map_or("manuale".to_string(), |l| l.to_string());
-                println!("{on} {:<24} {:<34} livello: {min}", p.id, p.name);
+                let min = p
+                    .min_level
+                    .map_or(pick("manuale", "by hand").to_string(), |l| l.to_string());
+                let level = pick("livello", "level");
+                println!("{on} {:<24} {:<34} {level}: {min}", p.id, p.name);
             }
             for r in &config.custom_rules {
                 let on = if r.enabled { "[x]" } else { "[ ]" };
@@ -264,21 +283,29 @@ fn real_main() -> Result<ExitCode> {
                 ConfigAction::Show => print!("{}", load()?.to_toml()),
                 ConfigAction::Init => {
                     if config_path.exists() {
-                        bail!("{} esiste già", config_path.display());
+                        bail!(t!(
+                            "{} esiste già",
+                            "{} already exists",
+                            config_path.display()
+                        ));
                     }
                     onlyclean_engine::machine_defaults().save(&config_path)?;
-                    println!("Creato {}", config_path.display());
+                    println!("{}", t!("Creato {}", "Created {}", config_path.display()));
                 }
                 ConfigAction::Check { file } => {
                     let text = std::fs::read_to_string(&file)
                         .with_context(|| file.display().to_string())?;
                     Config::from_toml(&text)?;
-                    println!("{}: valida", file.display());
+                    println!("{}: {}", file.display(), pick("valida", "valid"));
                     let unknown = Config::unknown_providers(&text);
                     if !unknown.is_empty() {
                         println!(
-                            "attenzione: categorie sconosciute ignorate in [providers]: {}",
-                            unknown.join(", ")
+                            "{}",
+                            t!(
+                                "attenzione: categorie sconosciute ignorate in [providers]: {}",
+                                "warning: unknown categories ignored in [providers]: {}",
+                                unknown.join(", ")
+                            )
                         );
                     }
                 }
@@ -326,8 +353,8 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
         }
     };
     let run_kind = match &request {
-        Request::Clean(_) => Some(("Pulizia", false)),
-        Request::Scan(_) => Some(("Analisi", true)),
+        Request::Clean(_) => Some((pick("Pulizia in corso...", "Cleaning..."), false)),
+        Request::Scan(_) => Some((pick("Analisi in corso...", "Scanning..."), true)),
         _ => None,
     };
     let response = match run_kind {
@@ -336,12 +363,22 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
             let update = spinner.as_ref().map(|s| s.updater(dry_run));
             ctrl::on_ctrl_c(|| {
                 eprintln!(
-                    "\nAnnullamento richiesto: attendo il servizio (Ctrl+C di nuovo per uscire)..."
+                    "{}",
+                    pick(
+                        "\nAnnullamento richiesto: attendo il servizio (Ctrl+C di nuovo per uscire)...",
+                        "\nCancel requested: waiting for the service (Ctrl+C again to quit)...",
+                    )
                 );
                 if let Ok(Response::Denied { message } | Response::Error { message }) =
                     call(&Request::Cancel)
                 {
-                    eprintln!("Annullamento non riuscito: {message}");
+                    eprintln!(
+                        "{}",
+                        t!(
+                            "Annullamento non riuscito: {message}",
+                            "Cancel failed: {message}"
+                        )
+                    );
                 }
             });
             let response = call_with_progress(&request, |p| {
@@ -358,31 +395,59 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
     match response? {
         Response::Status(s) => {
             println!(
-                "Servizio OnlyClean {} (protocollo {})",
-                s.version, s.protocol
+                "{}",
+                t!(
+                    "Servizio OnlyClean {} (protocollo {})",
+                    "OnlyClean service {} (protocol {})",
+                    s.version,
+                    s.protocol
+                )
             );
             println!(
-                "Utente: {}{}",
-                s.caller,
+                "{}{}",
+                t!("Utente: {}", "User: {}", s.caller),
                 if s.caller_is_admin {
-                    " (amministratore)"
+                    pick(" (amministratore)", " (administrator)")
                 } else {
                     ""
                 }
             );
-            println!("Configurazione: {}", s.config_path);
-            println!("Pulizia in corso: {}", if s.busy { "sì" } else { "no" });
-            if let Some(t) = s.paused_until {
-                println!("Pulizie automatiche sospese fino a {} (UTC)", format_utc(t));
+            println!(
+                "{}",
+                t!("Configurazione: {}", "Configuration: {}", s.config_path)
+            );
+            println!(
+                "{}",
+                t!(
+                    "Pulizia in corso: {}",
+                    "Clean running: {}",
+                    if s.busy { pick("sì", "yes") } else { "no" }
+                )
+            );
+            if let Some(until) = s.paused_until {
+                println!(
+                    "{}",
+                    t!(
+                        "Pulizie automatiche sospese fino a {} (UTC)",
+                        "Automatic cleans paused until {} (UTC)",
+                        format_utc(until)
+                    )
+                );
             }
             match s.last_run {
                 Some(r) => print_run(&r),
-                None => println!("Nessuna pulizia ancora eseguita."),
+                None => println!(
+                    "{}",
+                    pick("Nessuna pulizia ancora eseguita.", "No clean has run yet.")
+                ),
             }
         }
         Response::History { runs } => {
             if runs.is_empty() {
-                println!("Nessuna pulizia registrata.");
+                println!(
+                    "{}",
+                    pick("Nessuna pulizia registrata.", "No clean recorded.")
+                );
             }
             for r in &runs {
                 print_run(r);
@@ -401,15 +466,27 @@ fn service(action: ServiceAction) -> Result<ExitCode> {
         Response::Progress(_)
         | Response::RegistryCleaned(_)
         | Response::RegistryBackups { .. }
-        | Response::RegistryRestored { .. } => bail!("risposta inattesa dal servizio"),
+        | Response::RegistryRestored { .. } => bail!(pick(
+            "risposta inattesa dal servizio",
+            "unexpected answer from the service"
+        )),
         Response::Config { config } => print!("{}", config.to_toml()),
-        Response::Ok => println!("Fatto."),
+        Response::Ok => println!("{}", pick("Fatto.", "Done.")),
         Response::Busy => {
-            eprintln!("Il servizio sta già eseguendo una pulizia: riprova tra poco.");
+            eprintln!(
+                "{}",
+                pick(
+                    "Il servizio sta già eseguendo una pulizia: riprova tra poco.",
+                    "The service is already cleaning: try again shortly.",
+                )
+            );
             return Ok(ExitCode::from(1));
         }
         Response::Denied { message } => {
-            eprintln!("Non consentito: {message}");
+            eprintln!(
+                "{}",
+                t!("Non consentito: {message}", "Not allowed: {message}")
+            );
             return Ok(ExitCode::from(1));
         }
         Response::Error { message } => bail!(message),
@@ -430,7 +507,13 @@ fn registry_scan(hive: Hives) -> Vec<RegEntry> {
 
 fn print_entries(entries: &[RegEntry]) {
     if entries.is_empty() {
-        println!("Niente da proporre nel registro.");
+        println!(
+            "{}",
+            pick(
+                "Niente da proporre nel registro.",
+                "Nothing to propose in the registry.",
+            )
+        );
         return;
     }
     for (i, e) in entries.iter().enumerate() {
@@ -461,14 +544,18 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
                 print_entries(&entries);
                 if entries.iter().any(RegEntry::needs_admin) {
                     println!(
-                        "\nLe voci HKLM si rimuovono solo da amministratore, tramite il servizio."
+                        "{}",
+                        pick(
+                            "\nLe voci HKLM si rimuovono solo da amministratore, tramite il servizio.",
+                            "\nHKLM entries are removed only by an administrator, through the service.",
+                        )
                     );
                 }
             }
         }
         RegistryAction::Clean {
             hive,
-            pick,
+            pick: picked,
             id,
             category,
             all,
@@ -478,20 +565,24 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
             let mut categories = Vec::new();
             for c in &category {
                 categories.push(
-                    RegCategory::from_id(c)
-                        .with_context(|| format!("categoria sconosciuta: {c}"))?,
+                    RegCategory::from_id(c).with_context(|| {
+                        t!("categoria sconosciuta: {c}", "unknown category: {c}")
+                    })?,
                 );
             }
-            for n in &pick {
+            for n in &picked {
                 if *n == 0 || *n > entries.len() {
-                    bail!("numero {n} fuori elenco (vedi `onlyclean registry scan`)");
+                    bail!(t!(
+                        "numero {n} fuori elenco (vedi `onlyclean registry scan`)",
+                        "number {n} not in the list (see `onlyclean registry scan`)"
+                    ));
                 }
             }
             let chosen: Vec<&RegEntry> = entries
                 .iter()
                 .enumerate()
                 .filter(|(i, e)| {
-                    all || pick.contains(&(i + 1))
+                    all || picked.contains(&(i + 1))
                         || id.contains(&e.id())
                         || categories.contains(&e.category)
                 })
@@ -499,22 +590,36 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
                 .collect();
             if chosen.is_empty() {
                 println!(
-                    "Nessuna voce scelta: usa --pick, --id, --category o --all (vedi `onlyclean registry scan`)."
+                    "{}",
+                    pick(
+                        "Nessuna voce scelta: usa --pick, --id, --category o --all (vedi `onlyclean registry scan`).",
+                        "No entry chosen: use --pick, --id, --category or --all (see `onlyclean registry scan`).",
+                    )
                 );
                 return Ok(ExitCode::SUCCESS);
             }
-            println!("Verranno salvate in un backup e rimosse:\n");
+            println!(
+                "{}",
+                pick(
+                    "Verranno salvate in un backup e rimosse:\n",
+                    "These will be backed up and removed:\n",
+                )
+            );
             print_entries(&chosen.iter().map(|e| (*e).clone()).collect::<Vec<_>>());
             if !yes {
-                print!("\nProcedere con {} voci? [s/N] ", chosen.len());
+                print!(
+                    "{}",
+                    t!(
+                        "\nProcedere con {} voci? [s/N] ",
+                        "\nGo ahead with {} entries? [y/N] ",
+                        chosen.len()
+                    )
+                );
                 std::io::stdout().flush()?;
                 let mut answer = String::new();
                 std::io::stdin().read_line(&mut answer)?;
-                if !matches!(
-                    answer.trim().to_lowercase().as_str(),
-                    "s" | "si" | "sì" | "y" | "yes"
-                ) {
-                    println!("Annullato.");
+                if !is_yes(&answer) {
+                    println!("{}", pick("Annullato.", "Cancelled."));
                     return Ok(ExitCode::SUCCESS);
                 }
             }
@@ -529,8 +634,11 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
             let user_ids = ids(Hive::Hkcu);
             if !user_ids.is_empty() {
                 let dir = onlyclean_registry::user_backup_dir();
-                let result = onlyclean_registry::clean(Hive::Hkcu, &user_ids, &dir)
-                    .context("backup del registro non riuscito, nessuna modifica")?;
+                let result =
+                    onlyclean_registry::clean(Hive::Hkcu, &user_ids, &dir).context(pick(
+                        "backup del registro non riuscito, nessuna modifica",
+                        "registry backup failed, nothing changed",
+                    ))?;
                 failed |= print_reg_result("HKCU", &result, &dir.display().to_string());
             }
             let machine_ids = ids(Hive::Hklm);
@@ -544,11 +652,21 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
                             print_reg_result("HKLM", &result, r"%ProgramData%\OnlyClean\backups");
                     }
                     Response::Denied { message } => {
-                        eprintln!("HKLM non pulito: {message}");
+                        eprintln!(
+                            "{}",
+                            t!("HKLM non pulito: {message}", "HKLM not cleaned: {message}")
+                        );
                         failed = true;
                     }
                     Response::Error { message } => {
-                        eprintln!("HKLM non pulito: {}", service_hint(&message));
+                        eprintln!(
+                            "{}",
+                            t!(
+                                "HKLM non pulito: {}",
+                                "HKLM not cleaned: {}",
+                                service_hint(&message)
+                            )
+                        );
                         failed = true;
                     }
                     other => bail!("risposta inattesa: {other:?}"),
@@ -560,19 +678,37 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
         }
         RegistryAction::Backups => {
             let dir = onlyclean_registry::user_backup_dir();
-            println!("Backup HKCU in {}:", dir.display());
+            println!(
+                "{}",
+                t!("Backup HKCU in {}:", "HKCU backups in {}:", dir.display())
+            );
             print_backups(
                 &onlyclean_registry::list_backups(&dir)
                     .into_iter()
                     .filter(|b| b.hive == Hive::Hkcu)
                     .collect::<Vec<_>>(),
             );
-            println!("\nBackup HKLM (servizio):");
+            println!(
+                "{}",
+                pick("\nBackup HKLM (servizio):", "\nHKLM backups (service):")
+            );
             match call(&Request::RegistryBackups) {
                 Ok(Response::RegistryBackups { backups }) => print_backups(&backups),
-                Ok(Response::Denied { .. }) => println!("  (visibili solo da amministratore)"),
+                Ok(Response::Denied { .. }) => println!(
+                    "  {}",
+                    pick(
+                        "(visibili solo da amministratore)",
+                        "(visible to administrators only)",
+                    )
+                ),
                 Ok(Response::Error { message }) => println!("  {}", service_hint(&message)),
-                Ok(other) => println!("  risposta inattesa: {other:?}"),
+                Ok(other) => println!(
+                    "  {}",
+                    t!(
+                        "risposta inattesa: {other:?}",
+                        "unexpected answer: {other:?}"
+                    )
+                ),
                 Err(e) => println!("  {e}"),
             }
         }
@@ -581,21 +717,39 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
                 let path = onlyclean_registry::user_backup_dir().join(&name);
                 let values = onlyclean_registry::restore(&path, Hive::Hkcu)
                     .with_context(|| path.display().to_string())?;
-                println!("Ripristinato {name}: {values} valori.");
+                println!(
+                    "{}",
+                    t!(
+                        "Ripristinato {name}: {values} valori.",
+                        "Restored {name}: {values} values."
+                    )
+                );
             } else if name.starts_with("registro-hklm-") {
                 match call(&Request::RegistryRestore { name: name.clone() })? {
                     Response::RegistryRestored { values } => {
-                        println!("Ripristinato {name}: {values} valori.")
+                        println!(
+                            "{}",
+                            t!(
+                                "Ripristinato {name}: {values} valori.",
+                                "Restored {name}: {values} values."
+                            )
+                        )
                     }
                     Response::Denied { message } => {
-                        eprintln!("Non consentito: {message}");
+                        eprintln!(
+                            "{}",
+                            t!("Non consentito: {message}", "Not allowed: {message}")
+                        );
                         return Ok(ExitCode::from(1));
                     }
                     Response::Error { message } => bail!(service_hint(&message)),
                     other => bail!("risposta inattesa: {other:?}"),
                 }
             } else {
-                bail!("nome di backup non valido: {name} (vedi `onlyclean registry backups`)");
+                bail!(t!(
+                    "nome di backup non valido: {name} (vedi `onlyclean registry backups`)",
+                    "invalid backup name: {name} (see `onlyclean registry backups`)"
+                ));
             }
         }
     }
@@ -604,8 +758,12 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
 
 /// A protocol 1 service does not know the registry requests.
 fn service_hint(message: &str) -> String {
-    if message.starts_with("richiesta non valida") {
-        format!("{message} (il servizio installato è precedente alla 0.2.0: aggiorna OnlyClean)")
+    // Older services answer in Italian, newer ones in the caller's language.
+    if message.starts_with("richiesta non valida") || message.starts_with("invalid request") {
+        t!(
+            "{message} (il servizio installato è precedente alla 0.2.0: aggiorna OnlyClean)",
+            "{message} (the installed service is older than 0.2.0: update OnlyClean)"
+        )
     } else {
         message.to_string()
     }
@@ -614,50 +772,75 @@ fn service_hint(message: &str) -> String {
 /// Prints a clean result; true if something failed.
 fn print_reg_result(hive: &str, r: &RegCleanResult, dir: &str) -> bool {
     println!(
-        "\n{hive}: {} voci rimosse{}",
-        r.removed.len(),
-        r.backup
-            .as_ref()
-            .map(|b| format!(", backup {dir}\\{b}"))
-            .unwrap_or_default()
+        "{}",
+        t!(
+            "\n{hive}: {} voci rimosse{}",
+            "\n{hive}: {} entries removed{}",
+            r.removed.len(),
+            r.backup
+                .as_ref()
+                .map(|b| format!(", backup {dir}\\{b}"))
+                .unwrap_or_default()
+        )
     );
     for id in &r.skipped {
-        println!("  non più proposta, lasciata: {id}");
+        println!(
+            "  {}",
+            t!(
+                "non più proposta, lasciata: {id}",
+                "no longer proposed, left alone: {id}"
+            )
+        );
     }
     for (id, e) in &r.failed {
-        println!("  NON rimossa: {id}: {e}");
+        println!(
+            "  {}",
+            t!("NON rimossa: {id}: {e}", "NOT removed: {id}: {e}")
+        );
     }
     !r.failed.is_empty()
 }
 
 fn print_backups(backups: &[RegBackup]) {
     if backups.is_empty() {
-        println!("  nessuno");
+        println!("  {}", pick("nessuno", "none"));
     }
     for b in backups {
         println!(
-            "  {}  {}  {} voci",
-            format_utc(b.created),
-            b.name,
-            b.entries
+            "  {}",
+            t!(
+                "{}  {}  {} voci",
+                "{}  {}  {} entries",
+                format_utc(b.created),
+                b.name,
+                b.entries
+            )
         );
     }
 }
 
 fn print_run(r: &onlyclean_ipc::RunSummary) {
     println!(
-        "  {}  {:<15} {:<22} liberati {:>10} ({} file){}{}",
-        format_utc(r.started),
-        r.trigger.label(),
-        r.scope,
-        format_bytes(r.deleted_bytes),
-        r.deleted_files,
-        if r.errors > 0 {
-            format!(", {} errori", r.errors)
-        } else {
-            String::new()
-        },
-        if r.cancelled { ", annullata" } else { "" }
+        "  {}",
+        t!(
+            "{}  {:<15} {:<22} liberati {:>10} ({} file){}{}",
+            "{}  {:<15} {:<22} freed {:>10} ({} files){}{}",
+            format_utc(r.started),
+            r.trigger.label(),
+            r.scope_label(),
+            format_bytes(r.deleted_bytes),
+            r.deleted_files,
+            if r.errors > 0 {
+                t!(", {} errori", ", {} errors", r.errors)
+            } else {
+                String::new()
+            },
+            if r.cancelled {
+                pick(", annullata", ", cancelled")
+            } else {
+                ""
+            }
+        )
     );
 }
 
@@ -665,19 +848,36 @@ fn execute(config: &Config, args: &RunArgs, dry_run: bool) -> Result<Report> {
     // --only also enables categories that the level would leave out.
     let providers = config
         .select_providers(args.level, &args.only)
-        .map_err(|e| anyhow::anyhow!("{e} (vedi `onlyclean providers`)"))?;
+        .map_err(|e| {
+            anyhow::anyhow!(t!(
+                "{e} (vedi `onlyclean providers`)",
+                "{e} (see `onlyclean providers`)"
+            ))
+        })?;
     let target = match args.users {
         Users::Current => Target::CurrentUser,
         Users::All => Target::AllUsers,
         Users::None => Target::SystemOnly,
     };
-    let spinner = (!args.json).then(|| Spinner::start(if dry_run { "Analisi" } else { "Pulizia" }));
+    let spinner = (!args.json).then(|| {
+        Spinner::start(if dry_run {
+            pick("Analisi in corso...", "Scanning...")
+        } else {
+            pick("Pulizia in corso...", "Cleaning...")
+        })
+    });
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let cancel = Arc::clone(&cancel);
         ctrl::on_ctrl_c(move || {
             cancel.store(true, Ordering::SeqCst);
-            eprintln!("\nAnnullamento in corso (Ctrl+C di nuovo per uscire)...");
+            eprintln!(
+                "{}",
+                pick(
+                    "\nAnnullamento in corso (Ctrl+C di nuovo per uscire)...",
+                    "\nCancelling (Ctrl+C again to quit)...",
+                )
+            );
         });
     }
     let options = Options {
@@ -715,62 +915,84 @@ fn print_report(report: &Report, verbose: bool) {
     println!(
         "{}\n",
         if report.dry_run {
-            "Analisi (nessun file viene eliminato)"
+            pick(
+                "Analisi (nessun file viene eliminato)",
+                "Scan (no file is deleted)",
+            )
         } else {
-            "Pulizia"
+            pick("Pulizia", "Clean")
         }
     );
     for c in &report.categories {
+        let files_word = pick("file", "files");
         let mut line = format!(
-            "  {:<34} {:>8} file {:>10}",
-            c.name,
+            "  {:<34} {:>8} {files_word} {:>10}",
+            onlyclean_core::category_name(&c.id, &c.name),
             c.files,
             format_bytes(c.bytes)
         );
         if !report.dry_run {
             line.push_str(&format!(
-                "   eliminati {:>10}",
+                "   {} {:>10}",
+                pick("eliminati", "deleted"),
                 format_bytes(c.deleted_bytes)
             ));
             if c.locked_files > 0 {
-                line.push_str(&format!("   in uso {}", c.locked_files));
+                line.push_str(&format!(
+                    "   {} {}",
+                    pick("in uso", "in use"),
+                    c.locked_files
+                ));
             }
         }
         if c.error_count > 0 {
-            line.push_str(&format!("   errori {}", c.error_count));
+            line.push_str(&format!(
+                "   {} {}",
+                pick("errori", "errors"),
+                c.error_count
+            ));
         }
         println!("{line}");
         if verbose {
             for r in &c.roots {
-                println!("      cartella: {r}");
+                println!("      {}: {r}", pick("cartella", "folder"));
             }
             for r in &c.refused {
-                println!("      RIFIUTATA: {r}");
+                println!("      {}: {r}", pick("RIFIUTATA", "REFUSED"));
             }
             for (p, s) in c.largest.iter().take(5) {
                 println!("      {:>10}  {p}", format_bytes(*s));
             }
             for e in &c.errors {
-                println!("      errore: {e}");
+                println!("      {}: {e}", pick("errore", "error"));
             }
         } else if !c.refused.is_empty() {
             println!(
-                "      {} cartelle rifiutate dalla protezione (usa -v)",
-                c.refused.len()
+                "      {}",
+                t!(
+                    "{} cartelle rifiutate dalla protezione (usa -v)",
+                    "{} folders refused by the guard (use -v)",
+                    c.refused.len()
+                )
             );
         }
     }
     println!(
-        "\n  {:<34} {:>8} file {:>10}",
-        "Totale",
+        "\n  {:<34} {:>8} {} {:>10}",
+        pick("Totale", "Total"),
         report.total_files(),
+        pick("file", "files"),
         format_bytes(report.total_bytes())
     );
     if !report.dry_run {
         println!(
-            "  Liberati: {} ({} file)",
-            format_bytes(report.deleted_bytes()),
-            report.deleted_files()
+            "  {}",
+            t!(
+                "Liberati: {} ({} file)",
+                "Freed: {} ({} files)",
+                format_bytes(report.deleted_bytes()),
+                report.deleted_files()
+            )
         );
         let scheduled: u64 = report
             .categories
@@ -778,24 +1000,34 @@ fn print_report(report: &Report, verbose: bool) {
             .map(|c| c.scheduled_on_reboot)
             .sum();
         if scheduled > 0 {
-            println!("  {scheduled} file in uso verranno eliminati al prossimo riavvio.");
+            println!(
+                "  {}",
+                t!(
+                    "{scheduled} file in uso verranno eliminati al prossimo riavvio.",
+                    "{scheduled} files in use will be deleted at the next restart."
+                )
+            );
         }
     }
     for n in &report.notes {
-        println!("\nNota: {n}");
+        println!("\n{}: {n}", pick("Nota", "Note"));
     }
     // Measured after the run, so after a clean it shows the space gained.
     let system_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
     if let Some((free, total)) = fsx::free_space(&PathBuf::from(format!("{system_drive}\\"))) {
+        let after = if report.dry_run {
+            ""
+        } else {
+            pick(" dopo la pulizia", " after the clean")
+        };
         println!(
-            "\nSpazio libero su {system_drive}{}: {} di {}",
-            if report.dry_run {
-                ""
-            } else {
-                " dopo la pulizia"
-            },
-            format_bytes(free),
-            format_bytes(total)
+            "{}",
+            t!(
+                "\nSpazio libero su {system_drive}{after}: {} di {}",
+                "\nFree space on {system_drive}{after}: {} of {}",
+                format_bytes(free),
+                format_bytes(total)
+            )
         );
     }
 }
@@ -803,7 +1035,7 @@ fn print_report(report: &Report, verbose: bool) {
 /// Width of the progress line on stderr.
 const LINE: usize = 100;
 
-/// While a scan or clean runs, shows "Pulizia in corso... 12 s" and the
+/// While a scan or clean runs, shows "Cleaning... 12 s" and the
 /// current category with the totals so far on stderr (only on a console, so
 /// redirected or JSON output stays clean). The line is erased at the end.
 struct Spinner {
@@ -828,7 +1060,7 @@ impl Spinner {
                 while !done.load(Ordering::SeqCst) {
                     let status = status.lock().map(|s| s.clone()).unwrap_or_default();
                     let line = format!(
-                        "{} {label} in corso... {} s  {status}",
+                        "{} {label} {} s  {status}",
                         frames[i % frames.len()],
                         started.elapsed().as_secs()
                     );

@@ -5,6 +5,7 @@
 use crate::app::{DATA_DIR_SDDL, Paths};
 use crate::win;
 use anyhow::{Context, Result, bail};
+use onlyclean_i18n::{pick, t};
 use onlyclean_ipc::SERVICE_NAME;
 use std::ffi::OsString;
 use std::time::Duration;
@@ -15,12 +16,20 @@ use windows_service::service::{
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
 const DISPLAY_NAME: &str = "OnlyClean";
-const DESCRIPTION: &str = "Pulisce file temporanei e cache di Windows all'avvio, all'accesso degli utenti o a intervalli.";
+fn description() -> &'static str {
+    pick(
+        "Pulisce file temporanei e cache di Windows all'avvio, all'accesso degli utenti o a intervalli.",
+        "Cleans Windows temporary files and caches at startup, at user sign-in or at intervals.",
+    )
+}
 const EVENT_SOURCE_KEY: &str = r"SYSTEM\CurrentControlSet\Services\EventLog\Application\OnlyClean";
 
 pub fn install() -> Result<()> {
     if !onlyclean_engine::fsx::is_elevated() {
-        bail!("serve un prompt dei comandi aperto come amministratore");
+        bail!(pick(
+            "serve un prompt dei comandi aperto come amministratore",
+            "this needs a command prompt opened as administrator",
+        ));
     }
     let exe = std::env::current_exe()?;
     let manager = ServiceManager::local_computer(
@@ -44,8 +53,11 @@ pub fn install() -> Result<()> {
             &info,
             ServiceAccess::CHANGE_CONFIG | ServiceAccess::START | ServiceAccess::QUERY_STATUS,
         )
-        .context("creazione del servizio (è già installato?)")?;
-    service.set_description(DESCRIPTION)?;
+        .context(pick(
+            "creazione del servizio (è già installato?)",
+            "creating the service (is it already installed?)",
+        ))?;
+    service.set_description(description())?;
     let restart = |secs| ServiceAction {
         action_type: ServiceActionType::Restart,
         delay: Duration::from_secs(secs),
@@ -73,20 +85,39 @@ pub fn install() -> Result<()> {
 
     let dir = Paths::default_dir();
     std::fs::create_dir_all(&dir)?;
-    win::set_protected_dacl(&dir, DATA_DIR_SDDL).context("permessi della cartella dati")?;
+    win::set_protected_dacl(&dir, DATA_DIR_SDDL).context(pick(
+        "permessi della cartella dati",
+        "permissions of the data folder",
+    ))?;
 
-    service.start::<&str>(&[]).context("avvio del servizio")?;
+    service
+        .start::<&str>(&[])
+        .context(pick("avvio del servizio", "starting the service"))?;
     println!(
-        "Servizio {SERVICE_NAME} installato e avviato ({}).",
-        exe.display()
+        "{}",
+        t!(
+            "Servizio {SERVICE_NAME} installato e avviato ({}).",
+            "Service {SERVICE_NAME} installed and started ({}).",
+            exe.display()
+        )
     );
-    println!("Dati e configurazione: {}", dir.display());
+    println!(
+        "{}",
+        t!(
+            "Dati e configurazione: {}",
+            "Data and configuration: {}",
+            dir.display()
+        )
+    );
     Ok(())
 }
 
 pub fn uninstall() -> Result<()> {
     if !onlyclean_engine::fsx::is_elevated() {
-        bail!("serve un prompt dei comandi aperto come amministratore");
+        bail!(pick(
+            "serve un prompt dei comandi aperto come amministratore",
+            "this needs a command prompt opened as administrator",
+        ));
     }
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
     let service = manager
@@ -94,7 +125,10 @@ pub fn uninstall() -> Result<()> {
             SERVICE_NAME,
             ServiceAccess::QUERY_STATUS | ServiceAccess::STOP | ServiceAccess::DELETE,
         )
-        .context("il servizio non è installato")?;
+        .context(pick(
+            "il servizio non è installato",
+            "the service is not installed",
+        ))?;
     if service.query_status()?.current_state != ServiceState::Stopped {
         let _ = service.stop();
         for _ in 0..30 {
@@ -108,8 +142,12 @@ pub fn uninstall() -> Result<()> {
     let _ =
         winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE).delete_subkey(EVENT_SOURCE_KEY);
     println!(
-        "Servizio {SERVICE_NAME} rimosso. La cartella {} è stata lasciata (configurazione e storico).",
-        Paths::default_dir().display()
+        "{}",
+        t!(
+            "Servizio {SERVICE_NAME} rimosso. La cartella {} è stata lasciata (configurazione e storico).",
+            "Service {SERVICE_NAME} removed. The folder {} was kept (configuration and history).",
+            Paths::default_dir().display()
+        )
     );
     Ok(())
 }

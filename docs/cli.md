@@ -1,6 +1,8 @@
 # Command line
 
-`onlyclean` uses the same cleaning engine as the service. It is useful on Server Core, in scripts and for testing. The MSI adds it to the system `PATH`; messages are in Italian.
+`onlyclean` uses the same cleaning engine as the service. It is useful on Server Core, in scripts and for testing. The MSI adds it to the system `PATH`.
+
+Messages, prompts and errors follow the Windows display language (Italian or English) or the choice made in the tray; set `ONLYCLEAN_LANG=it` or `en` to force one (see [Configuration](configuration.md#language)). Confirmation prompts accept `y`/`yes` as well as `s`/`sì`. The `--help` text is in English. With `--json` the field names, ids and numbers never change; text values (category names, notes, errors) are in the chosen language, so scripts should match categories by `id`.
 
 All commands accept `--config <file>`; the default is `%ProgramData%\OnlyClean\config.toml`.
 

@@ -2,26 +2,63 @@ use crate::level::Level;
 use crate::provider::{
     Action, Filter, Kind, ProviderDef, Scope, builtin_providers, is_per_user_template,
 };
+use onlyclean_i18n::{pick, t};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum ConfigError {
-    #[error("impossibile leggere {path}: {source}")]
     Read {
         path: String,
         source: std::io::Error,
     },
-    #[error("impossibile scrivere {path}: {source}")]
     Write {
         path: String,
         source: std::io::Error,
     },
-    #[error("configurazione non valida: {0}")]
-    Parse(#[from] toml::de::Error),
-    #[error("configurazione non valida: {0}")]
+    Parse(toml::de::Error),
     Invalid(String),
+}
+
+/// In the current language (see `onlyclean-i18n`).
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&match self {
+            ConfigError::Read { path, source } => t!(
+                "impossibile leggere {path}: {source}",
+                "cannot read {path}: {source}"
+            ),
+            ConfigError::Write { path, source } => t!(
+                "impossibile scrivere {path}: {source}",
+                "cannot write {path}: {source}"
+            ),
+            ConfigError::Parse(e) => t!(
+                "configurazione non valida: {e}",
+                "invalid configuration: {e}"
+            ),
+            ConfigError::Invalid(m) => t!(
+                "configurazione non valida: {m}",
+                "invalid configuration: {m}"
+            ),
+        })
+    }
+}
+
+impl std::error::Error for ConfigError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            ConfigError::Read { source, .. } | ConfigError::Write { source, .. } => Some(source),
+            ConfigError::Parse(e) => Some(e),
+            ConfigError::Invalid(_) => None,
+        }
+    }
+}
+
+impl From<toml::de::Error> for ConfigError {
+    fn from(e: toml::de::Error) -> Self {
+        ConfigError::Parse(e)
+    }
 }
 
 fn builtin_ids() -> Vec<String> {
@@ -118,7 +155,11 @@ impl CustomRule {
         ProviderDef {
             id: self.id(),
             name: self.name.clone(),
-            description: format!("Cartella personalizzata: {}", self.path),
+            description: t!(
+                "Cartella personalizzata: {}",
+                "Custom folder: {}",
+                self.path
+            ),
             scope,
             allow_users: self.allow_users && scope == Scope::System,
             kind: Kind::Folders,
@@ -246,8 +287,9 @@ impl Config {
         let known = builtin_ids();
         for id in self.providers.keys() {
             if !known.contains(id) {
-                return Err(ConfigError::Invalid(format!(
-                    "categoria sconosciuta in [providers]: {id}"
+                return Err(ConfigError::Invalid(t!(
+                    "categoria sconosciuta in [providers]: {id}",
+                    "unknown category in [providers]: {id}"
                 )));
             }
         }
@@ -255,19 +297,25 @@ impl Config {
         for rule in &self.custom_rules {
             if rule.name.trim().is_empty() {
                 return Err(ConfigError::Invalid(
-                    "una cartella personalizzata non ha nome".into(),
+                    pick(
+                        "una cartella personalizzata non ha nome",
+                        "a custom folder has no name",
+                    )
+                    .into(),
                 ));
             }
             if rule.path.trim().is_empty() {
-                return Err(ConfigError::Invalid(format!(
+                return Err(ConfigError::Invalid(t!(
                     "la regola \"{}\" non ha percorso",
+                    "the rule \"{}\" has no path",
                     rule.name
                 )));
             }
             let id = rule.id();
             if ids.contains(&id) {
-                return Err(ConfigError::Invalid(format!(
+                return Err(ConfigError::Invalid(t!(
                     "nome di regola duplicato: {}",
+                    "duplicate rule name: {}",
                     rule.name
                 )));
             }
@@ -277,12 +325,20 @@ impl Config {
             && !(1..=90).contains(&p)
         {
             return Err(ConfigError::Invalid(
-                "la soglia di spazio libero deve essere tra 1 e 90%".into(),
+                pick(
+                    "la soglia di spazio libero deve essere tra 1 e 90%",
+                    "the free space threshold must be between 1 and 90%",
+                )
+                .into(),
             ));
         }
         if self.triggers.interval_hours == Some(0) {
             return Err(ConfigError::Invalid(
-                "l'intervallo di pianificazione deve essere almeno 1 ora".into(),
+                pick(
+                    "l'intervallo di pianificazione deve essere almeno 1 ora",
+                    "the schedule interval must be at least 1 hour",
+                )
+                .into(),
             ));
         }
         Ok(())
@@ -332,7 +388,7 @@ impl Config {
             .collect();
         for id in only {
             if !all.iter().any(|p| &p.id == id) {
-                return Err(format!("categoria sconosciuta: {id}"));
+                return Err(t!("categoria sconosciuta: {id}", "unknown category: {id}"));
             }
         }
         Ok(all.into_iter().filter(|p| only.contains(&p.id)).collect())

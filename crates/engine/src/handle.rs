@@ -8,6 +8,7 @@
 //! is read back from the handle and compared with the path we expect inside
 //! the root, and only then is it listed or deleted, through that same handle.
 
+use onlyclean_i18n::t;
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
@@ -42,8 +43,9 @@ fn wide(s: &OsStr) -> Vec<u16> {
 
 /// The object was not where we expected it (a link appeared, or it moved).
 pub fn moved(path: &Path, actual: &str) -> io::Error {
-    io::Error::other(format!(
+    io::Error::other(t!(
         "{}: il percorso è cambiato durante la pulizia (ora porta a {actual}), non toccato",
+        "{}: the path changed during the clean (it now leads to {actual}), left alone",
         path.display()
     ))
 }
@@ -129,14 +131,16 @@ fn open_verified(expected: &Path, access: u32, want_dir: bool) -> io::Result<(Ha
     let h = open(expected, access, want_dir)?;
     let attrs = attributes(&h)?;
     if attrs & LINK_LIKE != 0 {
-        return Err(io::Error::other(format!(
+        return Err(io::Error::other(t!(
             "{}: è un collegamento, non toccato",
+            "{}: it is a link, left alone",
             expected.display()
         )));
     }
     if (attrs & FILE_ATTRIBUTE_DIRECTORY != 0) != want_dir {
-        return Err(io::Error::other(format!(
+        return Err(io::Error::other(t!(
             "{}: il tipo è cambiato durante la pulizia, non toccato",
+            "{}: its type changed during the clean, left alone",
             expected.display()
         )));
     }

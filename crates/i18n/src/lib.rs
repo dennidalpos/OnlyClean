@@ -12,6 +12,7 @@
 //! Code-side strings are written with [`t!`], which holds both languages at
 //! the call site, or looked up by key in a static [`Entry`] table with [`tr`].
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Environment variable that forces the language (`it` or `en`).
@@ -115,13 +116,34 @@ pub fn env_override() -> Option<String> {
 
 static CURRENT: AtomicU8 = AtomicU8::new(1);
 
-/// The language in use by this process (English until set).
+thread_local! {
+    /// Language of the request this thread is serving, if any.
+    static LOCAL: Cell<Option<Lang>> = const { Cell::new(None) };
+}
+
+/// The language in use: the one set for this thread by [`with_lang`], else
+/// the one of the process (English until set).
 pub fn current() -> Lang {
-    if CURRENT.load(Ordering::Relaxed) == 0 {
-        Lang::It
-    } else {
-        Lang::En
+    LOCAL.with(Cell::get).unwrap_or_else(|| {
+        if CURRENT.load(Ordering::Relaxed) == 0 {
+            Lang::It
+        } else {
+            Lang::En
+        }
+    })
+}
+
+/// Runs `f` with `lang` as the language of this thread, for example while
+/// the service answers a client in that client's language.
+pub fn with_lang<R>(lang: Lang, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Lang>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LOCAL.with(|l| l.set(self.0));
+        }
     }
+    let _restore = Restore(LOCAL.with(|l| l.replace(Some(lang))));
+    f()
 }
 
 /// Sets the language used by [`t!`], [`pick`] and [`tr`].
@@ -284,5 +306,15 @@ mod tests {
         assert_eq!(t!("{n} file", "{n} files"), "2 files");
         assert_eq!(t!("{} di {}", "{} of {}", 1, n), "1 of 2");
         assert_eq!(pick("sì", "yes"), "yes");
+
+        // A thread language wins over the process one, and only inside.
+        let inner = with_lang(Lang::It, || {
+            let nested = with_lang(Lang::En, || pick("sì", "yes"));
+            (pick("sì", "yes"), nested)
+        });
+        assert_eq!(inner, ("sì", "yes"));
+        assert_eq!(current(), Lang::En);
+        let other = std::thread::spawn(|| with_lang(Lang::It, current)).join();
+        assert_eq!(other.unwrap(), Lang::It);
     }
 }

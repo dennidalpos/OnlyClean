@@ -32,7 +32,7 @@ pub fn restart_after_upgrade(app: &App) {
             return;
         }
         if Instant::now() >= deadline {
-            log::warn("installazione di Windows Installer ancora in corso: tray non riavviata");
+            log::warn("Windows Installer still running: tray not restarted");
             return;
         }
         std::thread::sleep(Duration::from_secs(2));
@@ -47,14 +47,14 @@ pub fn restart_after_upgrade(app: &App) {
         .and_then(|p| p.parent().map(|d| d.join(TRAY_EXE)))
         .filter(|p| p.is_file())
     else {
-        log::warn("onlyclean-tray.exe non trovato accanto al servizio: tray non riavviata");
+        log::warn("onlyclean-tray.exe not found next to the service: tray not restarted");
         app.mark_tray_restarted(&id);
         return;
     };
     let sessions = user_sessions();
     let trays = trays();
     log::info(&format!(
-        "riavvio della tray dopo l'installazione: sessioni {sessions:?}, tray attive {:?}",
+        "restarting the tray after the install: sessions {sessions:?}, running trays {:?}",
         trays
             .iter()
             .map(|t| (t.session, t.pid, t.stale))
@@ -66,11 +66,11 @@ pub fn restart_after_upgrade(app: &App) {
     for tray in trays.iter().filter(|t| t.stale) {
         match terminate(tray.pid) {
             Ok(()) => log::info(&format!(
-                "tray della versione precedente chiusa (pid {}, sessione {})",
+                "tray of the previous version closed (pid {}, session {})",
                 tray.pid, tray.session
             )),
             Err(e) => log::warn(&format!(
-                "impossibile chiudere la tray precedente (pid {}, sessione {}): {e}",
+                "cannot close the previous tray (pid {}, session {}): {e}",
                 tray.pid, tray.session
             )),
         }
@@ -81,14 +81,12 @@ pub fn restart_after_upgrade(app: &App) {
     }
     for session in sessions {
         if trays.iter().any(|t| t.session == session && !t.stale) {
-            log::info(&format!("tray già attiva nella sessione {session}"));
+            log::info(&format!("tray already running in session {session}"));
             continue;
         }
         match start_in_session(session, &exe) {
-            Ok(()) => log::info(&format!("tray avviata nella sessione {session}")),
-            Err(e) => log::warn(&format!(
-                "impossibile avviare la tray nella sessione {session}: {e}"
-            )),
+            Ok(()) => log::info(&format!("tray started in session {session}")),
+            Err(e) => log::warn(&format!("cannot start the tray in session {session}: {e}")),
         }
     }
     app.mark_tray_restarted(&id);

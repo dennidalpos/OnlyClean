@@ -33,7 +33,7 @@ OnlyClean speaks Italian and English. The language comes from, in order: the `ON
 - **Tray window:** the strings in `crates/tray/ui/main.slint` are Italian, wrapped in `@tr("...")`. Their English translation is in `crates/tray/lang/en/LC_MESSAGES/onlyclean-tray.po` (no `msgctxt`), compiled into the executable.
 - **Rust code:** `onlyclean_i18n::t!("italiano {n}", "English {n}")` formats in the current language; `pick` chooses between two static strings; `tr` and `Entry` tables translate by key.
 
-`ONLYCLEAN_LANG` works in every build, which helps tests and screenshots:
+`ONLYCLEAN_LANG` works in every build, which helps tests and screenshots. It changes only the process that has it: the service answers each client in the language stored for that user (tray choice or Windows), not in the client's `ONLYCLEAN_LANG`.
 
 ```powershell
 $env:ONLYCLEAN_LANG = 'en'

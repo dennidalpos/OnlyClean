@@ -69,7 +69,7 @@ pub fn warn(message: &str) {
 }
 
 pub fn error(message: &str) {
-    write(EventKind::Error, "ERRORE", message, true);
+    write(EventKind::Error, "ERROR", message, true);
 }
 
 /// UTC time as `YYYY-MM-DD HH:MM:SS`, without a date crate.

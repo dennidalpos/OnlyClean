@@ -44,8 +44,9 @@ impl FromStr for Level {
             "light" | "leggero" => Ok(Level::Light),
             "standard" => Ok(Level::Standard),
             "deep" | "profondo" => Ok(Level::Deep),
-            other => Err(format!(
-                "livello sconosciuto: {other} (usa light, standard o deep)"
+            other => Err(onlyclean_i18n::t!(
+                "livello sconosciuto: {other} (usa light, standard o deep)",
+                "unknown level: {other} (use light, standard or deep)"
             )),
         }
     }

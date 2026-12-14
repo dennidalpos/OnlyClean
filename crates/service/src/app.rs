@@ -6,6 +6,8 @@ use onlyclean_core::report::format_bytes;
 use onlyclean_core::{Config, Hive, ProviderDef, Report, Scope};
 use onlyclean_engine::context::all_profiles;
 use onlyclean_engine::{Options, ProgressFn, Target, fsx};
+use onlyclean_i18n::{pick, t};
+use onlyclean_ipc::ALL_USERS_SCOPE;
 use onlyclean_ipc::{
     PROTOCOL_VERSION, Request, Response, RunRequest, RunSummary, Status, Trigger, now_unix,
 };
@@ -18,6 +20,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Data folder: SYSTEM and Administrators full control, Users read only.
+/// Builds a log line in English: the service log and the Event Log are
+/// English only, whatever the language of the request being served.
+fn en<R>(f: impl FnOnce() -> R) -> R {
+    onlyclean_i18n::with_lang(onlyclean_i18n::Lang::En, f)
+}
+
 pub const DATA_DIR_SDDL: &str = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
 /// Owners trusted for config.toml: SYSTEM, Administrators, TrustedInstaller.
 const TRUSTED_OWNERS: [&str; 3] = [
@@ -154,7 +162,7 @@ impl App {
                 .and_then(|()| std::fs::rename(&tmp, &self.paths.state))
                 .is_err()
             {
-                log::warn("impossibile salvare lo stato del servizio");
+                log::warn("cannot save the service state");
             }
         }
     }
@@ -167,18 +175,18 @@ impl App {
                 Ok(owner) if TRUSTED_OWNERS.contains(&owner.as_str()) => {}
                 Ok(owner) => {
                     log::error(&format!(
-                        "{} appartiene a {owner}, non a un amministratore: ignorato, uso le impostazioni predefinite",
+                        "{} belongs to {owner}, not to an administrator: ignored, using the default settings",
                         self.paths.config.display()
                     ));
                     return onlyclean_engine::machine_defaults();
                 }
-                Err(e) => log::warn(&format!("proprietario di config.toml: {e}")),
+                Err(e) => log::warn(&format!("owner of config.toml: {e}")),
             }
         }
         match onlyclean_engine::load_config(&self.paths.config) {
             Ok(c) => c,
             Err(e) => {
-                log::error(&format!("{e}: uso le impostazioni predefinite"));
+                log::error(&en(|| format!("{e}: using the default settings")));
                 onlyclean_engine::machine_defaults()
             }
         }
@@ -284,22 +292,27 @@ impl App {
                 trigger,
                 scope.clone(),
             );
-            log::event(&format!(
-                "Pulizia {} ({scope}){}: liberati {} in {} file, {} in uso, {} errori, {:.1} s",
-                trigger.label(),
-                if report.cancelled { " annullata" } else { "" },
-                format_bytes(summary.deleted_bytes),
-                summary.deleted_files,
-                summary.locked_files,
-                summary.errors,
-                summary.duration_ms as f64 / 1000.0
-            ));
+            log::event(&en(|| {
+                format!(
+                    "Clean {} ({}){}: freed {} in {} files, {} in use, {} errors, {:.1} s",
+                    trigger.label(),
+                    summary.scope_label(),
+                    if report.cancelled { " cancelled" } else { "" },
+                    format_bytes(summary.deleted_bytes),
+                    summary.deleted_files,
+                    summary.locked_files,
+                    summary.errors,
+                    summary.duration_ms as f64 / 1000.0
+                )
+            }));
             for c in report.categories.iter().filter(|c| !c.refused.is_empty()) {
-                log::warn(&format!(
-                    "{}: cartelle rifiutate dalla protezione: {}",
-                    c.name,
-                    c.refused.join("; ")
-                ));
+                log::warn(&en(|| {
+                    format!(
+                        "{}: folders refused by the guard: {}",
+                        onlyclean_core::category_name(&c.id, &c.name),
+                        c.refused.join("; ")
+                    )
+                }));
             }
             self.append_history(&summary);
             let mut state = self.state();
@@ -312,7 +325,7 @@ impl App {
     /// Automatic run for a trigger, unless paused.
     fn auto_run(&self, trigger: Trigger, config: &Config) {
         if self.is_paused() {
-            log::info(&format!("pulizia {} saltata: in pausa", trigger.label()));
+            log::info(&en(|| format!("{} clean skipped: paused", trigger.label())));
             return;
         }
         let providers = config.active_providers();
@@ -321,7 +334,7 @@ impl App {
             Target::AllUsers,
             false,
             trigger,
-            "tutti gli utenti".into(),
+            ALL_USERS_SCOPE.into(),
             true,
             None,
             None,
@@ -334,15 +347,13 @@ impl App {
             return;
         }
         let Some((sid, name)) = win::session_user(session_id) else {
-            return log::warn(&format!(
-                "utente della sessione {session_id} non determinabile"
-            ));
+            return log::warn(&format!("cannot tell the user of session {session_id}"));
         };
         let Some(profile) = all_profiles()
             .into_iter()
             .find(|p| p.sid.as_deref() == Some(sid.as_str()))
         else {
-            return log::warn(&format!("profilo di {name} non trovato"));
+            return log::warn(&format!("profile of {name} not found"));
         };
         // Only the user's own categories: the machine was cleaned at boot.
         let providers: Vec<ProviderDef> = config
@@ -383,7 +394,7 @@ impl App {
             match events.recv_timeout(TICK) {
                 Ok(Event::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                 Ok(Event::Logon(session)) => self.logon_run(session),
-                Ok(Event::ConfigChanged) => log::info("configurazione aggiornata"),
+                Ok(Event::ConfigChanged) => log::info("configuration updated"),
                 Err(RecvTimeoutError::Timeout) => self.periodic(),
             }
         }
@@ -398,7 +409,7 @@ impl App {
         let unknown = Config::unknown_providers(&text);
         if !unknown.is_empty() {
             log::warn(&format!(
-                "config.toml: categorie sconosciute ignorate in [providers]: {}",
+                "config.toml: unknown categories ignored in [providers]: {}",
                 unknown.join(", ")
             ));
         }
@@ -430,7 +441,7 @@ impl App {
                     .is_some_and(|t| now.saturating_sub(t) < LOW_DISK_COOLDOWN_SECS);
                 if !recent {
                     log::warn(&format!(
-                        "spazio libero su {drive} sotto il {threshold}%: pulizia avviata"
+                        "free space on {drive} below {threshold}%: clean started"
                     ));
                     {
                         let mut state = self.state();
@@ -455,7 +466,10 @@ impl App {
         sink: Option<ProgressSink>,
     ) -> Response {
         let denied = |what: &str| Response::Denied {
-            message: format!("{what} richiede un amministratore (esegui come amministratore)"),
+            message: t!(
+                "{what} richiede un amministratore (esegui come amministratore)",
+                "{what} needs an administrator (run as administrator)"
+            ),
         };
         match request {
             Request::Status => {
@@ -477,11 +491,11 @@ impl App {
             },
             Request::SetConfig { config } => {
                 if !caller.is_admin {
-                    return denied("Modificare le impostazioni");
+                    return denied(pick("Modificare le impostazioni", "Changing the settings"));
                 }
                 match config.save(&self.paths.config) {
                     Ok(()) => {
-                        log::event(&format!("impostazioni modificate da {}", caller.name));
+                        log::event(&format!("settings changed by {}", caller.name));
                         let _ = self.events.send(Event::ConfigChanged);
                         Response::Ok
                     }
@@ -495,20 +509,26 @@ impl App {
             },
             Request::Pause { hours } => {
                 if !caller.is_admin {
-                    return denied("Sospendere le pulizie automatiche");
+                    return denied(pick(
+                        "Sospendere le pulizie automatiche",
+                        "Pausing automatic cleans",
+                    ));
                 }
                 let mut state = self.state();
                 state.paused_until = Some(now_unix() + u64::from(hours.clamp(1, 24 * 30)) * 3600);
                 self.save_state(&state);
                 log::event(&format!(
-                    "pulizie automatiche sospese per {hours} ore da {}",
+                    "automatic cleans paused for {hours} hours by {}",
                     caller.name
                 ));
                 Response::Ok
             }
             Request::Resume => {
                 if !caller.is_admin {
-                    return denied("Riprendere le pulizie automatiche");
+                    return denied(pick(
+                        "Riprendere le pulizie automatiche",
+                        "Resuming automatic cleans",
+                    ));
                 }
                 let mut state = self.state();
                 state.paused_until = None;
@@ -520,7 +540,10 @@ impl App {
             Request::Cancel => self.cancel_runs(caller),
             Request::RegistryClean { ids, categories } => {
                 if !caller.is_admin {
-                    return denied("Pulire il registro di sistema (HKLM)");
+                    return denied(pick(
+                        "Pulire il registro di sistema (HKLM)",
+                        "Cleaning the system registry (HKLM)",
+                    ));
                 }
                 match onlyclean_registry::clean_selection(
                     Hive::Hklm,
@@ -530,7 +553,7 @@ impl App {
                 ) {
                     Ok(result) => {
                         log::event(&format!(
-                            "registro HKLM pulito da {}: {} voci rimosse, {} non riuscite, backup {}",
+                            "HKLM registry cleaned by {}: {} entries removed, {} failed, backup {}",
                             caller.name,
                             result.removed.len(),
                             result.failed.len(),
@@ -539,13 +562,19 @@ impl App {
                         Response::RegistryCleaned(result)
                     }
                     Err(e) => Response::Error {
-                        message: format!("backup del registro non riuscito, nessuna modifica: {e}"),
+                        message: t!(
+                            "backup del registro non riuscito, nessuna modifica: {e}",
+                            "registry backup failed, nothing changed: {e}"
+                        ),
                     },
                 }
             }
             Request::RegistryBackups => {
                 if !caller.is_admin {
-                    return denied("Vedere i backup del registro di sistema");
+                    return denied(pick(
+                        "Vedere i backup del registro di sistema",
+                        "Listing the system registry backups",
+                    ));
                 }
                 Response::RegistryBackups {
                     backups: onlyclean_registry::list_backups(&self.paths.backups)
@@ -556,23 +585,29 @@ impl App {
             }
             Request::RegistryRestore { name } => {
                 if !caller.is_admin {
-                    return denied("Ripristinare il registro di sistema");
+                    return denied(pick(
+                        "Ripristinare il registro di sistema",
+                        "Restoring the system registry",
+                    ));
                 }
                 if !is_backup_name(&name) {
                     return Response::Error {
-                        message: format!("nome di backup non valido: {name}"),
+                        message: t!(
+                            "nome di backup non valido: {name}",
+                            "invalid backup name: {name}"
+                        ),
                     };
                 }
                 match onlyclean_registry::restore(&self.paths.backups.join(&name), Hive::Hklm) {
                     Ok(values) => {
                         log::event(&format!(
-                            "registro HKLM ripristinato da {name} ({})",
+                            "HKLM registry restored from {name} ({})",
                             caller.name
                         ));
                         Response::RegistryRestored { values }
                     }
                     Err(e) => Response::Error {
-                        message: format!("ripristino di {name}: {e}"),
+                        message: t!("ripristino di {name}: {e}", "restoring {name}: {e}"),
                     },
                 }
             }
@@ -585,7 +620,11 @@ impl App {
         let runs = self.runs();
         if runs.is_empty() {
             return Response::Error {
-                message: "Nessuna analisi o pulizia in corso.".into(),
+                message: pick(
+                    "Nessuna analisi o pulizia in corso.",
+                    "No scan or clean is running.",
+                )
+                .into(),
             };
         }
         let mut stopped = 0;
@@ -597,12 +636,16 @@ impl App {
         }
         if stopped == 0 {
             return Response::Denied {
-                message: "Annullare una pulizia avviata da altri richiede un amministratore \
-                          (esegui come amministratore)"
-                    .into(),
+                message: pick(
+                    "Annullare una pulizia avviata da altri richiede un amministratore \
+                     (esegui come amministratore)",
+                    "Cancelling a clean started by someone else needs an administrator \
+                     (run as administrator)",
+                )
+                .into(),
             };
         }
-        log::info(&format!("annullamento richiesto da {}", caller.name));
+        log::info(&format!("cancel requested by {}", caller.name));
         Response::Ok
     }
 
@@ -615,7 +658,11 @@ impl App {
     ) -> Response {
         if run.all_users && !caller.is_admin {
             return Response::Denied {
-                message: "Pulire tutti gli utenti richiede un amministratore (esegui come amministratore)".into(),
+                message: pick(
+                    "Pulire tutti gli utenti richiede un amministratore (esegui come amministratore)",
+                    "Cleaning every user needs an administrator (run as administrator)",
+                )
+                .into(),
             };
         }
         let config = self.load_config();
@@ -627,8 +674,9 @@ impl App {
         if !caller.is_admin && !dry_run {
             let skipped = keep_user_cleanable(&mut providers);
             if !skipped.is_empty() {
-                notes.push(format!(
+                notes.push(t!(
                     "Categorie di sistema saltate (richiedono un amministratore): {}.",
+                    "System categories skipped (they need an administrator): {}.",
                     skipped.join(", ")
                 ));
             }
@@ -637,7 +685,7 @@ impl App {
             .into_iter()
             .find(|p| p.sid.as_deref() == Some(caller.sid.as_str()));
         let (target, scope) = if run.all_users {
-            (Target::AllUsers, "tutti gli utenti".to_string())
+            (Target::AllUsers, ALL_USERS_SCOPE.to_string())
         } else {
             match own_profile {
                 Some(p) => (Target::Profiles(vec![p]), caller.name.clone()),

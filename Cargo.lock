@@ -3179,7 +3179,6 @@ dependencies = [
  "onlyclean-i18n",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
  "toml",
 ]
 
@@ -3192,7 +3191,6 @@ dependencies = [
  "onlyclean-core",
  "onlyclean-i18n",
  "tempfile",
- "thiserror 2.0.21",
  "windows-sys 0.61.2",
  "winreg",
 ]
@@ -3213,7 +3211,6 @@ dependencies = [
  "onlyclean-i18n",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
  "windows-sys 0.61.2",
 ]
 

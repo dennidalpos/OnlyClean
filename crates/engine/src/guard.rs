@@ -10,6 +10,7 @@
 //! protected place are caught too.
 
 use crate::context::Profile;
+use onlyclean_i18n::t;
 use std::path::{Path, PathBuf};
 
 pub struct Guard {
@@ -182,8 +183,9 @@ impl Guard {
             if crate::fsx::is_reparse_point(&meta) {
                 let p = literal(&prefix);
                 if !self.relocatable.iter().any(|r| is_same_or_ancestor(&p, r)) {
-                    return Err(format!(
+                    return Err(t!(
                         "{}: il percorso passa per un collegamento ({})",
+                        "{}: the path goes through a link ({})",
                         root.display(),
                         prefix.display()
                     ));
@@ -200,21 +202,31 @@ impl Guard {
         let n = norm(&canonical);
         let display = canonical.display();
         if canonical.parent().is_none() || n.len() <= 3 {
-            return Err(format!(
-                "{display}: la radice di un disco non può essere pulita"
+            return Err(t!(
+                "{display}: la radice di un disco non può essere pulita",
+                "{display}: the root of a drive cannot be cleaned"
             ));
         }
         if !canonical.is_absolute() {
-            return Err(format!("{display}: il percorso deve essere assoluto"));
+            return Err(t!(
+                "{display}: il percorso deve essere assoluto",
+                "{display}: the path must be absolute"
+            ));
         }
         for p in &self.protected {
             if is_same_or_ancestor(&n, p) {
-                return Err(format!("{display}: cartella protetta (contiene o è {p})"));
+                return Err(t!(
+                    "{display}: cartella protetta (contiene o è {p})",
+                    "{display}: protected folder (holds or is {p})"
+                ));
             }
         }
         for s in &self.forbidden_subtrees {
             if is_same_or_ancestor(&n, s) || is_same_or_ancestor(s, &n) {
-                return Err(format!("{display}: area di sistema o sincronizzata ({s})"));
+                return Err(t!(
+                    "{display}: area di sistema o sincronizzata ({s})",
+                    "{display}: system or synced area ({s})"
+                ));
             }
         }
         Ok(canonical)
@@ -301,7 +313,10 @@ mod tests {
         let err = g
             .check_job(&tmp.path().join("link").join("sub").join("Cache"), None)
             .unwrap_err();
-        assert!(err.contains("collegamento"), "{err}");
+        assert!(
+            err.contains("collegamento") || err.contains("link"),
+            "{err}"
+        );
     }
 
     #[test]

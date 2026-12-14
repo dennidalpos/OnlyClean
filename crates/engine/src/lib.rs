@@ -13,6 +13,7 @@ use clean::{Matcher, RunOptions, Ticker, process_root};
 use context::{Profile, expand_template, resolve_wildcards};
 use guard::Guard;
 use onlyclean_core::{Action, CategoryReport, Filter, Kind, ProviderDef, Report, Scope};
+use onlyclean_i18n::{pick, t};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -111,8 +112,11 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
     let mut target = options.target.clone();
     if target == Target::AllUsers && !elevated {
         report.notes.push(
-            "Tutti gli utenti richiede privilegi di amministratore: pulito solo l'utente corrente."
-                .into(),
+            pick(
+                "Tutti gli utenti richiede privilegi di amministratore: pulito solo l'utente corrente.",
+                "All users needs administrator rights: only the current user was cleaned.",
+            )
+            .into(),
         );
         target = Target::CurrentUser;
     }
@@ -152,9 +156,11 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
             continue;
         }
         if skip_while_service_active(provider, options.dry_run, fsx::service_active) {
-            report.notes.push(format!(
+            report.notes.push(t!(
                 "{} saltata: il servizio Windows Update è attivo e potrebbe usare quei file. \
                  Riprova più tardi.",
+                "{} skipped: the Windows Update service is running and may use those files. \
+                 Try again later.",
                 provider.name
             ));
             continue;
@@ -164,11 +170,14 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         // administrator or SYSTEM rights it could be redirected by a link,
         // so there the rule only reports.
         let action = if provider.action == Action::RecycleBin && elevated && !options.dry_run {
-            report.notes.push(format!(
+            report.notes.push(t!(
                 "{}: file solo elencati e lasciati al loro posto, perché dal servizio o con \
                  privilegi di amministratore lo spostamento nel cestino non si esegue. Per \
                  liberare spazio usa l'azione \"elimina\", oppure \"onlyclean clean\" senza \
                  privilegi.",
+                "{}: files only listed and left where they are, because the service and \
+                 administrator rights never move to the recycle bin. To free space use the \
+                 \"delete\" action, or \"onlyclean clean\" without privileges.",
                 provider.name
             ));
             Action::ReportOnly
@@ -212,11 +221,14 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
     }
     if run_opts.cancelled() {
         report.cancelled = true;
-        report.notes.push("Interrotto prima del termine.".into());
+        report
+            .notes
+            .push(pick("Interrotto prima del termine.", "Stopped before the end.").into());
     }
     if !skipped_system.is_empty() {
-        report.notes.push(format!(
+        report.notes.push(t!(
             "Categorie di sistema saltate (servono privilegi di amministratore): {}.",
+            "System categories skipped (they need administrator rights): {}.",
             skipped_system.join(", ")
         ));
     }
@@ -280,7 +292,13 @@ fn recycle_bin(
         cat.roots
             .push("Cestino dell'utente corrente (tutti i dischi)".into());
         let Some((bytes, items)) = fsx::recycle_bin_query() else {
-            return cat.error("impossibile leggere il cestino".into());
+            return cat.error(
+                pick(
+                    "impossibile leggere il cestino",
+                    "cannot read the recycle bin",
+                )
+                .into(),
+            );
         };
         cat.files = items;
         cat.bytes = bytes;
@@ -290,7 +308,10 @@ fn recycle_bin(
                     cat.deleted_files = items;
                     cat.deleted_bytes = bytes;
                 }
-                Err(e) => cat.error(format!("svuotamento cestino: {e}")),
+                Err(e) => cat.error(t!(
+                    "svuotamento cestino: {e}",
+                    "emptying the recycle bin: {e}"
+                )),
             }
         }
         return;
@@ -367,7 +388,12 @@ mod progress_tests {
         assert!(report.cancelled);
         assert_eq!(report.deleted_files(), 0);
         assert!(d1.path().join("a.tmp").exists() && d2.path().join("a.tmp").exists());
-        assert!(report.notes.iter().any(|n| n.contains("Interrotto")));
+        assert!(
+            report
+                .notes
+                .iter()
+                .any(|n| n.contains("Interrotto") || n.contains("Stopped"))
+        );
     }
 
     #[test]
