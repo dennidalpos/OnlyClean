@@ -105,7 +105,8 @@ pub struct Ticker {
     send: ProgressFn,
     count: usize,
     index: Cell<usize>,
-    category: RefCell<String>,
+    /// Id and name of the current category.
+    category: RefCell<(String, String)>,
     /// Totals of the categories already finished.
     done: Cell<(u64, u64, u64, u64)>,
     last: Cell<Instant>,
@@ -117,16 +118,16 @@ impl Ticker {
             send,
             count,
             index: Cell::new(0),
-            category: RefCell::new(String::new()),
+            category: RefCell::new((String::new(), String::new())),
             done: Cell::new((0, 0, 0, 0)),
             last: Cell::new(Instant::now()),
         }
     }
 
     /// A new category starts (`index` is 1-based).
-    pub fn start(&self, index: usize, name: &str) {
+    pub fn start(&self, index: usize, id: &str, name: &str) {
         self.index.set(index);
-        *self.category.borrow_mut() = name.to_string();
+        *self.category.borrow_mut() = (id.to_string(), name.to_string());
         self.emit(&CategoryReport::default());
     }
 
@@ -150,8 +151,10 @@ impl Ticker {
 
     fn emit(&self, cat: &CategoryReport) {
         let (f, b, df, db) = self.done.get();
+        let (category_id, category) = self.category.borrow().clone();
         (self.send)(&Progress {
-            category: self.category.borrow().clone(),
+            category,
+            category_id,
             index: self.index.get(),
             count: self.count,
             files: f + cat.files,
@@ -395,7 +398,7 @@ mod tests {
             Arc::new(move |p: &Progress| sink.lock().unwrap().push(p.clone())),
             2,
         );
-        t.start(1, "a");
+        t.start(1, "a", "a");
         let cat = CategoryReport {
             files: 3,
             bytes: 30,
@@ -403,7 +406,7 @@ mod tests {
         };
         t.tick(&cat); // too soon: not sent
         t.finish(&cat);
-        t.start(2, "b");
+        t.start(2, "b", "b");
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 2);
         assert_eq!(seen[1].category, "b");

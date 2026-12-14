@@ -5,6 +5,7 @@
 //! written readably, everything else as `hex(type):` bytes.
 
 use onlyclean_core::Hive;
+use onlyclean_i18n::t;
 
 const HEADER: &str = "Windows Registry Editor Version 5.00";
 const REG_SZ: u32 = 1;
@@ -115,7 +116,7 @@ pub fn encode(text: &str) -> Vec<u8> {
 pub fn decode(bytes: &[u8]) -> Result<String, String> {
     if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
         if !rest.len().is_multiple_of(2) {
-            return Err("file UTF-16 troncato".into());
+            return Err(t!("file UTF-16 troncato", "truncated UTF-16 file"));
         }
         let units: Vec<u16> = rest
             .as_chunks::<2>()
@@ -139,20 +140,27 @@ fn quoted(s: &str) -> Result<(String, &str), String> {
         match c {
             '\\' => match chars.next() {
                 Some((_, e @ ('\\' | '"'))) => out.push(e),
-                other => return Err(format!("escape non valido: {other:?}")),
+                other => {
+                    return Err(t!(
+                        "escape non valido: {other:?}",
+                        "invalid escape: {other:?}"
+                    ));
+                }
             },
             '"' => return Ok((out, &s[i + 1..])),
             c => out.push(c),
         }
     }
-    Err("virgolette non chiuse".into())
+    Err(t!("virgolette non chiuse", "unclosed quotes"))
 }
 
 fn parse_hex(s: &str) -> Result<Vec<u8>, String> {
     s.split(',')
         .map(str::trim)
         .filter(|b| !b.is_empty())
-        .map(|b| u8::from_str_radix(b, 16).map_err(|_| format!("byte non valido: {b}")))
+        .map(|b| {
+            u8::from_str_radix(b, 16).map_err(|_| t!("byte non valido: {b}", "invalid byte: {b}"))
+        })
         .collect()
 }
 
@@ -162,7 +170,7 @@ fn parse_value(line: &str) -> Result<Value, String> {
     } else if let Some(rest) = line.strip_prefix('"') {
         quoted(rest)?
     } else {
-        return Err(format!("riga non valida: {line}"));
+        return Err(t!("riga non valida: {line}", "invalid line: {line}"));
     };
     let data = rest
         .trim_start()
@@ -172,26 +180,34 @@ fn parse_value(line: &str) -> Result<Value, String> {
     let (vtype, bytes) = if let Some(s) = data.strip_prefix('"') {
         let (text, tail) = quoted(s)?;
         if !tail.trim().is_empty() {
-            return Err(format!("testo dopo la stringa: {line}"));
+            return Err(t!(
+                "testo dopo la stringa: {line}",
+                "text after the string: {line}"
+            ));
         }
         let mut bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
         bytes.extend_from_slice(&[0, 0]);
         (REG_SZ, bytes)
     } else if let Some(n) = data.strip_prefix("dword:") {
-        let n = u32::from_str_radix(n.trim(), 16).map_err(|_| format!("dword non valido: {n}"))?;
+        let n = u32::from_str_radix(n.trim(), 16)
+            .map_err(|_| t!("dword non valido: {n}", "invalid dword: {n}"))?;
         (REG_DWORD, n.to_le_bytes().to_vec())
     } else if let Some(h) = data.strip_prefix("hex:") {
         (REG_BINARY, parse_hex(h)?)
     } else if let Some(h) = data.strip_prefix("hex(") {
         let (t, bytes) = h
             .split_once("):")
-            .ok_or_else(|| format!("tipo non valido: {line}"))?;
-        let t = u32::from_str_radix(t, 16).map_err(|_| format!("tipo non valido: {t}"))?;
+            .ok_or_else(|| t!("tipo non valido: {line}", "invalid type: {line}"))?;
+        let t = u32::from_str_radix(t, 16)
+            .map_err(|_| t!("tipo non valido: {t}", "invalid type: {t}"))?;
         (t, parse_hex(bytes)?)
     } else if data == "-" {
-        return Err("le cancellazioni (=-) non sono supportate".into());
+        return Err(t!(
+            "le cancellazioni (=-) non sono supportate",
+            "deletions (=-) are not supported"
+        ));
     } else {
-        return Err(format!("dato non valido: {line}"));
+        return Err(t!("dato non valido: {line}", "invalid data: {line}"));
     };
     Ok(Value { name, vtype, bytes })
 }
@@ -200,20 +216,28 @@ fn parse_section(line: &str) -> Result<Section, String> {
     let inner = line
         .strip_prefix('[')
         .and_then(|l| l.strip_suffix(']'))
-        .ok_or_else(|| format!("sezione non valida: {line}"))?;
+        .ok_or_else(|| t!("sezione non valida: {line}", "invalid section: {line}"))?;
     if inner.starts_with('-') {
-        return Err("le cancellazioni di chiavi non sono supportate".into());
+        return Err(t!(
+            "le cancellazioni di chiavi non sono supportate",
+            "key deletions are not supported"
+        ));
     }
     let (root, path) = inner
         .split_once('\\')
-        .ok_or_else(|| format!("chiave non valida: {inner}"))?;
+        .ok_or_else(|| t!("chiave non valida: {inner}", "invalid key: {inner}"))?;
     let hive = match root {
         "HKEY_LOCAL_MACHINE" => Hive::Hklm,
         "HKEY_CURRENT_USER" => Hive::Hkcu,
-        other => return Err(format!("radice non supportata: {other}")),
+        other => {
+            return Err(t!(
+                "radice non supportata: {other}",
+                "unsupported root: {other}"
+            ));
+        }
     };
     if path.split('\\').any(str::is_empty) {
-        return Err(format!("chiave non valida: {inner}"));
+        return Err(t!("chiave non valida: {inner}", "invalid key: {inner}"));
     }
     Ok(Section {
         hive,
@@ -249,7 +273,7 @@ pub fn parse(text: &str) -> Result<Vec<Section>, String> {
     let mut lines = lines.into_iter().map(|l| l.trim().to_string());
     match lines.find(|l| !l.is_empty()) {
         Some(h) if h == HEADER => {}
-        _ => return Err("intestazione .reg mancante".into()),
+        _ => return Err(t!("intestazione .reg mancante", "missing .reg header")),
     }
     let mut sections: Vec<Section> = Vec::new();
     for line in lines {

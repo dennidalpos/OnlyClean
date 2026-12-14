@@ -33,16 +33,22 @@ pub enum Trigger {
 }
 
 impl Trigger {
+    /// Name shown to the user, in the current language.
     pub fn label(self) -> &'static str {
+        use onlyclean_i18n::pick;
         match self {
-            Trigger::Boot => "avvio",
-            Trigger::Logon => "accesso utente",
-            Trigger::Schedule => "pianificata",
-            Trigger::LowDisk => "poco spazio",
-            Trigger::Manual => "manuale",
+            Trigger::Boot => pick("avvio", "startup"),
+            Trigger::Logon => pick("accesso utente", "user sign-in"),
+            Trigger::Schedule => pick("pianificata", "scheduled"),
+            Trigger::LowDisk => pick("poco spazio", "low disk space"),
+            Trigger::Manual => pick("manuale", "manual"),
         }
     }
 }
+
+/// [`RunSummary::scope`] of a run for every user and the system categories.
+/// Stored as is in the history (older lines have it too), shown translated.
+pub const ALL_USERS_SCOPE: &str = "tutti gli utenti";
 
 /// One line of the history.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,7 +58,7 @@ pub struct RunSummary {
     pub duration_ms: u64,
     pub trigger: Trigger,
     pub dry_run: bool,
-    /// Who it ran for: "tutti gli utenti", a user name, ...
+    /// Who it ran for: [`ALL_USERS_SCOPE`], a user name, ...
     pub scope: String,
     pub files: u64,
     pub bytes: u64,
@@ -66,6 +72,15 @@ pub struct RunSummary {
 }
 
 impl RunSummary {
+    /// [`Self::scope`] for display, in the current language.
+    pub fn scope_label(&self) -> &str {
+        if self.scope == ALL_USERS_SCOPE {
+            onlyclean_i18n::pick(ALL_USERS_SCOPE, "all users")
+        } else {
+            &self.scope
+        }
+    }
+
     pub fn from_report(
         report: &Report,
         started: u64,

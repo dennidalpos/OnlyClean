@@ -1,3 +1,4 @@
+use onlyclean_i18n::t;
 use serde::{Deserialize, Serialize};
 
 /// Result of one category, for a scan (preview) or a clean.
@@ -93,8 +94,12 @@ pub struct Report {
 /// Where a running scan or clean is, sent while it runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progress {
-    /// Name of the category being processed.
+    /// Name of the category being processed, in the service's language.
     pub category: String,
+    /// Its id, so a client can show the name in its own language. Missing
+    /// from older services.
+    #[serde(default)]
+    pub category_id: String,
     /// 1-based position of that category, out of `count`.
     pub index: usize,
     pub count: usize,
@@ -114,20 +119,26 @@ impl Progress {
         (self.index.saturating_sub(1) as f32 / self.count as f32).clamp(0.0, 1.0)
     }
 
-    /// One line for a status bar: "Cache dei browser (3/9): 1234 file, 5.6 MB".
+    /// One line for a status bar, in the current language: "Firefox
+    /// cache (3/9): 1234 files, 5.6 MB".
     pub fn line(&self, dry_run: bool) -> String {
+        let files = self.files;
+        let bytes = format_bytes(self.bytes);
         let amount = if dry_run || self.deleted_files == 0 && self.deleted_bytes == 0 {
-            format!("{} file, {}", self.files, format_bytes(self.bytes))
+            t!("{files} file, {bytes}", "{files} files, {bytes}")
         } else {
-            format!(
-                "liberati {} ({} file)",
-                format_bytes(self.deleted_bytes),
-                self.deleted_files
+            let freed = format_bytes(self.deleted_bytes);
+            let deleted = self.deleted_files;
+            t!(
+                "liberati {freed} ({deleted} file)",
+                "freed {freed} ({deleted} files)"
             )
         };
         format!(
             "{} ({}/{}): {amount}",
-            self.category, self.index, self.count
+            crate::provider::category_name(&self.category_id, &self.category),
+            self.index,
+            self.count
         )
     }
 }

@@ -28,13 +28,15 @@ impl RegCategory {
         RegCategory::Mru,
     ];
 
+    /// Name shown to the user, in the current language.
     pub fn label(self) -> &'static str {
+        use onlyclean_i18n::pick;
         match self {
-            RegCategory::Uninstall => "Disinstallazioni orfane",
+            RegCategory::Uninstall => pick("Disinstallazioni orfane", "Orphaned uninstall entries"),
             RegCategory::AppPaths => "App Paths",
             RegCategory::SharedDlls => "SharedDLLs",
-            RegCategory::FileAssoc => "Associazioni di file",
-            RegCategory::Mru => "Cronologia recenti (MRU)",
+            RegCategory::FileAssoc => pick("Associazioni di file", "File associations"),
+            RegCategory::Mru => pick("Cronologia recenti (MRU)", "Recent items history (MRU)"),
         }
     }
 

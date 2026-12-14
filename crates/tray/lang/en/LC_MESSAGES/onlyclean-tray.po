@@ -1,5 +1,5 @@
-# English strings of the OnlyClean tray. The source strings (msgid) are the
-# Italian ones written with @tr(...) in ui/main.slint.
+# English strings of the OnlyClean tray window. The source strings (msgid)
+# are the Italian ones written with @tr(...) in ui/main.slint.
 msgid ""
 msgstr ""
 "Project-Id-Version: onlyclean-tray\n"
@@ -9,5 +9,296 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "Apri OnlyClean"
+msgstr "Open OnlyClean"
+
+msgid "Pulizia in corso..."
+msgstr "Cleaning..."
+
+msgid "Analisi in corso..."
+msgstr "Scanning..."
+
+msgid "Pulisci ora"
+msgstr "Clean now"
+
+msgid "Analizza"
+msgstr "Scan"
+
+msgid "Annulla l'operazione in corso"
+msgstr "Cancel the running operation"
+
+msgid "Annulla la pulizia in corso"
+msgstr "Cancel the running clean"
+
+msgid "Riprendi le pulizie automatiche"
+msgstr "Resume automatic cleans"
+
+msgid "Pausa per 24 ore"
+msgstr "Pause for 24 hours"
+
+msgid "Esci"
+msgstr "Exit"
+
+msgid "Panoramica"
+msgstr "Overview"
+
+msgid "Servizio"
+msgstr "Service"
+
+msgid "Il servizio OnlyClean non risponde. Le pulizie automatiche e quelle avviate da qui passano dal servizio: controlla che sia installato e avviato."
+msgstr "The OnlyClean service does not answer. Automatic cleans and those started here go through the service: check that it is installed and running."
+
+msgid "Pulizia"
+msgstr "Cleaning"
+
+msgid "Sei amministratore: puoi pulire anche le categorie di sistema e i profili di tutti gli utenti."
+msgstr "You are an administrator: you can also clean the system categories and every user's profile."
+
+msgid "Puoi pulire il tuo profilo. Le categorie di sistema e gli altri utenti richiedono un amministratore."
+msgstr "You can clean your own profile. The system categories and other users need an administrator."
+
+msgid "Tutti gli utenti e categorie di sistema"
+msgstr "All users and system categories"
+
+msgid "Annulla la pulizia in corso (amministratore)"
+msgstr "Cancel the running clean (administrator)"
+
+msgid "Pulizie automatiche"
+msgstr "Automatic cleans"
+
+msgid "Riprendi"
+msgstr "Resume"
+
+msgid "Aggiorna"
+msgstr "Refresh"
+
+msgid "Mettere in pausa o riprendere richiede un amministratore: verrà chiesta la conferma di Windows (UAC)."
+msgstr "Pausing or resuming needs an administrator: Windows will ask for confirmation (UAC)."
+
+msgid "Livelli e categorie"
+msgstr "Levels and categories"
+
+msgid "Livello"
+msgstr "Level"
+
+msgid "Livello di pulizia"
+msgstr "Cleaning level"
+
+msgid "Leggero"
+msgstr "Light"
+
+msgid "Standard"
+msgstr "Standard"
+
+msgid "Profondo"
+msgstr "Deep"
+
+msgid "Usa solo il livello"
+msgstr "Use the level only"
+
+msgid "Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata con •)."
+msgstr "Categories follow the level; a box changed by hand stays that way until you go back to the level only (marked with •)."
+
+msgid "File in uso: eliminali al prossimo riavvio invece di saltarli"
+msgstr "Files in use: delete them at the next restart instead of skipping them"
+
+msgid "Pianificazione"
+msgstr "Schedule"
+
+msgid "Quando pulire automaticamente"
+msgstr "When to clean automatically"
+
+msgid "All'avvio di Windows (tutti gli utenti e categorie di sistema)"
+msgstr "At Windows startup (all users and system categories)"
+
+msgid "All'accesso di ogni utente (solo il suo profilo)"
+msgstr "When each user signs in (only their profile)"
+
+msgid "Ogni"
+msgstr "Every"
+
+msgid "Intervallo in ore"
+msgstr "Interval in hours"
+
+msgid "ore"
+msgstr "hours"
+
+msgid "Quando lo spazio libero sul disco di sistema scende sotto il"
+msgstr "When free space on the system drive falls below"
+
+msgid "Soglia di spazio libero in percentuale"
+msgstr "Free space threshold in percent"
+
+msgid "Con poco spazio la pulizia parte al massimo ogni 6 ore."
+msgstr "With low disk space, cleaning starts at most every 6 hours."
+
+msgid "Cartelle personalizzate"
+msgstr "Custom folders"
+
+msgid "Nuova"
+msgstr "New"
+
+msgid "Elimina"
+msgstr "Delete"
+
+msgid "Nome"
+msgstr "Name"
+
+msgid "Cartella (ammessi %VAR% e segmenti *)"
+msgstr "Folder (%VAR% and * segments allowed)"
+
+msgid "Cartella"
+msgstr "Folder"
+
+msgid "Includi (modelli separati da virgola, vuoto = tutti)"
+msgstr "Include (comma-separated patterns, empty = all)"
+
+msgid "Includi"
+msgstr "Include"
+
+msgid "Escludi"
+msgstr "Exclude"
+
+msgid "Età minima (giorni)"
+msgstr "Minimum age (days)"
+
+msgid "Età minima in giorni"
+msgstr "Minimum age in days"
+
+msgid "Dimensione minima (KB)"
+msgstr "Minimum size (KB)"
+
+msgid "Dimensione minima in KB"
+msgstr "Minimum size in KB"
+
+msgid "Azione"
+msgstr "Action"
+
+msgid "Sposta nel cestino"
+msgstr "Move to recycle bin"
+
+msgid "Solo elenco (non tocca i file)"
+msgstr "List only (files untouched)"
+
+msgid "Le pulizie del servizio (automatiche e \"Pulisci ora\") non spostano nel cestino: elencano i file e li lasciano dove sono. Il cestino funziona solo con \"onlyclean clean\" da un prompt senza privilegi. Per liberare spazio scegli \"Elimina\"."
+msgstr "The service's cleans (automatic and \"Clean now\") do not move to the recycle bin: they list the files and leave them where they are. The recycle bin works only with \"onlyclean clean\" from a prompt without privileges. To free space choose \"Delete\"."
+
+msgid "Attiva"
+msgstr "Enabled"
+
+msgid "Anche le sottocartelle"
+msgstr "Subfolders too"
+
+msgid "Rimuovi le sottocartelle rimaste vuote"
+msgstr "Remove subfolders left empty"
+
+msgid "Percorso fisso: anche gli utenti standard possono pulirla"
+msgstr "Fixed path: standard users may clean it too"
+
+msgid "Aggiorna regola"
+msgstr "Update rule"
+
+msgid "Aggiungi regola"
+msgstr "Add rule"
+
+msgid "Prova regola"
+msgstr "Test rule"
+
+msgid "La prova elenca i file che corrispondono, con i tuoi permessi e senza eliminare nulla. Le regole valgono dopo \"Salva impostazioni\"."
+msgstr "The test lists the matching files, with your permissions and without deleting anything. Rules apply after \"Save settings\"."
+
+msgid "Anteprima"
+msgstr "Preview"
+
+msgid "Categoria"
+msgstr "Category"
+
+msgid "File"
+msgstr "Files"
+
+msgid "Dimensione"
+msgstr "Size"
+
+msgid "Eliminati"
+msgstr "Deleted"
+
+msgid "In uso"
+msgstr "In use"
+
+msgid "Errori"
+msgstr "Errors"
+
+msgid "File più grandi della categoria selezionata"
+msgstr "Largest files of the selected category"
+
+msgid "Storico"
+msgstr "History"
+
+msgid "Quando"
+msgstr "When"
+
+msgid "Motivo"
+msgstr "Reason"
+
+msgid "Per"
+msgstr "For"
+
+msgid "Liberati"
+msgstr "Freed"
+
+msgid "Registro"
+msgstr "Registry"
+
+msgid "Solo a richiesta: voci lasciate da programmi disinstallati, collegamenti a programmi che non esistono più e cronologia dei file recenti. Prima di ogni modifica viene salvato un backup .reg, ripristinabile da qui. Le voci HKLM richiedono un amministratore (UAC)."
+msgstr "On demand only: entries left by uninstalled programs, links to programs that no longer exist and the history of recent files. A .reg backup is saved before every change and can be restored from here. HKLM entries need an administrator (UAC)."
+
+msgid "Analizza il registro"
+msgstr "Scan the registry"
+
+msgid "Seleziona tutto"
+msgstr "Select all"
+
+msgid "Deseleziona tutto"
+msgstr "Deselect all"
+
+msgid "Rimuovi le voci selezionate"
+msgstr "Remove the selected entries"
+
+msgid "Conferma: backup e rimozione di {} voci"
+msgstr "Confirm: back up and remove {} entries"
+
+msgid "Annulla"
+msgstr "Cancel"
+
+msgid "Backup (dal più recente)"
+msgstr "Backups (newest first)"
+
+msgid "Ripristina il backup selezionato"
+msgstr "Restore the selected backup"
+
 msgid "Informazioni"
 msgstr "About"
+
+msgid "Lingua"
+msgstr "Language"
+
+msgid "Automatica (come Windows)"
+msgstr "Automatic (as Windows)"
+
+msgid "Pulizia di file temporanei e cache di Windows."
+msgstr "Cleans Windows temporary files and caches."
+
+msgid "Licenza MIT. Copyright (c) 2026 Danny Perondi."
+msgstr "MIT license. Copyright (c) 2026 Danny Perondi."
+
+msgid "Interfaccia realizzata con Slint (licenza royalty-free):"
+msgstr "Interface built with Slint (royalty-free license):"
+
+msgid "Annulla modifiche"
+msgstr "Discard changes"
+
+msgid "Salva impostazioni"
+msgstr "Save settings"
+
+msgid "Salva impostazioni (amministratore)"
+msgstr "Save settings (administrator)"

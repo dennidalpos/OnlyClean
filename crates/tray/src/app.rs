@@ -10,6 +10,7 @@ use onlyclean_core::{
     RegCleanResult, RegEntry, Report, Scope, builtin_providers, is_per_user_template,
 };
 use onlyclean_engine::{Options, Target, fsx};
+use onlyclean_i18n::{pick, t};
 use onlyclean_ipc::{
     IpcError, PROTOCOL_VERSION, Request, Response, RunRequest, RunSummary, Status,
 };
@@ -104,7 +105,14 @@ pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformEr
     tray.set_image(icon_image(32));
     win.set_app_icon(icon_image(64));
     win.set_version(env!("CARGO_PKG_VERSION").into());
-    win.set_message("Connessione al servizio...".into());
+    let pref = onlyclean_i18n::user_pref();
+    win.set_language(
+        onlyclean_i18n::Pref::ALL
+            .iter()
+            .position(|p| *p == pref)
+            .unwrap_or(0) as i32,
+    );
+    win.set_message(pick("Connessione al servizio...", "Connecting to the service...").into());
 
     connect_tray(&tray);
     connect_window(&win);
@@ -186,7 +194,7 @@ fn connect_window(win: &MainWindow) {
         with_app(|app| {
             app.work = app.saved.clone();
             app.push_config();
-            app.say("Modifiche annullate.", false);
+            app.say(pick("Modifiche annullate.", "Changes discarded."), false);
         })
     });
     win.on_level_changed(|i| {
@@ -238,6 +246,7 @@ fn connect_window(win: &MainWindow) {
     win.on_reg_clean(|| with_app(App::reg_clean));
     win.on_reg_confirm_cancel(|| with_app(|app| app.win.set_reg_confirm(false)));
     win.on_reg_restore(|i| with_app(move |app| app.reg_restore(i)));
+    win.on_language_changed(|i| with_app(move |app| app.change_language(i)));
 }
 
 fn items(texts: impl IntoIterator<Item = String>) -> ModelRc<StandardListViewItem> {
@@ -255,10 +264,10 @@ fn rows(rows: Vec<Vec<String>>) -> ModelRc<ModelRc<StandardListViewItem>> {
 
 fn level_label(level: Option<Level>) -> &'static str {
     match level {
-        Some(Level::Light) => "da Leggero",
-        Some(Level::Standard) => "da Standard",
-        Some(Level::Deep) => "da Profondo",
-        None => "solo a mano",
+        Some(Level::Light) => pick("da Leggero", "from Light"),
+        Some(Level::Standard) => pick("da Standard", "from Standard"),
+        Some(Level::Deep) => pick("da Profondo", "from Deep"),
+        None => pick("solo a mano", "by hand only"),
     }
 }
 
@@ -318,16 +327,22 @@ fn machine_clean_outcome(r: &RegCleanResult) -> Result<Option<String>, String> {
     let skipped = if r.skipped.is_empty() {
         String::new()
     } else {
-        format!(", {} non più proposte", r.skipped.len())
+        t!(
+            ", {} non più proposte",
+            ", {} no longer proposed",
+            r.skipped.len()
+        )
     };
     if r.failed.is_empty() {
-        return Ok(Some(format!(
+        return Ok(Some(t!(
             "Registro di sistema: {} voci rimosse{skipped}{backup}.",
+            "System registry: {} entries removed{skipped}{backup}.",
             r.removed.len()
         )));
     }
-    Err(format!(
+    Err(t!(
         "registro di sistema: {} voci rimosse, {} non rimosse ({}){backup}",
+        "system registry: {} entries removed, {} not removed ({}){backup}",
         r.removed.len(),
         r.failed.len(),
         r.failed
@@ -345,16 +360,24 @@ fn elevated_clean_outcome(
     backup: Option<&RegBackup>,
 ) -> Result<Option<String>, String> {
     match (result, backup) {
-        (Ok(()), Some(b)) => Ok(Some(format!(
+        (Ok(()), Some(b)) => Ok(Some(t!(
             "Registro di sistema: {} voci rimosse, backup {}.",
-            b.entries, b.name
+            "System registry: {} entries removed, backup {}.",
+            b.entries,
+            b.name
         ))),
         (Ok(()), None) => Ok(Some(
-            "Registro di sistema: nessuna voce rimossa (non più proposte).".into(),
+            pick(
+                "Registro di sistema: nessuna voce rimossa (non più proposte).",
+                "System registry: no entry removed (no longer proposed).",
+            )
+            .into(),
         )),
-        (Err(e), Some(b)) => Err(format!(
+        (Err(e), Some(b)) => Err(t!(
             "{e}. Backup {} con {} voci: quelle non rimosse restano nell'elenco",
-            b.name, b.entries
+            "{e}. Backup {} with {} entries: those not removed stay in the list",
+            b.name,
+            b.entries
         )),
         (Err(e), None) => Err(e),
     }
@@ -362,8 +385,15 @@ fn elevated_clean_outcome(
 
 fn ipc_error(e: &IpcError) -> String {
     match e {
-        IpcError::NotRunning => "Il servizio OnlyClean non è in esecuzione.".into(),
-        other => format!("Servizio OnlyClean: {other}."),
+        IpcError::NotRunning => pick(
+            "Il servizio OnlyClean non è in esecuzione.",
+            "The OnlyClean service is not running.",
+        )
+        .into(),
+        other => t!(
+            "Servizio OnlyClean: {other}.",
+            "OnlyClean service: {other}."
+        ),
     }
 }
 
@@ -371,6 +401,36 @@ impl App {
     fn say(&self, text: &str, error: bool) {
         self.win.set_message(text.into());
         self.win.set_message_is_error(error);
+    }
+
+    /// The user picked a language in the About tab: store it (HKCU) and
+    /// show everything again in it, without a restart.
+    fn change_language(&mut self, index: i32) {
+        let pref = usize::try_from(index)
+            .ok()
+            .and_then(|i| onlyclean_i18n::Pref::ALL.get(i).copied())
+            .unwrap_or_default();
+        let saved = onlyclean_i18n::set_user_pref(pref);
+        apply_lang(onlyclean_i18n::resolve(
+            onlyclean_i18n::env_override().as_deref(),
+            pref,
+            onlyclean_i18n::windows_lang(),
+        ));
+        self.push_config();
+        if let Some(report) = self.report.clone() {
+            self.push_report(report);
+        }
+        if !self.reg_entries.is_empty() && !self.win.get_reg_confirm() {
+            self.reg_scan();
+        }
+        self.refresh();
+        match saved {
+            Ok(()) => self.say("", false),
+            Err(e) => self.say(
+                &t!("Lingua non salvata: {e}", "Language not saved: {e}"),
+                true,
+            ),
+        }
     }
 
     fn is_admin(&self) -> bool {
@@ -402,8 +462,9 @@ impl App {
             |app, (status, config, history, drive, space)| {
                 app.refreshing = false;
                 app.win.set_free_space(match space {
-                    Some((free, total)) => format!(
+                    Some((free, total)) => t!(
                         "Spazio libero sul disco {drive} {} di {}",
+                        "Free space on drive {drive} {} of {}",
                         format_bytes(free),
                         format_bytes(total)
                     )
@@ -412,7 +473,10 @@ impl App {
                 });
                 match status {
                     Ok(Response::Status(s)) => app.on_status(s),
-                    Ok(other) => app.on_disconnected(format!("Risposta inattesa: {other:?}")),
+                    Ok(other) => app.on_disconnected(t!(
+                        "Risposta inattesa: {other:?}",
+                        "Unexpected answer: {other:?}"
+                    )),
                     Err(e) => app.on_disconnected(ipc_error(&e)),
                 }
                 if let Ok(Response::Config { config }) = config
@@ -440,11 +504,16 @@ impl App {
         self.tray.set_busy(false);
         self.win
             .set_status_facts(ModelRc::new(VecModel::from(vec![Fact {
-                label: "Stato".into(),
+                label: pick("Stato", "Status").into(),
                 value: why.clone().into(),
             }])));
-        self.tray
-            .set_tip("OnlyClean: servizio non raggiungibile".into());
+        self.tray.set_tip(
+            pick(
+                "OnlyClean: servizio non raggiungibile",
+                "OnlyClean: service not reachable",
+            )
+            .into(),
+        );
         self.say(&why, true);
     }
 
@@ -454,42 +523,54 @@ impl App {
             value: value.into(),
         };
         let mut facts = vec![
-            fact("Stato", format!("in esecuzione, versione {}", s.version)),
             fact(
-                "Utente",
+                pick("Stato", "Status"),
+                t!(
+                    "in esecuzione, versione {}",
+                    "running, version {}",
+                    s.version
+                ),
+            ),
+            fact(
+                pick("Utente", "User"),
                 format!(
                     "{}{}",
                     s.caller,
                     if s.caller_is_admin {
-                        " (amministratore)"
+                        pick(" (amministratore)", " (administrator)")
                     } else {
                         ""
                     }
                 ),
             ),
             fact(
-                "Pulizia in corso",
-                if s.busy { "sì" } else { "no" }.to_string(),
+                pick("Pulizia in corso", "Clean running"),
+                if s.busy { pick("sì", "yes") } else { "no" }.to_string(),
             ),
             fact(
-                "Pulizie automatiche",
+                pick("Pulizie automatiche", "Automatic cleans"),
                 match s.paused_until {
-                    Some(t) => format!("in pausa fino al {}", win::local_time(t)),
-                    None => "attive".into(),
+                    Some(t) => t!("in pausa fino al {}", "paused until {}", win::local_time(t)),
+                    None => pick("attive", "on").into(),
                 },
             ),
         ];
         let last = s.last_run.as_ref().map(run_line);
         facts.push(fact(
-            "Ultima pulizia",
-            last.clone().unwrap_or_else(|| "nessuna".into()),
+            pick("Ultima pulizia", "Last clean"),
+            last.clone()
+                .unwrap_or_else(|| pick("nessuna", "none").into()),
         ));
-        facts.push(fact("Configurazione", s.config_path.clone()));
+        facts.push(fact(
+            pick("Configurazione", "Configuration"),
+            s.config_path.clone(),
+        ));
         if s.protocol != PROTOCOL_VERSION {
             facts.push(fact(
-                "Attenzione",
-                format!(
+                pick("Attenzione", "Warning"),
+                t!(
                     "protocollo del servizio {} diverso da quello della tray {PROTOCOL_VERSION}: aggiorna OnlyClean",
+                    "service protocol {} differs from the tray's {PROTOCOL_VERSION}: update OnlyClean",
                     s.protocol
                 ),
             ));
@@ -503,9 +584,14 @@ impl App {
         self.tray.set_busy(s.busy);
         self.tray.set_paused(s.paused_until.is_some());
         let tip = match (&s.paused_until, &s.last_run) {
-            (Some(_), _) => "OnlyClean: pulizie automatiche in pausa".to_string(),
-            (None, Some(r)) => format!(
+            (Some(_), _) => pick(
+                "OnlyClean: pulizie automatiche in pausa",
+                "OnlyClean: automatic cleans paused",
+            )
+            .to_string(),
+            (None, Some(r)) => t!(
                 "OnlyClean: ultima pulizia {}, liberati {}",
+                "OnlyClean: last clean {}, freed {}",
                 win::local_time(r.started),
                 format_bytes(r.deleted_bytes)
             ),
@@ -526,13 +612,18 @@ impl App {
             && !r.dry_run
         {
             win::toast(
-                &format!("Pulizia completata ({})", r.trigger.label()),
-                &format!(
+                &t!(
+                    "Pulizia completata ({})",
+                    "Clean completed ({})",
+                    r.trigger.label()
+                ),
+                &t!(
                     "Liberati {} in {} file{}",
+                    "Freed {} in {} files{}",
                     format_bytes(r.deleted_bytes),
                     r.deleted_files,
                     if r.locked_files > 0 {
-                        format!(", {} in uso", r.locked_files)
+                        t!(", {} in uso", ", {} in use", r.locked_files)
                     } else {
                         String::new()
                     }
@@ -551,11 +642,11 @@ impl App {
                     vec![
                         win::local_time(r.started),
                         if r.cancelled {
-                            format!("{} (annullata)", r.trigger.label())
+                            t!("{} (annullata)", "{} (cancelled)", r.trigger.label())
                         } else {
                             r.trigger.label().to_string()
                         },
-                        r.scope.clone(),
+                        r.scope_label().to_string(),
                         format_bytes(r.deleted_bytes),
                         r.deleted_files.to_string(),
                         r.errors.to_string(),
@@ -578,8 +669,8 @@ impl App {
 
     fn run_scan(&mut self) {
         let request = Request::Scan(self.run_request());
-        self.say("Analisi in corso...", false);
-        self.start_running("Analisi");
+        self.say(pick("Analisi in corso...", "Scanning..."), false);
+        self.start_running(pick("Analisi in corso...", "Scanning..."));
         spawn(
             self,
             move || call_streaming(&request, true),
@@ -592,9 +683,9 @@ impl App {
 
     fn run_clean(&mut self) {
         let request = Request::Clean(self.run_request());
-        self.say("Pulizia in corso...", false);
+        self.say(pick("Pulizia in corso...", "Cleaning..."), false);
         self.tray.set_busy(true);
-        self.start_running("Pulizia");
+        self.start_running(pick("Pulizia in corso...", "Cleaning..."));
         spawn(
             self,
             move || call_streaming(&request, false),
@@ -612,7 +703,7 @@ impl App {
         self.win.set_running(true);
         self.tray.set_running(true);
         self.win.set_run_progress(0.0);
-        self.win.set_run_text(format!("{label} in corso...").into());
+        self.win.set_run_text(label.into());
     }
 
     fn stop_running(&mut self) {
@@ -632,17 +723,26 @@ impl App {
     /// Stops the scan or clean started from this window: our own run, so no
     /// administrator is needed.
     fn cancel_own(&mut self) {
-        self.win.set_run_text("Annullamento in corso...".into());
+        self.win
+            .set_run_text(pick("Annullamento in corso...", "Cancelling...").into());
         std::thread::spawn(|| {
             let message = match onlyclean_ipc::call(&Request::Cancel) {
                 Ok(Response::Ok) => None,
                 Ok(Response::Denied { message } | Response::Error { message }) => Some(message),
-                Ok(other) => Some(format!("risposta inattesa: {other:?}")),
+                Ok(other) => Some(t!(
+                    "risposta inattesa: {other:?}",
+                    "unexpected answer: {other:?}"
+                )),
                 Err(e) => Some(ipc_error(&e)),
             };
             if let Some(m) = message {
                 let _ = slint::invoke_from_event_loop(move || {
-                    with_app(move |app| app.say(&format!("Annullamento non riuscito: {m}"), true))
+                    with_app(move |app| {
+                        app.say(
+                            &t!("Annullamento non riuscito: {m}", "Cancel failed: {m}"),
+                            true,
+                        )
+                    })
                 });
             }
         });
@@ -661,39 +761,37 @@ impl App {
     fn on_run_result(&mut self, result: Result<Response, IpcError>, scan: bool) {
         match result {
             Ok(Response::Report(report)) if report.cancelled => {
-                self.say(
-                    &format!(
-                        "{} annullata: {}.",
-                        if scan { "Analisi" } else { "Pulizia" },
-                        if scan {
-                            format!(
-                                "trovati {} in {} file fino a quel momento",
-                                format_bytes(report.total_bytes()),
-                                report.total_files()
-                            )
-                        } else {
-                            format!(
-                                "liberati {} in {} file prima dell'interruzione",
-                                format_bytes(report.deleted_bytes()),
-                                report.deleted_files()
-                            )
-                        }
-                    ),
-                    false,
-                );
+                let text = if scan {
+                    t!(
+                        "Analisi annullata: trovati {} in {} file fino a quel momento.",
+                        "Scan cancelled: found {} in {} files up to then.",
+                        format_bytes(report.total_bytes()),
+                        report.total_files()
+                    )
+                } else {
+                    t!(
+                        "Pulizia annullata: liberati {} in {} file prima dell'interruzione.",
+                        "Clean cancelled: freed {} in {} files before stopping.",
+                        format_bytes(report.deleted_bytes()),
+                        report.deleted_files()
+                    )
+                };
+                self.say(&text, false);
                 self.push_report(report);
             }
             Ok(Response::Report(report)) => {
                 self.say(
                     &if scan {
-                        format!(
+                        t!(
                             "Analisi completata: {} in {} file.",
+                            "Scan completed: {} in {} files.",
                             format_bytes(report.total_bytes()),
                             report.total_files()
                         )
                     } else {
-                        format!(
+                        t!(
                             "Pulizia completata: liberati {} in {} file.",
+                            "Clean completed: freed {} in {} files.",
                             format_bytes(report.deleted_bytes()),
                             report.deleted_files()
                         )
@@ -702,29 +800,45 @@ impl App {
                 );
                 self.push_report(report);
             }
-            Ok(Response::Busy) => self.say("Il servizio sta già pulendo: riprova tra poco.", true),
-            Ok(Response::Denied { message }) => {
-                self.say(&format!("Non consentito: {message}"), true)
-            }
+            Ok(Response::Busy) => self.say(
+                pick(
+                    "Il servizio sta già pulendo: riprova tra poco.",
+                    "The service is already cleaning: try again shortly.",
+                ),
+                true,
+            ),
+            Ok(Response::Denied { message }) => self.say(
+                &t!("Non consentito: {message}", "Not allowed: {message}"),
+                true,
+            ),
             Ok(Response::Error { message }) => self.say(&message, true),
-            Ok(other) => self.say(&format!("Risposta inattesa: {other:?}"), true),
+            Ok(other) => self.say(
+                &t!(
+                    "Risposta inattesa: {other:?}",
+                    "Unexpected answer: {other:?}"
+                ),
+                true,
+            ),
             Err(e) => self.say(&ipc_error(&e), true),
         }
     }
 
     fn push_report(&mut self, report: Report) {
+        let total = format_bytes(report.total_bytes());
+        let files = report.total_files();
+        let freed = format_bytes(report.deleted_bytes());
         self.win.set_preview_summary(
-            format!(
-                "{}: {} in {} file{}",
-                if report.dry_run { "Analisi" } else { "Pulizia" },
-                format_bytes(report.total_bytes()),
-                report.total_files(),
-                if report.dry_run {
-                    String::new()
-                } else {
-                    format!(", liberati {}", format_bytes(report.deleted_bytes()))
-                }
-            )
+            if report.dry_run {
+                t!(
+                    "Analisi: {total} in {files} file",
+                    "Scan: {total} in {files} files"
+                )
+            } else {
+                t!(
+                    "Pulizia: {total} in {files} file, liberati {freed}",
+                    "Clean: {total} in {files} files, freed {freed}"
+                )
+            }
             .into(),
         );
         self.win.set_preview_rows(rows(
@@ -733,7 +847,7 @@ impl App {
                 .iter()
                 .map(|c| {
                     vec![
-                        c.name.clone(),
+                        onlyclean_core::category_name(&c.id, &c.name).into_owned(),
                         c.files.to_string(),
                         format_bytes(c.bytes),
                         if report.dry_run {
@@ -762,7 +876,13 @@ impl App {
             .and_then(|r| r.categories.get(usize::try_from(index).ok()?))
             .map(|c| {
                 if c.largest.is_empty() && c.files > 0 {
-                    vec!["(nomi dei file non disponibili per questa categoria)".to_string()]
+                    vec![
+                        pick(
+                            "(nomi dei file non disponibili per questa categoria)",
+                            "(file names not available for this category)",
+                        )
+                        .to_string(),
+                    ]
                 } else {
                     c.largest
                         .iter()
@@ -782,9 +902,12 @@ impl App {
         let direct = self.is_admin();
         self.say(
             if direct {
-                "Invio al servizio..."
+                pick("Invio al servizio...", "Sending to the service...")
             } else {
-                "Conferma di amministratore richiesta (UAC)..."
+                pick(
+                    "Conferma di amministratore richiesta (UAC)...",
+                    "Administrator confirmation requested (UAC)...",
+                )
             },
             false,
         );
@@ -802,15 +925,19 @@ impl App {
                 if direct {
                     match onlyclean_ipc::call(&request) {
                         Ok(Response::Ok) => Ok(None),
-                        Ok(Response::RegistryRestored { values }) => Ok(Some(format!(
-                            "Registro di sistema ripristinato: {values} valori scritti."
+                        Ok(Response::RegistryRestored { values }) => Ok(Some(t!(
+                            "Registro di sistema ripristinato: {values} valori scritti.",
+                            "System registry restored: {values} values written."
                         ))),
                         Ok(Response::RegistryCleaned(r)) => machine_clean_outcome(&r),
                         Ok(Response::Denied { message }) => {
-                            Err(format!("non consentito: {message}"))
+                            Err(t!("non consentito: {message}", "not allowed: {message}"))
                         }
                         Ok(Response::Error { message }) => Err(message),
-                        Ok(other) => Err(format!("risposta inattesa: {other:?}")),
+                        Ok(other) => Err(t!(
+                            "risposta inattesa: {other:?}",
+                            "unexpected answer: {other:?}"
+                        )),
                         Err(e) => Err(ipc_error(&e)),
                     }
                 } else {
@@ -824,8 +951,12 @@ impl App {
                             let backup = new_machine_backup(&before);
                             elevated_clean_outcome(result, backup.as_ref())
                         }
-                        Request::RegistryRestore { name } => result
-                            .map(|()| Some(format!("Registro di sistema ripristinato da {name}."))),
+                        Request::RegistryRestore { name } => result.map(|()| {
+                            Some(t!(
+                                "Registro di sistema ripristinato da {name}.",
+                                "System registry restored from {name}."
+                            ))
+                        }),
                         _ => result.map(|()| None),
                     }
                 }
@@ -836,12 +967,12 @@ impl App {
                         if let Some(config) = saved_config {
                             app.saved = config;
                             app.push_config();
-                            app.say("Impostazioni salvate.", false);
+                            app.say(pick("Impostazioni salvate.", "Settings saved."), false);
                         } else {
-                            app.say(message.as_deref().unwrap_or("Fatto."), false);
+                            app.say(message.as_deref().unwrap_or(pick("Fatto.", "Done.")), false);
                         }
                     }
-                    Err(e) => app.say(&format!("Non riuscito: {e}"), true),
+                    Err(e) => app.say(&t!("Non riuscito: {e}", "Failed: {e}"), true),
                 }
                 app.refresh();
                 if registry {
@@ -855,7 +986,8 @@ impl App {
 
     fn reg_scan(&mut self) {
         self.win.set_reg_confirm(false);
-        self.win.set_reg_summary("Analisi del registro...".into());
+        self.win
+            .set_reg_summary(pick("Analisi del registro...", "Scanning the registry...").into());
         spawn(
             self,
             || {
@@ -876,9 +1008,9 @@ impl App {
             |app, (entries, backups)| {
                 app.win.set_reg_summary(
                     if entries.is_empty() {
-                        "Niente da proporre.".to_string()
+                        pick("Niente da proporre.", "Nothing to propose.").to_string()
                     } else {
-                        format!("{} voci proposte.", entries.len())
+                        t!("{} voci proposte.", "{} entries proposed.", entries.len())
                     }
                     .into(),
                 );
@@ -890,7 +1022,7 @@ impl App {
                             e.category.label(),
                             e.hive.short(),
                             if e.needs_admin() {
-                                ", amministratore"
+                                pick(", amministratore", ", administrator")
                             } else {
                                 ""
                             }
@@ -904,8 +1036,9 @@ impl App {
                 app.win.set_reg_rows(ModelRc::new(VecModel::from(rows)));
                 app.win.set_reg_selected_count(0);
                 app.win.set_reg_backups(items(backups.iter().map(|b| {
-                    format!(
+                    t!(
                         "{}   {}   {} voci",
+                        "{}   {}   {} entries",
                         win::local_time(b.created),
                         b.name,
                         b.entries
@@ -976,7 +1109,13 @@ impl App {
         };
         let user = ids(Hive::Hkcu);
         let (machine, machine_categories) = machine_selection(&self.reg_entries, &selected);
-        self.say("Backup e rimozione delle voci del registro...", false);
+        self.say(
+            pick(
+                "Backup e rimozione delle voci del registro...",
+                "Backing up and removing the registry entries...",
+            ),
+            false,
+        );
         spawn(
             self,
             move || {
@@ -985,20 +1124,27 @@ impl App {
                 }
                 onlyclean_registry::clean(Hive::Hkcu, &user, &onlyclean_registry::user_backup_dir())
                     .map(Some)
-                    .map_err(|e| format!("backup non riuscito, nessuna modifica: {e}"))
+                    .map_err(|e| {
+                        t!(
+                            "backup non riuscito, nessuna modifica: {e}",
+                            "backup failed, nothing changed: {e}"
+                        )
+                    })
             },
             move |app, result| {
                 match result {
                     Ok(Some(r)) if r.failed.is_empty() => app.say(
-                        &format!(
+                        &t!(
                             "Registro utente: {} voci rimosse, backup salvato.",
+                            "User registry: {} entries removed, backup saved.",
                             r.removed.len()
                         ),
                         false,
                     ),
                     Ok(Some(r)) => app.say(
-                        &format!(
+                        &t!(
                             "Registro utente: {} voci rimosse, {} non riuscite.",
+                            "User registry: {} entries removed, {} failed.",
                             r.removed.len(),
                             r.failed.len()
                         ),
@@ -1026,14 +1172,23 @@ impl App {
         match backup.hive {
             Hive::Hklm => self.admin_request(Request::RegistryRestore { name: backup.name }),
             Hive::Hkcu => {
-                self.say(&format!("Ripristino di {}...", backup.name), false);
+                self.say(
+                    &t!("Ripristino di {}...", "Restoring {}...", backup.name),
+                    false,
+                );
                 spawn(
                     self,
                     move || {
                         let path = onlyclean_registry::user_backup_dir().join(&backup.name);
                         onlyclean_registry::restore(&path, Hive::Hkcu)
-                            .map(|n| format!("Ripristinato {}: {n} valori.", backup.name))
-                            .map_err(|e| format!("Ripristino non riuscito: {e}"))
+                            .map(|n| {
+                                t!(
+                                    "Ripristinato {}: {n} valori.",
+                                    "Restored {}: {n} values.",
+                                    backup.name
+                                )
+                            })
+                            .map_err(|e| t!("Ripristino non riuscito: {e}", "Restore failed: {e}"))
                     },
                     |app, result| {
                         match result {
@@ -1084,9 +1239,9 @@ impl App {
                 name: p.name.clone().into(),
                 description: p.description.clone().into(),
                 scope: if p.scope == Scope::System {
-                    "sistema"
+                    pick("sistema", "system")
                 } else {
-                    "per utente"
+                    pick("per utente", "per user")
                 }
                 .into(),
                 level: level_label(p.min_level).into(),
@@ -1102,11 +1257,14 @@ impl App {
         w.set_interval_hours(c.triggers.interval_hours.unwrap_or(24) as i32);
         w.set_low_disk_on(c.triggers.low_disk_free_percent.is_some());
         w.set_low_disk_percent(i32::from(c.triggers.low_disk_free_percent.unwrap_or(10)));
-        w.set_rules_items(items(
-            c.custom_rules
-                .iter()
-                .map(|r| format!("{}{}", if r.enabled { "" } else { "(off) " }, r.name)),
-        ));
+        w.set_rules_items(items(c.custom_rules.iter().map(|r| {
+            let off = if r.enabled {
+                ""
+            } else {
+                pick("(spenta) ", "(off) ")
+            };
+            format!("{off}{}", r.name)
+        })));
         if w.get_selected_rule() >= c.custom_rules.len() as i32 {
             w.set_selected_rule(-1);
         }
@@ -1185,7 +1343,10 @@ impl App {
         self.push_config();
         self.win.set_selected_rule(index as i32);
         self.say(
-            "Regola pronta: premi \"Salva impostazioni\" per applicarla.",
+            pick(
+                "Regola pronta: premi \"Salva impostazioni\" per applicarla.",
+                "Rule ready: press \"Save settings\" to apply it.",
+            ),
             false,
         );
     }
@@ -1205,14 +1366,21 @@ impl App {
     fn test_rule(&mut self) {
         let rule = self.editor_rule();
         if rule.path.is_empty() {
-            return self.say("Indica la cartella da provare.", true);
+            return self.say(
+                pick(
+                    "Indica la cartella da provare.",
+                    "Enter the folder to test.",
+                ),
+                true,
+            );
         }
         let provider: ProviderDef = CustomRule {
             action: Action::ReportOnly,
             ..rule
         }
         .to_provider();
-        self.win.set_rule_test_result("Prova in corso...".into());
+        self.win
+            .set_rule_test_result(pick("Prova in corso...", "Testing...").into());
         spawn(
             self,
             move || onlyclean_engine::run(&[provider], &Options::new(true, Target::CurrentUser)),
@@ -1223,25 +1391,36 @@ impl App {
                             .notes
                             .first()
                             .cloned()
-                            .unwrap_or_else(|| "Nessun risultato.".into())
+                            .unwrap_or_else(|| pick("Nessun risultato.", "No result.").into())
                             .into(),
                     );
                     return;
                 };
-                let mut text = format!(
+                let mut text = t!(
                     "{} file, {} in {} cartelle.",
+                    "{} files, {} in {} folders.",
                     c.files,
                     format_bytes(c.bytes),
                     c.roots.len()
                 );
                 if c.roots.is_empty() && c.refused.is_empty() {
-                    text.push_str(" La cartella non esiste.");
+                    text.push_str(pick(
+                        " La cartella non esiste.",
+                        " The folder does not exist.",
+                    ));
                 }
                 for r in &c.refused {
-                    text.push_str(&format!(" Rifiutata dalla protezione: {r}."));
+                    text.push_str(&t!(
+                        " Rifiutata dalla protezione: {r}.",
+                        " Refused by the guard: {r}."
+                    ));
                 }
                 if c.error_count > 0 {
-                    text.push_str(&format!(" {} errori (permessi?).", c.error_count));
+                    text.push_str(&t!(
+                        " {} errori (permessi?).",
+                        " {} errors (permissions?).",
+                        c.error_count
+                    ));
                 }
                 app.win.set_rule_test_result(text.into());
                 app.win.set_rule_test_files(items(
@@ -1255,19 +1434,24 @@ impl App {
 }
 
 fn run_line(r: &RunSummary) -> String {
-    format!(
+    t!(
         "{} ({}, {}): liberati {} in {} file{}{}",
+        "{} ({}, {}): freed {} in {} files{}{}",
         win::local_time(r.started),
         r.trigger.label(),
-        r.scope,
+        r.scope_label(),
         format_bytes(r.deleted_bytes),
         r.deleted_files,
         if r.errors > 0 {
-            format!(", {} errori", r.errors)
+            t!(", {} errori", ", {} errors", r.errors)
         } else {
             String::new()
         },
-        if r.cancelled { ", annullata" } else { "" }
+        if r.cancelled {
+            pick(", annullata", ", cancelled")
+        } else {
+            ""
+        }
     )
 }
 
@@ -1342,6 +1526,7 @@ mod tests {
 
     #[test]
     fn elevated_outcome_names_the_backup() {
+        onlyclean_i18n::set_current(onlyclean_i18n::Lang::It);
         let b = RegBackup {
             name: "registro-hklm-x.reg".into(),
             hive: Hive::Hklm,
@@ -1365,6 +1550,7 @@ mod tests {
 
     #[test]
     fn direct_outcome_counts_removed_failed_and_skipped() {
+        onlyclean_i18n::set_current(onlyclean_i18n::Lang::It);
         let mut r = RegCleanResult {
             removed: vec!["a".into(), "b".into()],
             skipped: vec!["c".into()],

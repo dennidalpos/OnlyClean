@@ -1,6 +1,7 @@
 //! Win32 pieces of the tray: single instance, UAC relaunch for
 //! administrator-only requests, toast notifications, local time.
 
+use onlyclean_i18n::{pick, t};
 use onlyclean_ipc::{IpcError, Request, Response};
 use std::os::windows::ffi::OsStrExt;
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
@@ -153,17 +154,20 @@ pub fn run_elevated(request: &Request) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
     if !elevatable(request) {
-        return Err("richiesta non consentita".into());
+        return Err(pick("richiesta non consentita", "request not allowed").into());
     }
     let json = serde_json::to_vec(request).map_err(|e| e.to_string())?;
     // Hex doubles it; a command line holds 32767 characters.
     if json.len() > 14_000 {
-        return Err(
+        return Err(pick(
             "troppe voci singole per una sola conferma di amministratore: \
              seleziona tutte le voci di una categoria (viaggia come categoria) \
-             oppure meno voci alla volta"
-                .into(),
-        );
+             oppure meno voci alla volta",
+            "too many single entries for one administrator confirmation: \
+             select every entry of a category (it travels as a category) \
+             or fewer entries at a time",
+        )
+        .into());
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let file = wide(exe.as_os_str());
@@ -184,16 +188,25 @@ pub fn run_elevated(request: &Request) -> Result<(), String> {
         info.nShow = SW_HIDE;
         if ShellExecuteExW(&mut info) == 0 {
             return Err(if GetLastError() == ERROR_CANCELLED {
-                "operazione annullata: la conferma di amministratore è stata rifiutata".into()
+                pick(
+                    "operazione annullata: la conferma di amministratore è stata rifiutata",
+                    "cancelled: the administrator confirmation was declined",
+                )
+                .into()
             } else {
-                format!(
+                t!(
                     "impossibile avviare come amministratore: {}",
+                    "cannot start as administrator: {}",
                     std::io::Error::last_os_error()
                 )
             });
         }
         if info.hProcess.is_null() {
-            return Err("processo amministratore non avviato".into());
+            return Err(pick(
+                "processo amministratore non avviato",
+                "administrator process not started",
+            )
+            .into());
         }
         WaitForSingleObject(info.hProcess, INFINITE);
         let mut exit = 0u32;
@@ -201,18 +214,35 @@ pub fn run_elevated(request: &Request) -> Result<(), String> {
         CloseHandle(info.hProcess);
         match exit {
             code::OK => Ok(()),
-            code::DENIED => Err("il servizio ha rifiutato la richiesta".into()),
-            code::SERVICE_ERROR => {
-                Err("il servizio ha segnalato un errore (vedi il log del servizio)".into())
-            }
-            code::NOT_RUNNING => Err("il servizio OnlyClean non è in esecuzione".into()),
-            code::TIMEOUT => Err("il servizio OnlyClean non risponde".into()),
-            code::UNTRUSTED => {
-                Err("la pipe OnlyClean non è del servizio: richiesta non inviata".into())
-            }
-            code::BAD_REQUEST => Err("richiesta non valida".into()),
-            other => Err(format!(
-                "errore di comunicazione con il servizio (codice {other})"
+            code::DENIED => Err(pick(
+                "il servizio ha rifiutato la richiesta",
+                "the service refused the request",
+            )
+            .into()),
+            code::SERVICE_ERROR => Err(pick(
+                "il servizio ha segnalato un errore (vedi il log del servizio)",
+                "the service reported an error (see the service log)",
+            )
+            .into()),
+            code::NOT_RUNNING => Err(pick(
+                "il servizio OnlyClean non è in esecuzione",
+                "the OnlyClean service is not running",
+            )
+            .into()),
+            code::TIMEOUT => Err(pick(
+                "il servizio OnlyClean non risponde",
+                "the OnlyClean service does not answer",
+            )
+            .into()),
+            code::UNTRUSTED => Err(pick(
+                "la pipe OnlyClean non è del servizio: richiesta non inviata",
+                "the OnlyClean pipe does not belong to the service: request not sent",
+            )
+            .into()),
+            code::BAD_REQUEST => Err(pick("richiesta non valida", "invalid request").into()),
+            other => Err(t!(
+                "errore di comunicazione con il servizio (codice {other})",
+                "error talking to the service (code {other})"
             )),
         }
     }

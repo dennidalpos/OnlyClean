@@ -140,7 +140,7 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
             break;
         }
         if let Some(ticker) = &run_opts.ticker {
-            ticker.start(index + 1, &provider.name);
+            ticker.start(index + 1, &provider.id, &provider.name);
         }
         // Built-in system categories are pointless without elevation; custom
         // folders run with whatever access the caller has.

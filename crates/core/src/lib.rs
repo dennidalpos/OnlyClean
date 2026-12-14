@@ -11,7 +11,8 @@ pub mod report;
 pub use config::{Config, ConfigError, CustomRule, Triggers};
 pub use level::Level;
 pub use provider::{
-    Action, Filter, Kind, ProviderDef, Scope, builtin_providers, is_per_user_template,
+    Action, CATEGORY_TEXTS, CategoryText, Filter, Kind, ProviderDef, Scope, builtin_providers,
+    category_name, category_text, is_per_user_template,
 };
 pub use registry::{Hive, RegBackup, RegCategory, RegCleanResult, RegEntry};
 pub use report::{CategoryReport, Progress, Report};

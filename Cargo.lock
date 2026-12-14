@@ -3176,6 +3176,7 @@ dependencies = [
 name = "onlyclean-core"
 version = "0.2.5"
 dependencies = [
+ "onlyclean-i18n",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3189,6 +3190,7 @@ dependencies = [
  "dunce",
  "globset",
  "onlyclean-core",
+ "onlyclean-i18n",
  "tempfile",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
@@ -3208,6 +3210,7 @@ name = "onlyclean-ipc"
 version = "0.2.5"
 dependencies = [
  "onlyclean-core",
+ "onlyclean-i18n",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3219,6 +3222,7 @@ name = "onlyclean-registry"
 version = "0.2.5"
 dependencies = [
  "onlyclean-core",
+ "onlyclean-i18n",
  "tempfile",
  "windows-sys 0.61.2",
  "winreg",

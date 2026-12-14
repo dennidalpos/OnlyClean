@@ -2,12 +2,12 @@
 
 `onlyclean-tray` runs once per signed-in user, without privileges. It never deletes files itself: every scan and clean goes through the service, which identifies the user. The only exception is the user's own registry (HKCU), which the tray cleans and restores directly, with a backup.
 
-The interface is in Italian; English translations are given in parentheses.
+The interface is in English or Italian, following the Windows display language; the **Language** list in the **About** tab changes it for your account, at once (see [Configuration](configuration.md#language)). This page uses the English labels, with the Italian ones in parentheses.
 
 ## Icon
 
 - **Click:** opens the window.
-- **Menu:** **Apri OnlyClean** (Open), **Pulisci ora** (Clean now), **Analizza** (Scan), **Annulla** (Cancel, while something runs), **Pausa per 24 ore** / **Riprendi** (Pause for 24 hours / Resume), **Esci** (Exit).
+- **Menu:** **Open OnlyClean** (Apri OnlyClean), **Clean now** (Pulisci ora), **Scan** (Analizza), **Cancel** (Annulla, while something runs), **Pause for 24 hours** / **Resume automatic cleans** (Pausa per 24 ore / Riprendi le pulizie automatiche), **Exit** (Esci).
 - **Tooltip:** the last clean and the space it freed.
 - While a scan or clean started from the window is running, Scan and Clean now are greyed out in the menu.
 
@@ -23,18 +23,18 @@ When a clean ends, including automatic ones, a Windows notification shows the sp
 
 | Tab | What it does |
 |---|---|
-| **Panoramica** (Overview) | Service state, current user, last clean, free space; Scan, Clean now, pause or resume automatic cleaning. Administrators can include all users and system categories. |
-| **Livelli e categorie** (Levels and categories) | The level, and a switch for each built-in category. A category changed by hand is marked with • until you go back to the level only. Also: delete files in use at the next restart. |
-| **Pianificazione** (Schedule) | At startup, at each sign-in, every N hours, below a free-space threshold. |
-| **Cartelle personalizzate** (Custom folders) | Rule editor: path, include and exclude patterns, minimum age and size, action, subfolders. **Prova regola** (Test rule) lists the matching files with your own rights and deletes nothing. |
-| **Anteprima** (Preview) | Result of the last scan or clean by category, and the largest files of the selected category. |
-| **Storico** (History) | Past cleans: when, why, for whom, space freed, files, errors. |
-| **Registro** (Registry) | On-demand registry cleanup with backups and restore. See [Registry cleanup](registry.md). |
-| **Informazioni** (About) | Version and licenses. |
+| **Overview** (Panoramica) | Service state, current user, last clean, free space; Scan, Clean now, pause or resume automatic cleaning. Administrators can include all users and system categories. |
+| **Levels and categories** (Livelli e categorie) | The level, and a switch for each built-in category. A category changed by hand is marked with • until you go back to the level only. Also: delete files in use at the next restart. |
+| **Schedule** (Pianificazione) | At startup, at each sign-in, every N hours, below a free-space threshold. |
+| **Custom folders** (Cartelle personalizzate) | Rule editor: path, include and exclude patterns, minimum age and size, action, subfolders. **Test rule** (Prova regola) lists the matching files with your own rights and deletes nothing. |
+| **Preview** (Anteprima) | Result of the last scan or clean by category, and the largest files of the selected category. |
+| **History** (Storico) | Past cleans: when, why, for whom, space freed, files, errors. |
+| **Registry** (Registro) | On-demand registry cleanup with backups and restore. See [Registry cleanup](registry.md). |
+| **About** (Informazioni) | Version, licenses and the **Language** (Lingua) of the interface: Automatic (as Windows), Italiano or English. |
 
-During a scan or clean started from the window, a progress bar with the current category and a **Annulla** (Cancel) button appear at the bottom on every tab.
+During a scan or clean started from the window, a progress bar with the current category and a **Cancel** (Annulla) button appear at the bottom on every tab.
 
-Settings changed in the window apply only after **Salva impostazioni** (Save settings).
+Settings changed in the window apply only after **Save settings** (Salva impostazioni).
 
 ## Administrator actions
 

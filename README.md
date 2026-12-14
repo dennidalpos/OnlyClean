@@ -16,7 +16,7 @@
 
 OnlyClean frees disk space by removing the files Windows and applications leave behind: temp folders, browser and shader caches, error reports, old update downloads and logs. It runs as a Windows service, cleans on the schedule you choose and never follows a link out of the folders it is meant to clean.
 
-> The user interface (tray, window and messages) is in Italian. This documentation is in English.
+> The tray window follows the Windows display language: Italian on Italian Windows, English everywhere else. Each user can switch it in the About tab.
 
 ## Highlights
 

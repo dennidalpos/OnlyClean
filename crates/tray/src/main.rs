@@ -39,7 +39,10 @@ fn main() {
     if let Err(e) = app::run(open_window, open_event) {
         win::toast(
             "OnlyClean",
-            &format!("Impossibile avviare l'interfaccia: {e}"),
+            &onlyclean_i18n::t!(
+                "Impossibile avviare l'interfaccia: {e}",
+                "Cannot start the interface: {e}"
+            ),
         );
     }
 }

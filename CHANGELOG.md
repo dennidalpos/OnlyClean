@@ -16,6 +16,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Tray: shorter window (minimum height 520 px, the Overview tab scrolls), error messages readable in dark mode too, accessible labels for screen readers on fields and selectors, "Deselect all" in the Registry tab, the UAC hint only for non-administrators.
 - Documentation in English, with the README as a landing page and the guides in `docs/`.
 - Languages: groundwork for an Italian and English interface. The language follows Windows (`it-*` gives Italian, anything else English), a per-user choice in `HKCU\Software\OnlyClean\Language` overrides it, and the `ONLYCLEAN_LANG` variable forces it for tests.
+- Tray in English and Italian: the window, the icon menu, the notifications, the category names and descriptions and the registry cleanup. The **About** tab has a **Language** list (Automatic, Italiano, English) that applies at once. Category names in previews and progress are shown in the tray's language, whatever the service's language.
 
 ## 0.2.5 (2026-12-13)
 

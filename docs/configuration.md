@@ -24,25 +24,25 @@ Each level includes the categories of the levels below it.
 
 "Per user" categories are cleaned in each user's profile; every user may clean their own. "System" categories need an elevated administrator or the service.
 
-| Id | Name in the window | Scope | Level | Folders | Filter |
+| Id | Name in the window (Italian) | Scope | Level | Folders | Filter |
 |---|---|---|---|---|---|
-| `user_temp` | Temp utente | per user | light | `%LOCALAPPDATA%\Temp` | older than 24 h |
-| `windows_temp` | Temp di Windows | system | light | `%WINDIR%\Temp`, `%WINDIR%\SystemTemp`, `ServiceProfiles\LocalService` and `NetworkService` `\AppData\Local\Temp` | older than 24 h |
-| `thumbnails` | Miniature | per user | light | `%LOCALAPPDATA%\Microsoft\Windows\Explorer` | `thumbcache_*.db` only |
-| `inet_cache` | Cache Internet di Windows | per user | standard | `%LOCALAPPDATA%\Microsoft\Windows\INetCache` | older than 24 h |
-| `browser_chromium` | Cache Edge, Chrome e simili | per user | standard | `Cache`, `Code Cache`, `GPUCache` and Dawn caches of every profile, plus `GrShaderCache` and `ShaderCache`, for Edge and Chrome (stable, Beta, Dev, Canary), Brave, Vivaldi and Opera | everything |
-| `browser_firefox` | Cache Firefox | per user | standard | `cache2` and `startupCache` of every profile | everything |
-| `shader_cache` | Cache shader | per user | standard | `%LOCALAPPDATA%\D3DSCache`, NVIDIA `DXCache`/`GLCache`, AMD `DxCache`/`DxcCache`/`VkCache`/`GLCache`, Intel `LocalLow\Intel\ShaderCache` | everything |
-| `store_apps` | Cache app di Microsoft Store | per user | standard | `%LOCALAPPDATA%\Packages\*\AC\INetCache`, `AC\Temp`, `TempState` | older than 24 h |
-| `rdp_cache` | Cache Desktop remoto | per user | standard | `%LOCALAPPDATA%\Microsoft\Terminal Server Client\Cache` | everything |
-| `wer_user` | Segnalazione errori (utente) | per user | standard | `%LOCALAPPDATA%\Microsoft\Windows\WER` | everything |
-| `wer_system` | Segnalazione errori (sistema) | system | standard | `%PROGRAMDATA%\Microsoft\Windows\WER\ReportArchive`, `ReportQueue`, `Temp` | everything |
-| `delivery_optimization` | Ottimizzazione recapito | system | standard | Delivery Optimization cache of the NetworkService profile | everything |
-| `old_logs` | Log di sistema vecchi | system | standard | `%WINDIR%\Logs\CBS`, `DISM`, `MoSetup`, `WindowsUpdate`, `waasmedic`, `SIH`, `NetSetup`, `DPX` | `*.log`, `*.cab`, `*.etl` older than 30 days |
-| `crash_dumps_user` | Dump arresti (utente) | per user | deep | `%LOCALAPPDATA%\CrashDumps` | `*.dmp` |
-| `crash_dumps_system` | Dump arresti (sistema) | system | deep | `%WINDIR%\Minidump`, `%WINDIR%\LiveKernelReports` | `*.dmp` |
-| `wu_download` | Download di Windows Update | system | deep | `%WINDIR%\SoftwareDistribution\Download` | older than 10 days; skipped while the Windows Update service is running |
-| `recycle_bin` | Cestino | per user | deep | the recycle bin on every fixed drive | everything |
+| `user_temp` | User temp (Temp utente) | per user | light | `%LOCALAPPDATA%\Temp` | older than 24 h |
+| `windows_temp` | Windows temp (Temp di Windows) | system | light | `%WINDIR%\Temp`, `%WINDIR%\SystemTemp`, `ServiceProfiles\LocalService` and `NetworkService` `\AppData\Local\Temp` | older than 24 h |
+| `thumbnails` | Thumbnails (Miniature) | per user | light | `%LOCALAPPDATA%\Microsoft\Windows\Explorer` | `thumbcache_*.db` only |
+| `inet_cache` | Windows Internet cache (Cache Internet di Windows) | per user | standard | `%LOCALAPPDATA%\Microsoft\Windows\INetCache` | older than 24 h |
+| `browser_chromium` | Edge, Chrome and similar caches (Cache Edge, Chrome e simili) | per user | standard | `Cache`, `Code Cache`, `GPUCache` and Dawn caches of every profile, plus `GrShaderCache` and `ShaderCache`, for Edge and Chrome (stable, Beta, Dev, Canary), Brave, Vivaldi and Opera | everything |
+| `browser_firefox` | Firefox cache (Cache Firefox) | per user | standard | `cache2` and `startupCache` of every profile | everything |
+| `shader_cache` | Shader cache (Cache shader) | per user | standard | `%LOCALAPPDATA%\D3DSCache`, NVIDIA `DXCache`/`GLCache`, AMD `DxCache`/`DxcCache`/`VkCache`/`GLCache`, Intel `LocalLow\Intel\ShaderCache` | everything |
+| `store_apps` | Microsoft Store app caches (Cache app di Microsoft Store) | per user | standard | `%LOCALAPPDATA%\Packages\*\AC\INetCache`, `AC\Temp`, `TempState` | older than 24 h |
+| `rdp_cache` | Remote Desktop cache (Cache Desktop remoto) | per user | standard | `%LOCALAPPDATA%\Microsoft\Terminal Server Client\Cache` | everything |
+| `wer_user` | Error reporting (user) (Segnalazione errori (utente)) | per user | standard | `%LOCALAPPDATA%\Microsoft\Windows\WER` | everything |
+| `wer_system` | Error reporting (system) (Segnalazione errori (sistema)) | system | standard | `%PROGRAMDATA%\Microsoft\Windows\WER\ReportArchive`, `ReportQueue`, `Temp` | everything |
+| `delivery_optimization` | Delivery Optimization (Ottimizzazione recapito) | system | standard | Delivery Optimization cache of the NetworkService profile | everything |
+| `old_logs` | Old system logs (Log di sistema vecchi) | system | standard | `%WINDIR%\Logs\CBS`, `DISM`, `MoSetup`, `WindowsUpdate`, `waasmedic`, `SIH`, `NetSetup`, `DPX` | `*.log`, `*.cab`, `*.etl` older than 30 days |
+| `crash_dumps_user` | Crash dumps (user) (Dump arresti (utente)) | per user | deep | `%LOCALAPPDATA%\CrashDumps` | `*.dmp` |
+| `crash_dumps_system` | Crash dumps (system) (Dump arresti (sistema)) | system | deep | `%WINDIR%\Minidump`, `%WINDIR%\LiveKernelReports` | `*.dmp` |
+| `wu_download` | Windows Update downloads (Download di Windows Update) | system | deep | `%WINDIR%\SoftwareDistribution\Download` | older than 10 days; skipped while the Windows Update service is running |
+| `recycle_bin` | Recycle bin (Cestino) | per user | deep | the recycle bin on every fixed drive | everything |
 | `prefetch` | Prefetch | system | by hand only | `%WINDIR%\Prefetch` | `*.pf`. Not recommended: the first start of each application gets slower. |
 
 A file's age is the newest of its creation and modification times, so an old file just extracted into a temp folder is not deleted right away. Empty subfolders are removed in most categories, never the category's own folder.

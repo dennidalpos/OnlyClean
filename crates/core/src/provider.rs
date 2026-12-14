@@ -1,4 +1,5 @@
 use crate::level::Level;
+use onlyclean_i18n::Lang;
 use serde::{Deserialize, Serialize};
 
 /// Where a provider's paths live.
@@ -118,10 +119,234 @@ pub fn is_per_user_template(template: &str) -> bool {
 const HOUR: u64 = 1;
 const DAY: u64 = 24 * HOUR;
 
+/// Name and description of a built-in category in both languages.
+#[derive(Debug, Clone, Copy)]
+pub struct CategoryText {
+    pub id: &'static str,
+    pub it: (&'static str, &'static str),
+    pub en: (&'static str, &'static str),
+}
+
+impl CategoryText {
+    pub fn get(&self, lang: Lang) -> (&'static str, &'static str) {
+        match lang {
+            Lang::It => self.it,
+            Lang::En => self.en,
+        }
+    }
+}
+
+/// Names and descriptions of the built-in categories, by id. Clients use it
+/// to show a category in their own language, whatever language the service
+/// wrote its report in.
+pub static CATEGORY_TEXTS: &[CategoryText] = &[
+    CategoryText {
+        id: "user_temp",
+        it: (
+            "Temp utente",
+            "File temporanei dell'utente più vecchi di 24 ore.",
+        ),
+        en: ("User temp", "User temporary files older than 24 hours."),
+    },
+    CategoryText {
+        id: "windows_temp",
+        it: (
+            "Temp di Windows",
+            "File temporanei di Windows, di SYSTEM (SystemTemp) e dei servizi di sistema più vecchi di 24 ore.",
+        ),
+        en: (
+            "Windows temp",
+            "Temporary files of Windows, of SYSTEM (SystemTemp) and of the system services older than 24 hours.",
+        ),
+    },
+    CategoryText {
+        id: "thumbnails",
+        it: (
+            "Miniature",
+            "Cache delle miniature di Esplora file (ricreata automaticamente).",
+        ),
+        en: (
+            "Thumbnails",
+            "File Explorer thumbnail cache (rebuilt automatically).",
+        ),
+    },
+    CategoryText {
+        id: "inet_cache",
+        it: (
+            "Cache Internet di Windows",
+            "Cache di Internet/WebView di Windows.",
+        ),
+        en: (
+            "Windows Internet cache",
+            "Internet/WebView cache of Windows.",
+        ),
+    },
+    CategoryText {
+        id: "browser_chromium",
+        it: (
+            "Cache Edge, Chrome e simili",
+            "Cache di Edge, Chrome, Brave, Vivaldi e Opera (tutti i profili e i canali Beta/Dev/Canary), comprese quelle degli shader. Cronologia, password e cookie non vengono toccati.",
+        ),
+        en: (
+            "Edge, Chrome and similar caches",
+            "Caches of Edge, Chrome, Brave, Vivaldi and Opera (every profile and the Beta/Dev/Canary channels), shader caches included. History, passwords and cookies are not touched.",
+        ),
+    },
+    CategoryText {
+        id: "browser_firefox",
+        it: (
+            "Cache Firefox",
+            "Cache di Mozilla Firefox (tutti i profili), compresa la cache di avvio.",
+        ),
+        en: (
+            "Firefox cache",
+            "Mozilla Firefox cache (every profile), startup cache included.",
+        ),
+    },
+    CategoryText {
+        id: "shader_cache",
+        it: (
+            "Cache shader",
+            "Cache degli shader di DirectX e dei driver video NVIDIA, AMD e Intel (ricreate da giochi e app).",
+        ),
+        en: (
+            "Shader cache",
+            "Shader caches of DirectX and of the NVIDIA, AMD and Intel video drivers (rebuilt by games and apps).",
+        ),
+    },
+    CategoryText {
+        id: "store_apps",
+        it: (
+            "Cache app di Microsoft Store",
+            "Cache e file temporanei delle app di Microsoft Store più vecchi di 24 ore (cartelle che Windows stesso può svuotare).",
+        ),
+        en: (
+            "Microsoft Store app caches",
+            "Caches and temporary files of Microsoft Store apps older than 24 hours (folders Windows itself may empty).",
+        ),
+    },
+    CategoryText {
+        id: "rdp_cache",
+        it: (
+            "Cache Desktop remoto",
+            "Cache delle immagini di Desktop remoto (ricreata alla connessione successiva).",
+        ),
+        en: (
+            "Remote Desktop cache",
+            "Remote Desktop bitmap cache (rebuilt at the next connection).",
+        ),
+    },
+    CategoryText {
+        id: "wer_user",
+        it: (
+            "Segnalazione errori (utente)",
+            "Rapporti errori di Windows dell'utente.",
+        ),
+        en: (
+            "Error reporting (user)",
+            "Windows Error Reporting files of the user.",
+        ),
+    },
+    CategoryText {
+        id: "wer_system",
+        it: (
+            "Segnalazione errori (sistema)",
+            "Rapporti errori di Windows di sistema.",
+        ),
+        en: (
+            "Error reporting (system)",
+            "System Windows Error Reporting files.",
+        ),
+    },
+    CategoryText {
+        id: "delivery_optimization",
+        it: (
+            "Ottimizzazione recapito",
+            "Cache di Ottimizzazione recapito (aggiornamenti condivisi in rete).",
+        ),
+        en: (
+            "Delivery Optimization",
+            "Delivery Optimization cache (updates shared over the network).",
+        ),
+    },
+    CategoryText {
+        id: "old_logs",
+        it: (
+            "Log di sistema vecchi",
+            "Log di manutenzione e aggiornamento di Windows più vecchi di 30 giorni.",
+        ),
+        en: (
+            "Old system logs",
+            "Windows servicing and update logs older than 30 days.",
+        ),
+    },
+    CategoryText {
+        id: "crash_dumps_user",
+        it: (
+            "Dump arresti (utente)",
+            "Dump di arresti anomali di applicazioni e sistema.",
+        ),
+        en: (
+            "Crash dumps (user)",
+            "Crash dumps of applications and the system.",
+        ),
+    },
+    CategoryText {
+        id: "crash_dumps_system",
+        it: ("Dump arresti (sistema)", "Minidump e report del kernel."),
+        en: ("Crash dumps (system)", "Kernel minidumps and reports."),
+    },
+    CategoryText {
+        id: "wu_download",
+        it: (
+            "Download di Windows Update",
+            "Pacchetti di Windows Update già scaricati più vecchi di 10 giorni. Meglio eseguirlo all'avvio, prima che Windows Update parta.",
+        ),
+        en: (
+            "Windows Update downloads",
+            "Windows Update packages already downloaded, older than 10 days. Best run at startup, before Windows Update starts.",
+        ),
+    },
+    CategoryText {
+        id: "recycle_bin",
+        it: ("Cestino", "Svuota il cestino su tutti i dischi fissi."),
+        en: (
+            "Recycle bin",
+            "Empties the recycle bin on every fixed drive.",
+        ),
+    },
+    CategoryText {
+        id: "prefetch",
+        it: (
+            "Prefetch",
+            "Dati di Prefetch. Sconsigliato: rallenta i primi avvii delle applicazioni. Solo se attivato a mano.",
+        ),
+        en: (
+            "Prefetch",
+            "Prefetch data. Not recommended: the first start of each application gets slower. Only when enabled by hand.",
+        ),
+    },
+];
+
+/// Name and description of a built-in category in `lang`.
+pub fn category_text(id: &str, lang: Lang) -> Option<(&'static str, &'static str)> {
+    CATEGORY_TEXTS
+        .iter()
+        .find(|t| t.id == id)
+        .map(|t| t.get(lang))
+}
+
+/// Name of a category in the current language: the built-in name for a
+/// built-in id, `fallback` (a custom rule's own name) otherwise.
+pub fn category_name<'a>(id: &str, fallback: &'a str) -> std::borrow::Cow<'a, str> {
+    match category_text(id, onlyclean_i18n::current()) {
+        Some((name, _)) => name.into(),
+        None => fallback.into(),
+    }
+}
+
 struct B {
     id: &'static str,
-    name: &'static str,
-    description: &'static str,
     scope: Scope,
     kind: Kind,
     roots: &'static [&'static str],
@@ -135,11 +360,9 @@ struct B {
 }
 
 impl B {
-    const fn folders(id: &'static str, name: &'static str, scope: Scope) -> B {
+    const fn folders(id: &'static str, scope: Scope) -> B {
         B {
             id,
-            name,
-            description: "",
             scope,
             kind: Kind::Folders,
             roots: &[],
@@ -153,10 +376,12 @@ impl B {
     }
 
     fn build(self) -> ProviderDef {
+        let (name, description) =
+            category_text(self.id, onlyclean_i18n::current()).unwrap_or((self.id, ""));
         ProviderDef {
             id: self.id.into(),
-            name: self.name.into(),
-            description: self.description.into(),
+            name: name.into(),
+            description: description.into(),
             scope: self.scope,
             kind: self.kind,
             roots: self
@@ -230,19 +455,18 @@ fn chromium_roots() -> Vec<String> {
     out
 }
 
-/// The built-in cleaning categories, in display order.
+/// The built-in cleaning categories, in display order, with names and
+/// descriptions in the current language.
 pub fn builtin_providers() -> Vec<ProviderDef> {
     use Scope::{PerUser, System};
     [
         B {
-            description: "File temporanei dell'utente più vecchi di 24 ore.",
             roots: &[r"%LOCALAPPDATA%\Temp"],
             min_age_hours: DAY,
             min_level: Some(Level::Light),
-            ..B::folders("user_temp", "Temp utente", PerUser)
+            ..B::folders("user_temp", PerUser)
         },
         B {
-            description: "File temporanei di Windows, di SYSTEM (SystemTemp) e dei servizi di sistema più vecchi di 24 ore.",
             roots: &[
                 r"%WINDIR%\Temp",
                 r"%WINDIR%\SystemTemp",
@@ -251,38 +475,33 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
             ],
             min_age_hours: DAY,
             min_level: Some(Level::Light),
-            ..B::folders("windows_temp", "Temp di Windows", System)
+            ..B::folders("windows_temp", System)
         },
         B {
-            description: "Cache delle miniature di Esplora file (ricreata automaticamente).",
             roots: &[r"%LOCALAPPDATA%\Microsoft\Windows\Explorer"],
             include: &["thumbcache_*.db"],
             recursive: false,
             remove_empty_dirs: false,
             min_level: Some(Level::Light),
-            ..B::folders("thumbnails", "Miniature", PerUser)
+            ..B::folders("thumbnails", PerUser)
         },
         B {
-            description: "Cache di Internet/WebView di Windows.",
             roots: &[r"%LOCALAPPDATA%\Microsoft\Windows\INetCache"],
             min_age_hours: DAY,
-            ..B::folders("inet_cache", "Cache Internet di Windows", PerUser)
+            ..B::folders("inet_cache", PerUser)
         },
         B {
-            description: "Cache di Edge, Chrome, Brave, Vivaldi e Opera (tutti i profili e i canali Beta/Dev/Canary), comprese quelle degli shader. Cronologia, password e cookie non vengono toccati.",
             more_roots: chromium_roots(),
-            ..B::folders("browser_chromium", "Cache Edge, Chrome e simili", PerUser)
+            ..B::folders("browser_chromium", PerUser)
         },
         B {
-            description: "Cache di Mozilla Firefox (tutti i profili), compresa la cache di avvio.",
             roots: &[
                 r"%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2",
                 r"%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\startupCache",
             ],
-            ..B::folders("browser_firefox", "Cache Firefox", PerUser)
+            ..B::folders("browser_firefox", PerUser)
         },
         B {
-            description: "Cache degli shader di DirectX e dei driver video NVIDIA, AMD e Intel (ricreate da giochi e app).",
             roots: &[
                 r"%LOCALAPPDATA%\D3DSCache",
                 r"%LOCALAPPDATA%\NVIDIA\DXCache",
@@ -293,44 +512,38 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
                 r"%LOCALAPPDATA%\AMD\GLCache",
                 r"%USERPROFILE%\AppData\LocalLow\Intel\ShaderCache",
             ],
-            ..B::folders("shader_cache", "Cache shader", PerUser)
+            ..B::folders("shader_cache", PerUser)
         },
         B {
-            description: "Cache e file temporanei delle app di Microsoft Store più vecchi di 24 ore (cartelle che Windows stesso può svuotare).",
             roots: &[
                 r"%LOCALAPPDATA%\Packages\*\AC\INetCache",
                 r"%LOCALAPPDATA%\Packages\*\AC\Temp",
                 r"%LOCALAPPDATA%\Packages\*\TempState",
             ],
             min_age_hours: DAY,
-            ..B::folders("store_apps", "Cache app di Microsoft Store", PerUser)
+            ..B::folders("store_apps", PerUser)
         },
         B {
-            description: "Cache delle immagini di Desktop remoto (ricreata alla connessione successiva).",
             roots: &[r"%LOCALAPPDATA%\Microsoft\Terminal Server Client\Cache"],
-            ..B::folders("rdp_cache", "Cache Desktop remoto", PerUser)
+            ..B::folders("rdp_cache", PerUser)
         },
         B {
-            description: "Rapporti errori di Windows dell'utente.",
             roots: &[r"%LOCALAPPDATA%\Microsoft\Windows\WER"],
-            ..B::folders("wer_user", "Segnalazione errori (utente)", PerUser)
+            ..B::folders("wer_user", PerUser)
         },
         B {
-            description: "Rapporti errori di Windows di sistema.",
             roots: &[
                 r"%PROGRAMDATA%\Microsoft\Windows\WER\ReportArchive",
                 r"%PROGRAMDATA%\Microsoft\Windows\WER\ReportQueue",
                 r"%PROGRAMDATA%\Microsoft\Windows\WER\Temp",
             ],
-            ..B::folders("wer_system", "Segnalazione errori (sistema)", System)
+            ..B::folders("wer_system", System)
         },
         B {
-            description: "Cache di Ottimizzazione recapito (aggiornamenti condivisi in rete).",
             roots: &[r"%WINDIR%\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache"],
-            ..B::folders("delivery_optimization", "Ottimizzazione recapito", System)
+            ..B::folders("delivery_optimization", System)
         },
         B {
-            description: "Log di manutenzione e aggiornamento di Windows più vecchi di 30 giorni.",
             roots: &[
                 r"%WINDIR%\Logs\CBS",
                 r"%WINDIR%\Logs\DISM",
@@ -344,44 +557,39 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
             include: &["*.log", "*.cab", "*.etl"],
             min_age_hours: 30 * DAY,
             remove_empty_dirs: false,
-            ..B::folders("old_logs", "Log di sistema vecchi", System)
+            ..B::folders("old_logs", System)
         },
         B {
-            description: "Dump di arresti anomali di applicazioni e sistema.",
             roots: &[r"%LOCALAPPDATA%\CrashDumps"],
             include: &["*.dmp"],
             min_level: Some(Level::Deep),
-            ..B::folders("crash_dumps_user", "Dump arresti (utente)", PerUser)
+            ..B::folders("crash_dumps_user", PerUser)
         },
         B {
-            description: "Minidump e report del kernel.",
             roots: &[r"%WINDIR%\Minidump", r"%WINDIR%\LiveKernelReports"],
             include: &["*.dmp"],
             min_level: Some(Level::Deep),
-            ..B::folders("crash_dumps_system", "Dump arresti (sistema)", System)
+            ..B::folders("crash_dumps_system", System)
         },
         B {
-            description: "Pacchetti di Windows Update già scaricati più vecchi di 10 giorni. Meglio eseguirlo all'avvio, prima che Windows Update parta.",
             roots: &[r"%WINDIR%\SoftwareDistribution\Download"],
             min_age_hours: 10 * DAY,
             min_level: Some(Level::Deep),
-            ..B::folders("wu_download", "Download di Windows Update", System)
+            ..B::folders("wu_download", System)
         },
         B {
-            description: "Svuota il cestino su tutti i dischi fissi.",
             kind: Kind::RecycleBin,
             remove_empty_dirs: false,
             min_level: Some(Level::Deep),
-            ..B::folders("recycle_bin", "Cestino", PerUser)
+            ..B::folders("recycle_bin", PerUser)
         },
         B {
-            description: "Dati di Prefetch. Sconsigliato: rallenta i primi avvii delle applicazioni. Solo se attivato a mano.",
             roots: &[r"%WINDIR%\Prefetch"],
             include: &["*.pf"],
             recursive: false,
             remove_empty_dirs: false,
             min_level: None,
-            ..B::folders("prefetch", "Prefetch", System)
+            ..B::folders("prefetch", System)
         },
     ]
     .into_iter()
@@ -432,6 +640,26 @@ mod tests {
             let last = root.rsplit('\\').next().unwrap();
             assert!(last.contains("Cache"), "{root}");
         }
+    }
+
+    #[test]
+    fn every_builtin_has_texts_in_both_languages() {
+        let ids: HashSet<String> = builtin_providers().into_iter().map(|p| p.id).collect();
+        let texts: HashSet<String> = CATEGORY_TEXTS.iter().map(|t| t.id.to_string()).collect();
+        assert_eq!(ids, texts);
+        assert_eq!(texts.len(), CATEGORY_TEXTS.len(), "no duplicate ids");
+        for t in CATEGORY_TEXTS {
+            for lang in [Lang::It, Lang::En] {
+                let (name, description) = t.get(lang);
+                assert!(
+                    !name.is_empty() && !description.is_empty(),
+                    "{} {lang:?}",
+                    t.id
+                );
+            }
+            assert_ne!(t.it.1, t.en.1, "{}: description not translated", t.id);
+        }
+        assert_eq!(category_name("custom:x", "Mine"), "Mine");
     }
 
     #[test]

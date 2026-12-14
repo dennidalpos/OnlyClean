@@ -11,6 +11,7 @@
 pub mod regfile;
 
 use onlyclean_core::{Hive, RegBackup, RegCategory, RegCleanResult, RegEntry};
+use onlyclean_i18n::t;
 use regfile::{Section, Value};
 use std::collections::HashSet;
 use std::io;
@@ -28,15 +29,29 @@ const SHARED_DLLS_WOW: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVe
 const CLASSES: &str = r"Software\Classes";
 const EXPLORER: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer";
 
-/// Explorer lists of recent items: (path under [`EXPLORER`], label).
-const MRU_LISTS: &[(&str, &str)] = &[
-    ("RunMRU", "Comandi di Esegui (Win+R)"),
-    ("TypedPaths", "Percorsi digitati in Esplora file"),
-    ("RecentDocs", "Documenti recenti"),
-    (r"ComDlg32\OpenSavePidlMRU", "Finestre Apri/Salva: file"),
+/// Explorer lists of recent items: (path under [`EXPLORER`], Italian and
+/// English label).
+const MRU_LISTS: &[(&str, &str, &str)] = &[
+    (
+        "RunMRU",
+        "Comandi di Esegui (Win+R)",
+        "Run commands (Win+R)",
+    ),
+    (
+        "TypedPaths",
+        "Percorsi digitati in Esplora file",
+        "Paths typed in File Explorer",
+    ),
+    ("RecentDocs", "Documenti recenti", "Recent documents"),
+    (
+        r"ComDlg32\OpenSavePidlMRU",
+        "Finestre Apri/Salva: file",
+        "Open/Save dialogs: files",
+    ),
     (
         r"ComDlg32\LastVisitedPidlMRU",
         "Finestre Apri/Salva: cartelle",
+        "Open/Save dialogs: folders",
     ),
 ];
 
@@ -111,7 +126,7 @@ pub fn allowed(e: &RegEntry) -> bool {
         }
         (RegCategory::Mru, Hive::Hkcu, None) => MRU_LISTS
             .iter()
-            .any(|(p, _)| eq(key, &format!(r"{EXPLORER}\{p}"))),
+            .any(|(p, _, _)| eq(key, &format!(r"{EXPLORER}\{p}"))),
         _ => false,
     }
 }
@@ -145,7 +160,7 @@ fn restorable(hive: Hive, path: &str) -> bool {
                         .any(|s| under(&format!(r"{CLASSES}\{s}")))
                 || MRU_LISTS
                     .iter()
-                    .any(|(p, _)| under(&format!(r"{EXPLORER}\{p}")))
+                    .any(|(p, _, _)| under(&format!(r"{EXPLORER}\{p}")))
         }
     }
 }
@@ -284,8 +299,9 @@ fn scan_uninstall(hive: Hive, base: &str, out: &mut Vec<RegEntry>) {
             key: format!(r"{base}\{name}"),
             value: None,
             name: string_value(&k, "DisplayName").unwrap_or(name),
-            reason: format!(
+            reason: t!(
                 "il programma di disinstallazione {} non esiste",
+                "the uninstaller {} does not exist",
                 exe.display()
             ),
         });
@@ -311,7 +327,7 @@ fn scan_app_paths(base: &str, out: &mut Vec<RegEntry>) {
                 key: format!(r"{base}\{name}"),
                 value: None,
                 name,
-                reason: format!("{} non esiste", exe.display()),
+                reason: t!("{} non esiste", "{} does not exist", exe.display()),
             });
         }
     }
@@ -334,7 +350,7 @@ fn scan_shared_dlls(base: &str, out: &mut Vec<RegEntry>) {
                     .file_name()
                     .map(|f| f.to_string_lossy().into_owned())
                     .unwrap_or_else(|| name.clone()),
-                reason: format!("{} non esiste", path.display()),
+                reason: t!("{} non esiste", "{} does not exist", path.display()),
             });
         }
     }
@@ -371,7 +387,7 @@ fn scan_file_assoc(base: &str, out: &mut Vec<RegEntry>) {
                     key: format!(r"{base}\{class}\shell\{verb}"),
                     value: None,
                     name: format!("{class} ({verb})"),
-                    reason: format!("{} non esiste", exe.display()),
+                    reason: t!("{} non esiste", "{} does not exist", exe.display()),
                 });
             }
         }
@@ -380,7 +396,7 @@ fn scan_file_assoc(base: &str, out: &mut Vec<RegEntry>) {
 
 /// Explorer's recent lists that hold something.
 fn scan_mru(base: &str, out: &mut Vec<RegEntry>) {
-    for (path, label) in MRU_LISTS {
+    for (path, label_it, label_en) in MRU_LISTS {
         let key = format!(r"{base}\{path}");
         let Ok(k) = root(Hive::Hkcu).open_subkey_with_flags(&key, KEY_READ) else {
             continue;
@@ -393,8 +409,8 @@ fn scan_mru(base: &str, out: &mut Vec<RegEntry>) {
                 hive: Hive::Hkcu,
                 key,
                 value: None,
-                name: label.to_string(),
-                reason: format!("{items} voci"),
+                name: onlyclean_i18n::pick(label_it, label_en).to_string(),
+                reason: t!("{items} voci", "{items} entries"),
             });
         }
     }
@@ -596,9 +612,13 @@ fn clean_entries(hive: Hive, entries: &[RegEntry], dir: &Path) -> io::Result<Reg
         .filter(|e| {
             let ok = e.hive == hive && allowed(e);
             if !ok {
-                result
-                    .failed
-                    .push((e.id(), "non consentito dalla protezione".into()));
+                result.failed.push((
+                    e.id(),
+                    t!(
+                        "non consentito dalla protezione",
+                        "not allowed by the guard"
+                    ),
+                ));
             }
             ok
         })
@@ -664,8 +684,9 @@ pub fn restore(path: &Path, hive: Hive) -> io::Result<usize> {
     let sections = regfile::parse(&text).map_err(invalid)?;
     for s in &sections {
         if s.hive != hive || !restorable(s.hive, &s.path) {
-            return Err(invalid(format!(
+            return Err(invalid(t!(
                 "il backup contiene una chiave non ripristinabile: {}\\{}",
+                "the backup holds a key that cannot be restored: {}\\{}",
                 s.hive.short(),
                 s.path
             )));
@@ -826,7 +847,7 @@ mod tests {
         let mut out = Vec::new();
         scan_mru(&format!(r"{}\Explorer", t.0), &mut out);
         assert_eq!(out.len(), 1, "empty lists are not proposed");
-        assert_eq!(out[0].reason, "1 voci");
+        assert!(["1 voci", "1 entries"].contains(&out[0].reason.as_str()));
     }
 
     #[test]
