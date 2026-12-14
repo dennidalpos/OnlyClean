@@ -16,6 +16,8 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod help_it;
+
 #[derive(Parser)]
 #[command(
     name = "onlyclean",
@@ -219,8 +221,11 @@ fn real_main() -> Result<ExitCode> {
         "Pulizia di file temporanei e cache di Windows",
         "Cleans Windows temporary files and caches",
     );
-    let cli = Cli::from_arg_matches(&Cli::command().about(about).get_matches())
-        .unwrap_or_else(|e| e.exit());
+    let mut command = Cli::command().about(about);
+    if onlyclean_i18n::current() == onlyclean_i18n::Lang::It {
+        command = help_it::localize(command);
+    }
+    let cli = Cli::from_arg_matches(&command.get_matches()).unwrap_or_else(|e| e.exit());
     let config_path = cli.config.clone().unwrap_or_else(default_config_path);
     let load = || {
         onlyclean_engine::load_config(&config_path)
