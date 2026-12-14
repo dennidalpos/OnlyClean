@@ -218,6 +218,9 @@ export component MainWindow inherits Window {
     in-out property <bool> edit-allow-users;
     in property <bool> edit-is-system;
     in property <string> rule-test-result;
+    // Shown under the folder after "Browse..." rewrote a profile path.
+    in property <string> edit-path-note;
+    callback browse-folder();
     in property <[StandardListViewItem]> rule-test-files;
 
     // ---- preview ----
@@ -503,12 +506,21 @@ export component MainWindow inherits Window {
                                 text <=> root.edit-name;
                             }
                             Text { text: @tr("Cartella (ammessi %VAR% e segmenti *)"); }
-                            LineEdit {
-                                accessible-label: @tr("Cartella");
-                                text <=> root.edit-path;
-                                placeholder-text: "%USERPROFILE%\\Downloads";
-                                edited(t) => { root.path-edited(t); }
+                            HorizontalBox {
+                                padding: 0;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    accessible-label: @tr("Cartella");
+                                    text <=> root.edit-path;
+                                    placeholder-text: "%USERPROFILE%\\Downloads";
+                                    edited(t) => { root.path-edited(t); }
+                                }
+                                Button {
+                                    text: @tr("Sfoglia...");
+                                    clicked => { root.browse-folder(); }
+                                }
                             }
+                            if root.edit-path-note != "": Hint { text: root.edit-path-note; }
                             Text { text: @tr("Includi (modelli separati da virgola, vuoto = tutti)"); }
                             LineEdit {
                                 accessible-label: @tr("Includi");

@@ -23,6 +23,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Command line: `--help` and the help of every subcommand are in Italian too when the language is Italian. Parsing errors (unknown option, missing value) stay in English.
 - Tray: the **Overview** shows a bar with the used share of the system drive, red when free space is below the low-space threshold of the schedule (10% when that trigger is off), and "About X can be freed (last scan)" after a scan.
 - Installer: the setup pages, error messages, service description and Start menu shortcut are in English (before, Italian). There is still one MSI; the programs follow the Windows language.
+- Tray: **Browse...** next to the folder of a custom rule opens the Windows folder picker. A folder in your profile is written with `%USERPROFILE%`, `%LOCALAPPDATA%` or `%APPDATA%`, so the rule applies to every user, and a note says so.
 - Command line: the free space line no longer shows a double colon ("Free space on C:: ..."); it now reads "Free space on drive C: 316.8 GB of 464.6 GB", with "(after the clean)" at the end after a clean.
 
 ## 0.2.5 (2026-12-13)

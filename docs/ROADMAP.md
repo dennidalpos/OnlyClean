@@ -25,4 +25,4 @@
    - To verify as administrator: the new system categories.
    - Messages in empty lists, and "Clean now..." from the tray scans first and waits for a confirmation. ✅ (unreleased)
    - Disk usage bar and space found by the last scan on the Overview. ✅ (unreleased)
-   - Proposed interface improvements: folder picker for custom rules.
+   - Folder picker for custom rules. ✅ (unreleased)

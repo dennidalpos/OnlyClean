@@ -248,7 +248,16 @@ fn connect_window(win: &MainWindow) {
     win.on_apply_rule(|| with_app(App::apply_rule));
     win.on_delete_rule(|| with_app(App::delete_rule));
     win.on_path_edited(|path| {
-        with_app(move |app| app.win.set_edit_is_system(!is_per_user_template(&path)))
+        with_app(move |app| {
+            app.win.set_edit_path_note(SharedString::new());
+            app.win.set_edit_is_system(!is_per_user_template(&path));
+        })
+    });
+    // The dialog is modal and runs its own message loop: shown outside
+    // with_app so callbacks firing meanwhile can still reach the app.
+    win.on_browse_folder(|| {
+        let picked = crate::folder::pick_folder();
+        with_app(move |app| app.folder_picked(picked));
     });
     win.on_test_rule(|| with_app(App::test_rule));
     win.on_select_category(|i| with_app(move |app| app.show_largest(i)));
@@ -1338,6 +1347,30 @@ impl App {
         w.set_edit_is_system(!r.path.is_empty() && !is_per_user_template(&r.path));
         w.set_rule_test_result(SharedString::new());
         w.set_rule_test_files(items(Vec::new()));
+        w.set_edit_path_note(SharedString::new());
+    }
+
+    /// Result of "Browse...": a folder in the user's profile is written with
+    /// its per-user variable, so the rule applies to every user.
+    fn folder_picked(&mut self, picked: Result<Option<String>, String>) {
+        let path = match picked {
+            Ok(Some(path)) => path,
+            Ok(None) => return,
+            Err(e) => return self.say(&e, true),
+        };
+        let (path, note) = match crate::folder::portable_path(&path) {
+            Some((portable, var)) => (
+                portable,
+                t!(
+                    "La cartella è nel tuo profilo: scritta con %{var}% così la regola vale per ogni utente.",
+                    "The folder is in your profile: written with %{var}% so the rule applies to every user."
+                ),
+            ),
+            None => (path, String::new()),
+        };
+        self.win.set_edit_is_system(!is_per_user_template(&path));
+        self.win.set_edit_path(path.into());
+        self.win.set_edit_path_note(note.into());
     }
 
     fn editor_rule(&self) -> CustomRule {

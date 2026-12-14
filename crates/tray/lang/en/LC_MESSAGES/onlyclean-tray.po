@@ -323,3 +323,6 @@ msgstr "Confirm: clean now"
 
 msgid "Controlla cosa verrebbe pulito, poi premi \"Conferma: pulisci ora\". Fino ad allora non viene eliminato nulla."
 msgstr "Check what would be cleaned, then press \"Confirm: clean now\". Nothing is deleted until then."
+
+msgid "Sfoglia..."
+msgstr "Browse..."

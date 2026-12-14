@@ -11,6 +11,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod folder;
 mod icon_art;
 mod win;
 
