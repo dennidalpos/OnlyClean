@@ -50,7 +50,7 @@ try {
         -d "LicenseTxt=$root\LICENSE" `
         -d "Version=$version" `
         -d "BinDir=$root\target\release" `
-        -culture it-IT `
+        -culture en-US `
         -o $msi
     if ($LASTEXITCODE) { throw 'wix build non riuscito' }
     Remove-Item "artifacts\OnlyClean-$version-x64.wixpdb" -ErrorAction SilentlyContinue

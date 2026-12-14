@@ -38,6 +38,7 @@ Replace the file name with the version you downloaded or built.
 - Registers the `OnlyClean` Event Log source.
 - Creates `%ProgramData%\OnlyClean` with protected permissions before the service starts.
 - Shows the MIT license during setup and copies it to `C:\Program Files\OnlyClean\LICENSE.txt`.
+- The setup pages, messages and the service description are in English. The installed programs follow the Windows display language (Italian or English).
 
 ## Upgrades
 

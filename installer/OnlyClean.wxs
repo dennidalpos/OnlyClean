@@ -22,18 +22,18 @@
            Version="$(Version)"
            UpgradeCode="5E0C1B7A-3D2F-4C8E-9A61-0B7D4E2F9C13"
            Scope="perMachine"
-           Language="1040"
+           Language="1033"
            Codepage="1252"
            Compressed="yes">
-    <SummaryInformation Description="OnlyClean - pulizia di file temporanei e cache di Windows" />
+    <SummaryInformation Description="OnlyClean - cleans Windows temporary files and caches" />
 
     <!-- A rebuild of the same version replaces the installed one instead of
          landing next to it (each build has its own ProductCode). -->
     <MajorUpgrade AllowSameVersionUpgrades="yes"
-                  DowngradeErrorMessage="È già installata una versione più recente di OnlyClean." />
+                  DowngradeErrorMessage="A newer version of OnlyClean is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
-    <Property Id="ARPCOMMENTS" Value="Pulizia di file temporanei e cache di Windows" />
+    <Property Id="ARPCOMMENTS" Value="Cleans Windows temporary files and caches" />
     <Property Id="ARPNOREPAIR" Value="1" />
 
     <!-- One page with the MIT license and Install; /qn shows nothing.
@@ -56,11 +56,11 @@
     <SetProperty Id="LEVEL" Action="SetLevelDefault" Value="standard" After="SetLevelFromSaved"
                  Sequence="first" Condition="NOT LEVEL" />
 
-    <Launch Condition="VersionNT64" Message="OnlyClean richiede Windows a 64 bit." />
+    <Launch Condition="VersionNT64" Message="OnlyClean requires 64-bit Windows." />
     <Launch Condition="Installed OR (WINBUILD &gt;= 14393)"
-            Message="OnlyClean richiede Windows 10 versione 1607, Windows Server 2016 o successivi." />
+            Message="OnlyClean requires Windows 10 version 1607, Windows Server 2016 or later." />
     <Launch Condition="Installed OR LEVEL=&quot;light&quot; OR LEVEL=&quot;standard&quot; OR LEVEL=&quot;deep&quot;"
-            Message="LEVEL deve essere light, standard o deep." />
+            Message="LEVEL must be light, standard or deep." />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="OnlyClean" />
@@ -105,7 +105,7 @@
         <ServiceInstall Id="OnlyCleanService"
                         Name="OnlyClean"
                         DisplayName="OnlyClean"
-                        Description="Pulisce file temporanei e cache di Windows all'avvio, all'accesso degli utenti o a intervalli."
+                        Description="Cleans Windows temporary files and caches at startup, at user sign-in or at intervals."
                         Type="ownProcess"
                         Start="auto"
                         ErrorControl="normal"
@@ -125,7 +125,7 @@
     <ComponentGroup Id="Shortcuts" Directory="ProgramMenuFolder">
       <Component Id="StartMenuShortcut" Guid="3C7A9E52-1B64-4F0D-8E27-6A5D2C9B4F13">
         <Shortcut Id="TrayShortcut" Name="OnlyClean"
-                  Description="Pulizia di file temporanei e cache di Windows"
+                  Description="Cleans Windows temporary files and caches"
                   Target="[INSTALLFOLDER]onlyclean-tray.exe" Arguments="--open"
                   WorkingDirectory="INSTALLFOLDER">
           <ShortcutProperty Key="System.AppUserModel.ID" Value="DannyPerondi.OnlyClean" />
