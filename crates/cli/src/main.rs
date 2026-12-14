@@ -1015,16 +1015,17 @@ fn print_report(report: &Report, verbose: bool) {
     // Measured after the run, so after a clean it shows the space gained.
     let system_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
     if let Some((free, total)) = fsx::free_space(&PathBuf::from(format!("{system_drive}\\"))) {
+        // %SystemDrive% already ends with ':' ("C:"), so no colon follows it.
         let after = if report.dry_run {
             ""
         } else {
-            pick(" dopo la pulizia", " after the clean")
+            pick(" (dopo la pulizia)", " (after the clean)")
         };
         println!(
             "{}",
             t!(
-                "\nSpazio libero su {system_drive}{after}: {} di {}",
-                "\nFree space on {system_drive}{after}: {} of {}",
+                "\nSpazio libero sul disco {system_drive} {} di {}{after}",
+                "\nFree space on drive {system_drive} {} of {}{after}",
                 format_bytes(free),
                 format_bytes(total)
             )

@@ -18,6 +18,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Languages: groundwork for an Italian and English interface. The language follows Windows (`it-*` gives Italian, anything else English), a per-user choice in `HKCU\Software\OnlyClean\Language` overrides it, and the `ONLYCLEAN_LANG` variable forces it for tests.
 - Tray in English and Italian: the window, the icon menu, the notifications, the category names and descriptions and the registry cleanup. The **About** tab has a **Language** list (Automatic, Italiano, English) that applies at once. Category names in previews and progress are shown in the tray's language, whatever the service's language.
 - Command line and service in English and Italian: `onlyclean` follows the same language as the tray; the service answers each user in their own language and uses the system language for automatic cleans. The service log and the Event Log are now always in English. Error messages of the configuration, the engine and the pipe are translated too. With `--json`, text values (category names, notes) follow the language; field names and ids do not change.
+- Command line: the free space line no longer shows a double colon ("Free space on C:: ..."); it now reads "Free space on drive C: 316.8 GB of 464.6 GB", with "(after the clean)" at the end after a clean.
 
 ## 0.2.5 (2026-12-13)
 
