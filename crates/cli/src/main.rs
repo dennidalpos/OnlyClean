@@ -194,6 +194,7 @@ fn default_config_path() -> PathBuf {
 }
 
 fn main() -> ExitCode {
+    onlyclean_i18n::init_user();
     match real_main() {
         Ok(code) => code,
         Err(e) => {

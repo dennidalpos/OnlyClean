@@ -7,6 +7,7 @@ Requires stable Rust with the MSVC toolchain (see `rust-toolchain.toml`) on Wind
 | Crate | Role |
 |---|---|
 | `crates/core` (`onlyclean-core`) | Levels, built-in categories, custom rules, TOML configuration, reports. No system I/O. |
+| `crates/i18n` (`onlyclean-i18n`) | Language choice (Italian or English) and code-side translations: the `t!` macro and key tables. |
 | `crates/engine` (`onlyclean-engine`) | User profiles, `%VAR%` and `*` expansion, path guard, scan and clean. |
 | `crates/ipc` (`onlyclean-ipc`) | Protocol between the service and its clients on `\\.\pipe\OnlyClean`. |
 | `crates/registry` (`onlyclean-registry`) | On-demand registry cleanup: scan, key allow-list, `.reg` backup and restore. |
@@ -24,6 +25,20 @@ cargo build --release -p onlyclean-cli
 ```
 
 CI runs format, clippy, tests and a release build with the MSI on every push to `main`.
+
+## Translations
+
+OnlyClean speaks Italian and English. The language comes from, in order: the `ONLYCLEAN_LANG` variable (`it` or `en`), the per-user choice in `HKCU\Software\OnlyClean\Language`, the Windows display language (`it-*` gives Italian, anything else English). The service uses the system language for its own text and the user's language for the notifications it shows in a session.
+
+- **Tray window:** the strings in `crates/tray/ui/main.slint` are Italian, wrapped in `@tr("...")`. Their English translation is in `crates/tray/lang/en/LC_MESSAGES/onlyclean-tray.po` (no `msgctxt`), compiled into the executable.
+- **Rust code:** `onlyclean_i18n::t!("italiano {n}", "English {n}")` formats in the current language; `pick` chooses between two static strings; `tr` and `Entry` tables translate by key.
+
+`ONLYCLEAN_LANG` works in every build, which helps tests and screenshots:
+
+```powershell
+$env:ONLYCLEAN_LANG = 'en'
+cargo run -p onlyclean-tray -- --open
+```
 
 ## Run next to the installed service
 

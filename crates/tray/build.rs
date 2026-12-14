@@ -119,9 +119,15 @@ fn write_icons(out_dir: &Path) -> PathBuf {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/icon_art.rs");
+    println!("cargo:rerun-if-changed=lang");
     slint_build::compile_with_config(
         "ui/main.slint",
-        slint_build::CompilerConfiguration::new().with_style("fluent".into()),
+        slint_build::CompilerConfiguration::new()
+            .with_style("fluent".into())
+            // Source strings are Italian; lang/en/LC_MESSAGES/onlyclean-tray.po
+            // has the English ones, without contexts.
+            .with_bundled_translations("lang/")
+            .with_default_translation_context(slint_build::DefaultTranslationContext::None),
     )
     .expect("Slint UI");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {

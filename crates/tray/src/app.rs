@@ -86,9 +86,21 @@ fn icon_image(size: u32) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
+/// Makes `lang` current for code-side strings and for the Slint UI, whose
+/// source strings are Italian ("" = no translation) with English bundled.
+pub fn apply_lang(lang: onlyclean_i18n::Lang) {
+    onlyclean_i18n::set_current(lang);
+    let code = match lang {
+        onlyclean_i18n::Lang::It => "",
+        onlyclean_i18n::Lang::En => "en",
+    };
+    let _ = slint::select_bundled_translation(code);
+}
+
 pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformError> {
     let win = MainWindow::new()?;
     let tray = TrayIcon::new()?;
+    apply_lang(onlyclean_i18n::init_user());
     tray.set_image(icon_image(32));
     win.set_app_icon(icon_image(64));
     win.set_version(env!("CARGO_PKG_VERSION").into());

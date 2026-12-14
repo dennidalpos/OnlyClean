@@ -1,0 +1,13 @@
+# English strings of the OnlyClean tray. The source strings (msgid) are the
+# Italian ones written with @tr(...) in ui/main.slint.
+msgid ""
+msgstr ""
+"Project-Id-Version: onlyclean-tray\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Informazioni"
+msgstr "About"

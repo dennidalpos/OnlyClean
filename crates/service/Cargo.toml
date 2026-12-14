@@ -9,6 +9,7 @@ authors.workspace = true
 anyhow = "1.0.105"
 onlyclean-core = { version = "0.2.5", path = "../core" }
 onlyclean-engine = { version = "0.2.5", path = "../engine" }
+onlyclean-i18n = { version = "0.2.5", path = "../i18n" }
 onlyclean-ipc = { version = "0.2.5", path = "../ipc" }
 onlyclean-registry = { version = "0.2.5", path = "../registry" }
 serde = { version = "1.0.230", features = ["derive"] }

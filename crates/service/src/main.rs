@@ -36,6 +36,8 @@ use windows_service::{define_windows_service, service_dispatcher};
 define_windows_service!(ffi_service_main, service_main);
 
 fn main() {
+    // Reports and messages of the service: language of the system.
+    onlyclean_i18n::init_system();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         None => service_dispatcher::start(SERVICE_NAME, ffi_service_main).map_err(|e| {

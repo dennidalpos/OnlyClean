@@ -3165,6 +3165,7 @@ dependencies = [
  "clap",
  "onlyclean-core",
  "onlyclean-engine",
+ "onlyclean-i18n",
  "onlyclean-ipc",
  "onlyclean-registry",
  "serde_json",
@@ -3190,6 +3191,14 @@ dependencies = [
  "onlyclean-core",
  "tempfile",
  "thiserror 2.0.21",
+ "windows-sys 0.61.2",
+ "winreg",
+]
+
+[[package]]
+name = "onlyclean-i18n"
+version = "0.2.5"
+dependencies = [
  "windows-sys 0.61.2",
  "winreg",
 ]
@@ -3222,6 +3231,7 @@ dependencies = [
  "anyhow",
  "onlyclean-core",
  "onlyclean-engine",
+ "onlyclean-i18n",
  "onlyclean-ipc",
  "onlyclean-registry",
  "serde",
@@ -3237,6 +3247,7 @@ version = "0.2.5"
 dependencies = [
  "onlyclean-core",
  "onlyclean-engine",
+ "onlyclean-i18n",
  "onlyclean-ipc",
  "onlyclean-registry",
  "serde_json",

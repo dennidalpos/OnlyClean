@@ -15,6 +15,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Tray: while a scan or clean started from the window is running, Scan and Clean now are greyed out in the icon menu. Before, a second request got "the service is already cleaning" and hid the progress of the first.
 - Tray: shorter window (minimum height 520 px, the Overview tab scrolls), error messages readable in dark mode too, accessible labels for screen readers on fields and selectors, "Deselect all" in the Registry tab, the UAC hint only for non-administrators.
 - Documentation in English, with the README as a landing page and the guides in `docs/`.
+- Languages: groundwork for an Italian and English interface. The language follows Windows (`it-*` gives Italian, anything else English), a per-user choice in `HKCU\Software\OnlyClean\Language` overrides it, and the `ONLYCLEAN_LANG` variable forces it for tests.
 
 ## 0.2.5 (2026-12-13)
 

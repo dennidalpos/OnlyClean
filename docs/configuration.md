@@ -4,6 +4,10 @@ The service reads `%ProgramData%\OnlyClean\config.toml`. Edit it from the tray w
 
 Without a `config.toml`, the defaults apply: the level chosen at install time (`LEVEL`, Standard if not set) and a clean at every startup.
 
+## Language
+
+The tray, the command line and the notifications follow the Windows display language: Italian if it is Italian, English otherwise. Each user can choose another language; the choice is stored in `HKCU\Software\OnlyClean\Language` (`auto`, `it` or `en`; another value means `auto`). The `ONLYCLEAN_LANG` environment variable (`it` or `en`) overrides both.
+
 ## Levels
 
 Each level includes the categories of the levels below it.
