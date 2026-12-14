@@ -102,6 +102,13 @@ pub fn apply_lang(lang: onlyclean_i18n::Lang) {
 
 pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformError> {
     let win = MainWindow::new()?;
+    // Screenshots and tests in a fixed theme, whatever the Windows one.
+    #[cfg(debug_assertions)]
+    match std::env::var("ONLYCLEAN_COLOR_SCHEME").as_deref() {
+        Ok("light") => win.set_forced_color_scheme(1),
+        Ok("dark") => win.set_forced_color_scheme(2),
+        _ => {}
+    }
     let tray = TrayIcon::new()?;
     apply_lang(onlyclean_i18n::init_user());
     tray.set_image(icon_image(32));

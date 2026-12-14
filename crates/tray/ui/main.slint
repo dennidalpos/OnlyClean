@@ -160,6 +160,16 @@ export component MainWindow inherits Window {
     preferred-width: 900px;
     preferred-height: 660px;
 
+    // Debug builds only (ONLYCLEAN_COLOR_SCHEME): 1 light, 2 dark, 0 Windows.
+    in property <int> forced-color-scheme;
+    changed forced-color-scheme => {
+        if forced-color-scheme == 1 {
+            Palette.color-scheme = ColorScheme.light;
+        } else if forced-color-scheme == 2 {
+            Palette.color-scheme = ColorScheme.dark;
+        }
+    }
+
     // ---- shared state ----
     in property <bool> connected;
     in property <bool> is-admin;
