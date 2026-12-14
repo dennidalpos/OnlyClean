@@ -159,7 +159,16 @@ pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformEr
 
 fn connect_tray(tray: &TrayIcon) {
     tray.on_open(|| with_app(App::open));
-    tray.on_clean_now(|| with_app(|app| app.run_clean()));
+    // Never cleans straight away: scans on Preview and waits for the
+    // confirmation button there.
+    tray.on_clean_now(|| {
+        with_app(|app| {
+            app.open();
+            app.win.set_current_tab(4);
+            app.win.set_clean_confirm(true);
+            app.run_scan();
+        })
+    });
     tray.on_scan(|| {
         with_app(|app| {
             app.open();
@@ -682,6 +691,7 @@ impl App {
     }
 
     fn run_clean(&mut self) {
+        self.win.set_clean_confirm(false);
         let request = Request::Clean(self.run_request());
         self.say(pick("Pulizia in corso...", "Cleaning..."), false);
         self.tray.set_busy(true);

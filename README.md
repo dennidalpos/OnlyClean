@@ -44,7 +44,7 @@ Requirements: Windows 10 1607 or later, Windows 11, or Windows Server 2016–202
 After installing, the OnlyClean icon sits in the notification area and the service cleans at every startup at the Standard level.
 
 - **Window:** click the icon, or open **OnlyClean** from the Start menu. Pick a level, choose when to clean, add folders and preview a clean.
-- **Clean now:** right-click the icon and choose **Pulisci ora** (Clean now), or **Analizza** (Scan) to only preview.
+- **Clean now:** right-click the icon and choose **Clean now...** (Pulisci ora...): the window shows what would be cleaned and **Confirm: clean now** (Conferma: pulisci ora) starts the clean. **Scan** (Analizza) only previews.
 - **Command line:**
 
 ```powershell

@@ -7,8 +7,9 @@ The interface is in English or Italian, following the Windows display language; 
 ## Icon
 
 - **Click:** opens the window.
-- **Menu:** **Open OnlyClean** (Apri OnlyClean), **Clean now** (Pulisci ora), **Scan** (Analizza), **Cancel** (Annulla, while something runs), **Pause for 24 hours** / **Resume automatic cleans** (Pausa per 24 ore / Riprendi le pulizie automatiche), **Exit** (Esci).
+- **Menu:** **Open OnlyClean** (Apri OnlyClean), **Clean now...** (Pulisci ora...), **Scan** (Analizza), **Cancel** (Annulla, while something runs), **Pause for 24 hours** / **Resume automatic cleans** (Pausa per 24 ore / Riprendi le pulizie automatiche), **Exit** (Esci).
 - **Tooltip:** the last clean and the space it freed.
+- **Clean now...** does not delete straight away: it opens the window on **Preview** and scans. Check the result, then press **Confirm: clean now** (Conferma: pulisci ora) to clean, or **Cancel** (Annulla).
 - While a scan or clean started from the window is running, Scan and Clean now are greyed out in the menu.
 
 Starting the tray again, for example from the Start menu, opens the window of the instance already running in that session.
@@ -27,7 +28,7 @@ When a clean ends, including automatic ones, a Windows notification shows the sp
 | **Levels and categories** (Livelli e categorie) | The level, and a switch for each built-in category. A category changed by hand is marked with • until you go back to the level only. Also: delete files in use at the next restart. |
 | **Schedule** (Pianificazione) | At startup, at each sign-in, every N hours, below a free-space threshold. |
 | **Custom folders** (Cartelle personalizzate) | Rule editor: path, include and exclude patterns, minimum age and size, action, subfolders. **Test rule** (Prova regola) lists the matching files with your own rights and deletes nothing. |
-| **Preview** (Anteprima) | Result of the last scan or clean by category, and the largest files of the selected category. |
+| **Preview** (Anteprima) | Result of the last scan or clean by category, and the largest files of the selected category. After **Clean now...** from the icon menu, the **Confirm: clean now** button starts the clean. |
 | **History** (Storico) | Past cleans: when, why, for whom, space freed, files, errors. |
 | **Registry** (Registro) | On-demand registry cleanup with backups and restore. See [Registry cleanup](registry.md). |
 | **About** (Informazioni) | Version, licenses and the **Language** (Lingua) of the interface: Automatic (as Windows), Italiano or English. |

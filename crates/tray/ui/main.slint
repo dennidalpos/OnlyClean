@@ -56,7 +56,9 @@ export component TrayIcon inherits SystemTrayIcon {
         }
         MenuSeparator { }
         MenuItem {
-            title: busy ? @tr("Pulizia in corso...") : running ? @tr("Analisi in corso...") : @tr("Pulisci ora");
+            // Opens the window on Preview with a scan; the clean waits for
+            // the confirmation button there.
+            title: busy ? @tr("Pulizia in corso...") : running ? @tr("Analisi in corso...") : @tr("Pulisci ora...");
             enabled: !busy && !running;
             activated => { clean-now(); }
         }
@@ -200,6 +202,8 @@ export component MainWindow inherits Window {
     in property <[StandardListViewItem]> largest-files;
     in property <[string]> preview-notes;
     in-out property <int> preview-selected: -1;
+    // "Clean now..." from the icon menu: the scan result waits for a confirmation.
+    in-out property <bool> clean-confirm;
 
     // ---- history ----
     in property <[[StandardListViewItem]]> history-rows;
@@ -573,10 +577,26 @@ export component MainWindow inherits Window {
                             enabled: root.connected && !root.working;
                             clicked => { root.scan(); }
                         }
+                        if root.clean-confirm: Button {
+                            text: @tr("Conferma: pulisci ora");
+                            primary: true;
+                            enabled: root.connected && !root.working && !root.busy && root.preview-rows.length > 0;
+                            clicked => {
+                                root.clean-confirm = false;
+                                root.clean();
+                            }
+                        }
+                        if root.clean-confirm: Button {
+                            text: @tr("Annulla");
+                            clicked => { root.clean-confirm = false; }
+                        }
                         Text {
                             text: root.preview-summary;
                             vertical-alignment: center;
                         }
+                    }
+                    if root.clean-confirm: Hint {
+                        text: @tr("Controlla cosa verrebbe pulito, poi premi \"Conferma: pulisci ora\". Fino ad allora non viene eliminato nulla.");
                     }
                     EmptyState {
                         vertical-stretch: 2;

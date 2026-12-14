@@ -19,6 +19,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Tray in English and Italian: the window, the icon menu, the notifications, the category names and descriptions and the registry cleanup. The **About** tab has a **Language** list (Automatic, Italiano, English) that applies at once. Category names in previews and progress are shown in the tray's language, whatever the service's language.
 - Command line and service in English and Italian: `onlyclean` follows the same language as the tray; the service answers each user in their own language and uses the system language for automatic cleans. The service log and the Event Log are now always in English. Error messages of the configuration, the engine and the pipe are translated too. With `--json`, text values (category names, notes) follow the language; field names and ids do not change.
 - Tray: empty lists now say what to do instead of showing a blank area: "No cleans recorded yet" in History, "Press Scan to see what would be cleaned" in Preview, "No rules yet: press New" in Custom folders and "Press "Scan the registry"" in Registry before the first registry scan.
+- Tray: **Clean now...** in the icon menu no longer deletes straight away. It opens the window on **Preview**, scans, and cleans only when you press **Confirm: clean now**.
 - Command line: the free space line no longer shows a double colon ("Free space on C:: ..."); it now reads "Free space on drive C: 316.8 GB of 464.6 GB", with "(after the clean)" at the end after a clean.
 
 ## 0.2.5 (2026-12-13)
