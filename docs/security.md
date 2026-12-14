@@ -1,0 +1,31 @@
+# Security
+
+OnlyClean deletes files as LocalSystem, in folders that ordinary users can write to. These rules live in the code and the configuration cannot relax them.
+
+## What can never be cleaned
+
+- A drive root, `C:\Windows`, `C:\Users`, `ProgramData`, `C:\Users\Public`, a user profile, `AppData\Local` or `AppData\Roaming`, `AppData\Local\Microsoft`, `AppData\Local\Packages`, Documents, Desktop, Pictures, Videos, Music, Favorites, Contacts, Saved Games, or any folder that contains one of them.
+- Anything inside `System32`, `SysWOW64`, `SysArm32`, `WinSxS`, `servicing`, `Installer`, `Boot`, `assembly`, `Microsoft.NET`, `Fonts`, `INF`, `CSC`, `Program Files`, `System Volume Information`, `Recovery`, or a synced folder (OneDrive, Dropbox, Google Drive, iCloud, Box).
+
+## Links
+
+- Cleaning roots are canonicalized, and no component of their path may be a symlink, junction or mount point, except system folders that were moved (such as `C:\Users` on another disk).
+- A per-user category stays inside that user's profile once links are resolved, and every profile of the PC is protected, not only the ones being cleaned.
+- Every folder is opened without following links, its real path is read back from the handle and compared with the expected one, and listing and deleting go only through that handle. A folder swapped for a junction during a clean is refused, never followed.
+- Symlinks, junctions and cloud placeholders are never followed or deleted.
+
+## Least privilege
+
+- The tray never deletes files itself. Requests go to the service, which identifies the caller from the pipe and lets a standard user clean only their own profile. See [Service](service.md#permissions-on-the-pipe). The command line's direct `clean` runs with the rights of whoever starts it.
+- The service cleans a signed-in user's folders with that user's token, as a second line of defense.
+- The pipe belongs to SYSTEM and clients check its owner before talking, so another user cannot impersonate the service.
+
+## Files in use
+
+Files in use are skipped. With `schedule_locked_on_reboot` they are deleted at the next restart, but only where no non-administrator can change any folder of their path, because a delete at restart goes by path.
+
+With privileges (the service or an elevated prompt), the `recycle_bin` action only lists files, because the move goes through the shell by path.
+
+## File age
+
+A file's age is the newest of its creation and modification times: an old file just extracted into a temp folder is not deleted right away.

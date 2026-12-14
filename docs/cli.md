@@ -1,0 +1,75 @@
+# Command line
+
+`onlyclean` uses the same cleaning engine as the service. It is useful on Server Core, in scripts and for testing. The MSI adds it to the system `PATH`; messages are in Italian.
+
+All commands accept `--config <file>`; the default is `%ProgramData%\OnlyClean\config.toml`.
+
+## Clean directly
+
+These commands run in your own process, with your own rights: as a standard user they clean your profile only and skip the system categories.
+
+```powershell
+onlyclean scan -v                       # preview: nothing is deleted
+onlyclean scan --level deep --json      # preview at another level, as JSON
+onlyclean clean                         # shows the preview and asks before deleting
+onlyclean clean --yes --users all       # every profile, no question (elevated administrator)
+onlyclean clean --only user_temp,thumbnails
+onlyclean providers                     # categories and whether they are active
+onlyclean providers --level deep
+```
+
+| Option | Meaning |
+|---|---|
+| `--level light\|standard\|deep` | Use this level instead of the configured one. |
+| `--users current\|all\|none` | Your profile (default), every profile (administrator), or system categories only. |
+| `--only <ids>` | Only these categories, comma separated (ids from `onlyclean providers`, `custom:<name>` for custom rules). |
+| `--json` | Print the report as JSON. |
+| `-v`, `--verbose` | Folders, largest files and errors per category. |
+| `-y`, `--yes` | `clean` only: do not ask for confirmation. |
+
+Ctrl+C stops a scan or clean between two files and the report says "cancelled"; a second Ctrl+C exits at once.
+
+## Through the service
+
+These commands ask the running service. You can scan and clean your own profile; the rest needs an elevated administrator.
+
+```powershell
+onlyclean service status                # state, last run and your permissions
+onlyclean service history --limit 20
+onlyclean service scan -v               # your profile + preview of the system categories
+onlyclean service clean [--all-users]   # Ctrl+C cancels
+onlyclean service apply config.toml     # administrator
+onlyclean service pause --hours 24      # administrator
+onlyclean service resume                # administrator
+```
+
+`service scan` and `service clean` accept `--level`, `--only`, `--all-users` (administrator), `--json` and `-v`.
+
+## Configuration file
+
+```powershell
+onlyclean config path                   # where the configuration is
+onlyclean config show                   # the effective configuration
+onlyclean config init                   # write a default file if none exists
+onlyclean config check <file>           # validate a file without applying it
+```
+
+## Registry
+
+```powershell
+onlyclean registry scan                     # numbered list, no changes
+onlyclean registry clean --pick 1,3         # back up, then remove entries 1 and 3 (asks first)
+onlyclean registry clean --category mru     # or --id <id>, --all; --yes to skip the question
+onlyclean registry backups
+onlyclean registry restore registro-hkcu-20261212-101500.reg
+```
+
+`--hive user|machine|all` limits `scan` and `clean` to HKCU or HKLM. See [Registry cleanup](registry.md).
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | Completed with errors |
+| `2` | Start-up or configuration error |

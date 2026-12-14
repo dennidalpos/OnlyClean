@@ -1,78 +1,79 @@
-# Novità
+# Changelog
 
-Le note di ogni release GitHub sono la sezione della sua versione. Gli MSI non sono ancora firmati: Windows SmartScreen può chiedere conferma all'apertura. Il file `.sha256` allegato serve a controllare il download:
+The notes of each GitHub release are the section of its version. The MSIs are not signed yet: Windows SmartScreen may ask for confirmation when you open one. The `.sha256` file attached to each release checks the download:
 
 ```powershell
-(Get-FileHash .\OnlyClean-<versione>-x64.msi -Algorithm SHA256).Hash
+(Get-FileHash .\OnlyClean-<version>-x64.msi -Algorithm SHA256).Hash
 ```
 
-## Non ancora rilasciato
+## Unreleased
 
-- Categorie: nuovi percorsi standard di Windows 10/11. Temp di Windows comprende ora `%WINDIR%\SystemTemp` (la cartella temporanea di SYSTEM introdotta dagli aggiornamenti del 2024) e le Temp dei servizi LocalService e NetworkService. Log di sistema vecchi comprende anche WindowsUpdate, waasmedic, SIH, NetSetup e DPX.
-- Categorie: la cache dei browser Chromium copre anche i canali Beta, Dev e Canary di Edge e Chrome, Brave, Vivaldi e Opera, più le cache degli shader GPU (GrShaderCache, ShaderCache, Dawn). Firefox comprende anche la cache di avvio. Cache shader comprende le cache dei driver NVIDIA, AMD e Intel.
-- Categorie nuove (livello Standard): "Cache app di Microsoft Store" (cache e temp delle app Store più vecchi di 24 ore) e "Cache Desktop remoto".
-- Configurazione: una categoria sconosciuta in `[providers]` (per esempio da un'altra versione) viene ignorata con un avviso nel log del servizio e in `onlyclean config check`. Prima invalidava tutto il file e il servizio tornava alle impostazioni predefinite.
-- Tray: mentre gira un'analisi o una pulizia avviata dalla finestra, "Analizza" e "Pulisci ora" nel menu dell'icona sono disattivati. Prima una seconda richiesta riceveva "il servizio sta già pulendo" e nascondeva l'avanzamento della prima.
-- Tray: finestra più bassa (altezza minima 520 px, la Panoramica scorre), messaggi di errore leggibili anche col tema scuro, etichette accessibili per lettori di schermo su campi e selettori, "Deseleziona tutto" nel Registro, avviso UAC solo per chi non è amministratore.
+- Categories: new standard Windows 10/11 paths. Windows temp now includes `%WINDIR%\SystemTemp` (the SYSTEM temp folder introduced by the 2024 updates) and the temp folders of the LocalService and NetworkService accounts. Old system logs also include WindowsUpdate, waasmedic, SIH, NetSetup and DPX.
+- Categories: the Chromium browser cache also covers the Beta, Dev and Canary channels of Edge and Chrome, Brave, Vivaldi and Opera, plus the GPU shader caches (GrShaderCache, ShaderCache, Dawn). Firefox also includes its startup cache. The shader cache includes the NVIDIA, AMD and Intel driver caches.
+- New categories (Standard level): Microsoft Store app caches (caches and temp files of Store apps older than 24 hours) and the Remote Desktop cache.
+- Configuration: an unknown category in `[providers]` (for example from another version) is ignored with a warning in the service log and in `onlyclean config check`. Before, it invalidated the whole file and the service fell back to the default settings.
+- Tray: while a scan or clean started from the window is running, Scan and Clean now are greyed out in the icon menu. Before, a second request got "the service is already cleaning" and hid the progress of the first.
+- Tray: shorter window (minimum height 520 px, the Overview tab scrolls), error messages readable in dark mode too, accessible labels for screen readers on fields and selectors, "Deselect all" in the Registry tab, the UAC hint only for non-administrators.
+- Documentation in English, with the README as a landing page and the guides in `docs/`.
 
 ## 0.2.5 (2026-12-13)
 
-- Installer: gli aggiornamenti silenziosi (GPO, Intune, SCCM con `msiexec /qn` come SYSTEM) chiudono da sé tray e riga di comando in tutte le sessioni degli utenti collegati, oltre al servizio, così nessun file resta bloccato.
-- Servizio: alla prima partenza dopo un'installazione o un aggiornamento aspetta che Windows Installer abbia finito e riavvia la tray, senza privilegi, in ogni sessione utente aperta dove non è attiva. Una tray della versione precedente rimasta aperta viene sostituita. Succede una volta per pacchetto installato: un riavvio del PC o del servizio non la riapre. Il log del servizio riporta sessioni trovate e tray avviate.
-- Installer: una reinstallazione dello stesso pacchetto non chiude più tray e riga di comando; una nuova build della stessa versione aggiorna quella installata invece di affiancarla.
+- Installer: silent upgrades (GPO, Intune, SCCM with `msiexec /qn` as SYSTEM) close the tray and the command line in every signed-in user's session, besides the service, so no file stays locked.
+- Service: on its first start after an install or upgrade it waits for Windows Installer to finish and restarts the tray, without privileges, in every open user session where it is not running. A tray of the previous version left open is replaced. This happens once per installed package: a reboot or a service restart does not open it again. The service log lists the sessions found and the trays started.
+- Installer: reinstalling the same package no longer closes the tray and the command line; a new build of the same version upgrades the installed one instead of installing next to it.
 
 ## 0.2.4 (2026-12-13)
 
-- Servizio: anche la risposta finale ha un tempo limite (30 secondi). Un client che non la legge non tiene più occupati un thread e uno dei suoi 8 posti.
-- Servizio: viene registrato nel log quando non si riesce a leggere l'utente del processo client, che allora finisce nel gruppo condiviso di connessioni "?".
-- Servizio: se non riesce a creare una nuova istanza della pipe, si aggancia a una istanza successiva solo mentre una delle sue è ancora aperta. Non può più finire su una pipe creata da altri e resta raggiungibile durante una pulizia lunga.
-- Tray, cartelle personalizzate: con l'azione "Sposta nel cestino" la finestra spiega che le pulizie del servizio (automatiche e "Pulisci ora") elencano soltanto i file, senza spostarli. Il cestino funziona solo con `onlyclean clean` da un prompt senza privilegi. Anche la nota nel report è più chiara.
+- Service: the final answer has a time limit too (30 seconds). A client that does not read it no longer ties up a thread and one of its 8 slots.
+- Service: the log records when the user of a client process cannot be read; that client then joins the shared "?" connection group.
+- Service: if it cannot create a new pipe instance, it attaches to a following instance only while one of its own is still open. It can no longer end up on a pipe created by someone else, and stays reachable during a long clean.
+- Tray, custom folders: with the "Move to recycle bin" action the window explains that the service's cleans (automatic and "Clean now") only list the files, without moving them. The recycle bin works only with `onlyclean clean` from a prompt without privileges. The note in the report is clearer too.
 
 ## 0.2.3 (2026-12-12)
 
-- Servizio: un client ha 10 secondi per inviare la richiesta, poi la connessione viene chiusa; al massimo 8 connessioni aperte per utente; le richieste sono limitate a 1 MB e la memoria cresce solo con i dati ricevuti. Un utente non può più rendere il servizio irraggiungibile per gli altri.
-- Servizio: un client lento a scrivere la richiesta non viene più scartato come "non identificabile".
+- Service: a client has 10 seconds to send its request, then the connection is closed; at most 8 open connections per user; requests are limited to 1 MB and memory grows only with the data received. A user can no longer make the service unreachable for the others.
+- Service: a client slow to write its request is no longer discarded as "unidentifiable".
 
 ## 0.2.2 (2026-12-12)
 
-Correzioni di sicurezza: aggiornare. Nella 0.2.1 e precedenti un utente standard poteva far cancellare al servizio file fuori dalle cartelle previste.
+Security fixes: please upgrade. In 0.2.1 and earlier a standard user could make the service delete files outside the intended folders.
 
-- Pulizia per handle: ogni cartella e ogni file vengono aperti senza seguire collegamenti, il percorso reale viene verificato e la cancellazione passa per quell'handle. Una cartella sostituita da una junction durante la pulizia viene rifiutata.
-- Nessun collegamento nel percorso di una radice (salvo cartelle di sistema spostate); le categorie per utente restano nel profilo dell'utente e tutti i profili del PC sono protetti.
-- Il servizio pulisce le cartelle di un utente connesso con il token di quell'utente.
-- Con privilegi (servizio o riga di comando elevata) l'azione "cestino" si limita a segnalare e l'eliminazione al riavvio si pianifica solo su percorsi che nessun utente non amministratore può modificare.
+- Cleaning by handle: every folder and file is opened without following links, its real path is checked and the deletion goes through that handle. A folder swapped for a junction during a clean is refused.
+- No links in the path of a root (except moved system folders); per-user categories stay inside the user's profile and every profile of the PC is protected.
+- The service cleans the folders of a signed-in user with that user's token.
+- With privileges (service or elevated command line) the "recycle bin" action only reports, and deletion at restart is scheduled only on paths no non-administrator can change.
 
 ## 0.2.1 (2026-12-12)
 
-- Tray, registro di sistema (HKLM): dopo la conferma UAC riporta quante voci sono state rimosse e il nome del backup creato; dopo un ripristino nomina il backup usato.
-- Tray, registro di sistema: se di una categoria sono selezionate tutte le voci proposte, la richiesta la indica per nome, così basta una sola conferma UAC anche con centinaia di voci SharedDLLs. Con troppe voci singole un messaggio spiega come procedere.
-- Protocollo: `RegistryClean` accetta un elenco facoltativo di categorie. Servizio, CLI e tray vanno aggiornati insieme (l'MSI lo fa).
-- Motore: una regola personalizzata con uno schema non valido segue lo stesso percorso delle altre categorie nei totali di avanzamento.
-- Sviluppo: nelle build debug `ONLYCLEAN_PIPE_NAME` fa girare servizio in console, CLI e tray su una pipe separata, accanto al servizio installato.
-- CI più veloce quando cambiano solo le versioni dei crate interni.
+- Tray, system registry (HKLM): after the UAC prompt it reports how many entries were removed and the name of the backup created; after a restore it names the backup used.
+- Tray, system registry: when every proposed entry of a category is selected, the request names the category, so one UAC prompt is enough even with hundreds of SharedDLLs entries. With too many single entries a message explains how to proceed.
+- Protocol: `RegistryClean` accepts an optional list of categories. Service, command line and tray must be updated together (the MSI does it).
+- Engine: a custom rule with an invalid pattern follows the same path as the other categories in the progress totals.
+- Development: in debug builds `ONLYCLEAN_PIPE_NAME` runs the console service, the command line and the tray on a separate pipe, next to the installed service.
+- Faster CI when only the versions of the internal crates change.
 
 ## 0.2.0 (2026-12-12)
 
-- Avanzamento in tempo reale e annullamento di analisi e pulizie (protocollo 2): Ctrl+C nella CLI, barra e Annulla nella tray, "Annulla la pulizia in corso" nel menu.
-- Pulizia del registro conservativa e solo a richiesta (fase 5): cinque categorie, anteprima, backup `.reg` e ripristino; HKCU dal processo dell'utente, HKLM tramite il servizio solo per gli amministratori. Comandi `onlyclean registry` e scheda Registro nella tray.
-- Eseguibili più piccoli (profilo release ottimizzato per dimensione).
+- Live progress and cancel for scans and cleans (protocol 2): Ctrl+C in the command line, a progress bar and Cancel in the tray, "Cancel the clean in progress" in the menu.
+- Conservative, on-demand registry cleanup (phase 5): five categories, preview, `.reg` backup and restore; HKCU from the user's process, HKLM through the service for administrators only. `onlyclean registry` commands and a Registry tab in the tray.
+- Smaller executables (release profile optimized for size).
 
 ## 0.1.4 (2026-12-12)
 
-- L'MSI avvia la tray a fine installazione (`LAUNCHTRAY`; con `/qn` solo se `LAUNCHTRAY=1`).
+- The MSI starts the tray at the end of the installation (`LAUNCHTRAY`; with `/qn` only if `LAUNCHTRAY=1`).
 
 ## 0.1.3 (2026-12-12)
 
-- Tray per utente con finestra delle impostazioni (Slint), notifiche e richieste da amministratore tramite UAC (fase 4).
+- Per-user tray with a settings window (Slint), notifications and administrator requests through UAC (phase 4).
 
 ## 0.1.2 (2026-12-11)
 
-- Correzioni del servizio e dell'MSI dalle prove reali; i client rifiutano una pipe che non appartiene a LocalSystem.
+- Service and MSI fixes from real-machine tests; the clients refuse a pipe not owned by LocalSystem.
 
 ## 0.1.1 (2026-12-11)
 
-- Il livello scelto all'installazione resta valido se `config.toml` non indica `level`.
+- The level chosen at install time stays in effect when `config.toml` does not set `level`.
 
 ## 0.1.0 (2026-12-11)
 
-- Modello, motore di pulizia e CLI (fasi 1–2), servizio Windows con pipe (fase 3), installer MSI con WiX 5.
+- Model, cleaning engine and command line (phases 1–2), Windows service with a named pipe (phase 3), MSI installer with WiX 5.

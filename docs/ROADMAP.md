@@ -1,23 +1,26 @@
 # Roadmap
 
-1. **Fondamenta** — workspace Cargo, CI, `onlyclean-core` (config, livelli, regole). ✅
-2. **Motore + CLI** — categorie integrate, protezione percorsi, anteprima/pulizia, `onlyclean`. ✅
-3. **Servizio Windows** (`onlyclean-service`, LocalSystem, avvio automatico) — trigger all'avvio, al logon (`SERVICE_CONTROL_SESSIONCHANGE`), a intervalli e con poco spazio libero; Event Log; IPC su named pipe con ACL (impostazioni di macchina solo per gli amministratori). ✅
-   - Da verificare su macchina reale da amministratore: `install`, trigger all'avvio e al logon come LocalSystem, Registro eventi.
-4. **Tray + interfaccia Slint** (`onlyclean-tray`, senza privilegi) — Panoramica, Livelli e categorie, Pianificazione, Cartelle personalizzate, Anteprima, Registro, Storico. Salvare le impostazioni richiede un amministratore elevato: la tray rilancia sé stessa con UAC solo per quell'azione. ✅ (tray con l'elemento SystemTrayIcon di Slint; la scheda Registro arriva con la fase 5)
-   - Da verificare su macchina reale con l'MSI: avvio all'accesso, notifiche, UAC.
-5. **Registro (solo a richiesta)** — categorie conservative (disinstallazioni orfane, App Paths inesistenti, MRU, SharedDLLs mancanti, associazioni a eseguibili mancanti), anteprima obbligatoria, backup `.reg`, ripristino. Mai `HKLM\SYSTEM`, driver, servizi, COM. ✅ (0.2.0: crate `onlyclean-registry`, scheda Registro nella tray, `onlyclean registry`, richieste HKLM al servizio solo da amministratore)
-   - Da verificare su macchina reale con l'MSI: pulizia e ripristino di voci HKLM tramite UAC.
-   - Esito delle operazioni HKLM via UAC nella tray e categorie intere per nome (niente limite della riga di comando). ✅ (0.2.1)
-6. **Installer MSI (WiX)** — servizio, tray all'avvio, ACL su `%ProgramData%\OnlyClean`, installazione silenziosa con proprietà per il livello, disinstallazione pulita. ✅ (anticipata prima della fase 4)
-   - Da verificare su macchina reale: installazione, aggiornamento, disinstallazione, `/qn LEVEL=...`.
-   - Tray nell'MSI con avvio all'accesso e collegamento nel menu Start. ✅
-   - Tray avviata subito a fine installazione (`LAUNCHTRAY`). ✅ (0.1.4)
-   - Avanzamento in streaming e Annulla per analisi e pulizie (protocollo 2). ✅ (0.2.0)
-7. Pubblicazione e firma del codice.
-   - Release GitHub dal tag `vX.Y.Z` con MSI, SHA-256 e note da `CHANGELOG.md`. ✅ (0.2.1)
-   - Aggiornamenti silenziosi come SYSTEM: chiusura di tray e CLI in tutte le sessioni, tray riavviata dal servizio. ✅ (0.2.5)
-   - Firma Authenticode di exe e MSI: da scegliere il certificato.
-8. **Sicurezza della pulizia come SYSTEM** — cancellazione per handle verificato, niente collegamenti nei percorsi delle radici, impersonazione dell'utente connesso, cestino e riavvio limitati con privilegi. ✅ (0.2.2)
-   - Pipe del servizio: tempo limite sulla richiesta, al massimo 8 connessioni per utente, richieste fino a 1 MB lette a blocchi. ✅ (0.2.3)
-   - Tempo limite anche sulla risposta, log dei client senza SID leggibile, ripiego della pipe solo su istanze proprie. ✅ (0.2.4)
+1. **Foundations:** Cargo workspace, CI, `onlyclean-core` (configuration, levels, rules). ✅
+2. **Engine and command line:** built-in categories, path guard, preview and clean, `onlyclean`. ✅
+3. **Windows service** (`onlyclean-service`, LocalSystem, automatic start): triggers at startup, at sign-in (`SERVICE_CONTROL_SESSIONCHANGE`), on an interval and on low disk space; Event Log; named-pipe IPC with ACLs (machine settings for administrators only). ✅
+   - To verify on a real machine as administrator: `install`, startup and sign-in triggers as LocalSystem, Event Log.
+4. **Tray and Slint interface** (`onlyclean-tray`, without privileges): Overview, Levels and categories, Schedule, Custom folders, Preview, Registry, History. Saving settings needs an elevated administrator: the tray restarts itself through UAC for that action only. ✅ (tray with Slint's SystemTrayIcon element; the Registry tab came with phase 5)
+   - To verify on a real machine with the MSI: start at sign-in, notifications, UAC.
+5. **Registry (on request only):** conservative categories (orphaned uninstall entries, missing App Paths, MRU, missing SharedDLLs, associations to missing executables), mandatory preview, `.reg` backup, restore. Never `HKLM\SYSTEM`, drivers, services, COM. ✅ (0.2.0: `onlyclean-registry` crate, Registry tab in the tray, `onlyclean registry`, HKLM requests to the service for administrators only)
+   - To verify on a real machine with the MSI: cleaning and restoring HKLM entries through UAC.
+   - Outcome of HKLM operations through UAC in the tray, and whole categories by name (no command-line length limit). ✅ (0.2.1)
+6. **MSI installer (WiX):** service, tray at sign-in, ACLs on `%ProgramData%\OnlyClean`, silent install with a level property, clean uninstall. ✅ (done before phase 4)
+   - To verify on a real machine: install, upgrade, uninstall, `/qn LEVEL=...`.
+   - Tray in the MSI with start at sign-in and a Start menu shortcut. ✅
+   - Tray started right at the end of the installation (`LAUNCHTRAY`). ✅ (0.1.4)
+   - Streaming progress and Cancel for scans and cleans (protocol 2). ✅ (0.2.0)
+7. **Publishing and code signing.**
+   - GitHub release from the `vX.Y.Z` tag with the MSI, SHA-256 and notes from `CHANGELOG.md`. ✅ (0.2.1)
+   - Silent upgrades as SYSTEM: tray and command line closed in every session, tray restarted by the service. ✅ (0.2.5)
+   - Authenticode signing of the executables and the MSI: the certificate is still to be chosen.
+8. **Security of cleaning as SYSTEM:** deletion through verified handles, no links in root paths, impersonation of the signed-in user, recycle bin and restart deletion limited when privileged. ✅ (0.2.2)
+   - Service pipe: request time limit, at most 8 connections per user, requests up to 1 MB read in chunks. ✅ (0.2.3)
+   - Time limit on the answer too, log of clients without a readable SID, pipe fallback only on its own instances. ✅ (0.2.4)
+9. **Audit and standard paths:** more Windows 10/11 folders (SystemTemp, service temp, Store apps, Remote Desktop, more browsers and shader caches), configuration tolerant of unknown categories, accessibility of the window, English documentation. ✅ (unreleased)
+   - To verify as administrator: the new system categories.
+   - Proposed interface improvements: folder picker for custom rules, disk usage bar, empty states, confirmation before "Clean now" from the tray.

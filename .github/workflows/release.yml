@@ -20,7 +20,7 @@ jobs:
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           if ("v$version" -ne $env:GITHUB_REF_NAME) {
-            throw "il tag $env:GITHUB_REF_NAME non corrisponde alla versione $version di Cargo.toml"
+            throw "tag $env:GITHUB_REF_NAME does not match version $version in Cargo.toml"
           }
           "version=$version" >> $env:GITHUB_OUTPUT
       - name: Release notes from CHANGELOG.md
@@ -29,12 +29,12 @@ jobs:
           $version = '${{ steps.version.outputs.version }}'
           $lines = Get-Content CHANGELOG.md
           $start = ($lines | Select-String -Pattern "^## $([regex]::Escape($version))( |$)").LineNumber
-          if (-not $start) { throw "CHANGELOG.md non ha la sezione $version" }
+          if (-not $start) { throw "CHANGELOG.md has no section for $version" }
           $notes = $lines | Select-Object -Skip $start | ForEach-Object -Begin { $go = $true } -Process {
             if ($_ -match '^## ') { $go = $false }
             if ($go) { $_ }
           }
-          $notes += '', 'MSI non firmato: Windows SmartScreen può chiedere conferma. Controllo del download: `Get-FileHash <msi> -Algorithm SHA256` deve dare il valore nel file `.sha256`.'
+          $notes += '', 'The MSI is not signed: Windows SmartScreen may ask for confirmation. To check the download, `Get-FileHash <msi> -Algorithm SHA256` must give the value in the `.sha256` file.'
           ($notes -join "`n").Trim() | Set-Content release-notes.md -Encoding utf8
       - name: Toolchain
         run: rustup show

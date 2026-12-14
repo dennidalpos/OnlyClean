@@ -1,0 +1,59 @@
+# Development
+
+Requires stable Rust with the MSVC toolchain (see `rust-toolchain.toml`) on Windows x64.
+
+## Crates
+
+| Crate | Role |
+|---|---|
+| `crates/core` (`onlyclean-core`) | Levels, built-in categories, custom rules, TOML configuration, reports. No system I/O. |
+| `crates/engine` (`onlyclean-engine`) | User profiles, `%VAR%` and `*` expansion, path guard, scan and clean. |
+| `crates/ipc` (`onlyclean-ipc`) | Protocol between the service and its clients on `\\.\pipe\OnlyClean`. |
+| `crates/registry` (`onlyclean-registry`) | On-demand registry cleanup: scan, key allow-list, `.reg` backup and restore. |
+| `crates/service` (`onlyclean-service`) | Windows service (LocalSystem): triggers, pipe, history, logs, Event Log. |
+| `crates/cli` (`onlyclean`) | Command line: preview, clean, categories, configuration, service commands. |
+| `crates/tray` (`onlyclean-tray`) | Notification-area icon and settings window (Slint), per user and without privileges. |
+
+## Build and test
+
+```powershell
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
+cargo build --release -p onlyclean-cli
+```
+
+CI runs format, clippy, tests and a release build with the MSI on every push to `main`.
+
+## Run next to the installed service
+
+Debug builds only; release builds ignore these variables.
+
+- `ONLYCLEAN_PIPE_NAME=OnlyCleanDev` makes the console service, the command line and the tray use `\\.\pipe\OnlyCleanDev` instead of `\\.\pipe\OnlyClean`, and accept a pipe not owned by SYSTEM. You can then test without stopping the installed service; the test tray is a separate instance.
+- `ONLYCLEAN_DEV_PIPE=1` makes the clients accept the console service's pipe, which is not owned by SYSTEM.
+
+```powershell
+$env:ONLYCLEAN_PIPE_NAME = 'OnlyCleanDev'
+cargo run -p onlyclean-service -- console --data-dir $env:TEMP\onlyclean-dev
+cargo run -p onlyclean-cli -- service status       # in another terminal, with the same variable
+cargo run -p onlyclean-tray -- --open
+```
+
+> The console service cleans at startup with the default configuration, on your real profile. Put a `config.toml` without `on_boot` in the data folder first.
+
+## Build the MSI
+
+Needs the .NET SDK for WiX v5, installed as a local tool from `dotnet-tools.json`.
+
+```powershell
+pwsh scripts\build-msi.ps1     # -> artifacts\OnlyClean-<version>-x64.msi
+```
+
+WiX stays on v5 on purpose: from v6 its use requires accepting the "Open Source Maintenance Fee" license.
+
+## Release
+
+1. Update the version in the workspace `Cargo.toml` (and the internal dependencies), then `cargo update --workspace --offline`.
+2. Turn `## Unreleased` in [CHANGELOG.md](../CHANGELOG.md) into `## X.Y.Z (date)`: the release notes are that section. Update the release badge and the MSI file names in the [README](../README.md) and the [installation guide](installation.md).
+3. Commit and push, build the MSI and test it on a real machine as administrator.
+4. `git tag vX.Y.Z` and `git push origin vX.Y.Z`. The `Release` workflow builds the MSI and publishes the release with its `.sha256` file and the notes.

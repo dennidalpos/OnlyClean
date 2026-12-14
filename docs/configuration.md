@@ -1,0 +1,101 @@
+# Configuration
+
+The service reads `%ProgramData%\OnlyClean\config.toml`. Edit it from the tray window, which saves it through the service, or apply a file with `onlyclean service apply config.toml` (administrator). The command line can also use another file with `--config`.
+
+Without a `config.toml`, the defaults apply: the level chosen at install time (`LEVEL`, Standard if not set) and a clean at every startup.
+
+## Levels
+
+Each level includes the categories of the levels below it.
+
+| Level | Adds |
+|---|---|
+| `light` | User temp, Windows temp, SYSTEM temp (`SystemTemp`) and service temp (older than 24 h), thumbnails |
+| `standard` (default) | Internet cache, browser caches (Edge, Chrome, Brave, Vivaldi, Opera, Firefox), DirectX and video driver shader caches, Microsoft Store app caches (older than 24 h), Remote Desktop cache, error reports, Delivery Optimization, system logs older than 30 days |
+| `deep` | Windows Update downloads older than 10 days, crash dumps, recycle bin |
+
+`prefetch` is never enabled by a level, only by hand. Any category can be forced on or off in `[providers]`.
+
+## Built-in categories
+
+"Per user" categories are cleaned in each user's profile; every user may clean their own. "System" categories need an elevated administrator or the service.
+
+| Id | Name in the window | Scope | Level | Folders | Filter |
+|---|---|---|---|---|---|
+| `user_temp` | Temp utente | per user | light | `%LOCALAPPDATA%\Temp` | older than 24 h |
+| `windows_temp` | Temp di Windows | system | light | `%WINDIR%\Temp`, `%WINDIR%\SystemTemp`, `ServiceProfiles\LocalService` and `NetworkService` `\AppData\Local\Temp` | older than 24 h |
+| `thumbnails` | Miniature | per user | light | `%LOCALAPPDATA%\Microsoft\Windows\Explorer` | `thumbcache_*.db` only |
+| `inet_cache` | Cache Internet di Windows | per user | standard | `%LOCALAPPDATA%\Microsoft\Windows\INetCache` | older than 24 h |
+| `browser_chromium` | Cache Edge, Chrome e simili | per user | standard | `Cache`, `Code Cache`, `GPUCache` and Dawn caches of every profile, plus `GrShaderCache` and `ShaderCache`, for Edge and Chrome (stable, Beta, Dev, Canary), Brave, Vivaldi and Opera | everything |
+| `browser_firefox` | Cache Firefox | per user | standard | `cache2` and `startupCache` of every profile | everything |
+| `shader_cache` | Cache shader | per user | standard | `%LOCALAPPDATA%\D3DSCache`, NVIDIA `DXCache`/`GLCache`, AMD `DxCache`/`DxcCache`/`VkCache`/`GLCache`, Intel `LocalLow\Intel\ShaderCache` | everything |
+| `store_apps` | Cache app di Microsoft Store | per user | standard | `%LOCALAPPDATA%\Packages\*\AC\INetCache`, `AC\Temp`, `TempState` | older than 24 h |
+| `rdp_cache` | Cache Desktop remoto | per user | standard | `%LOCALAPPDATA%\Microsoft\Terminal Server Client\Cache` | everything |
+| `wer_user` | Segnalazione errori (utente) | per user | standard | `%LOCALAPPDATA%\Microsoft\Windows\WER` | everything |
+| `wer_system` | Segnalazione errori (sistema) | system | standard | `%PROGRAMDATA%\Microsoft\Windows\WER\ReportArchive`, `ReportQueue`, `Temp` | everything |
+| `delivery_optimization` | Ottimizzazione recapito | system | standard | Delivery Optimization cache of the NetworkService profile | everything |
+| `old_logs` | Log di sistema vecchi | system | standard | `%WINDIR%\Logs\CBS`, `DISM`, `MoSetup`, `WindowsUpdate`, `waasmedic`, `SIH`, `NetSetup`, `DPX` | `*.log`, `*.cab`, `*.etl` older than 30 days |
+| `crash_dumps_user` | Dump arresti (utente) | per user | deep | `%LOCALAPPDATA%\CrashDumps` | `*.dmp` |
+| `crash_dumps_system` | Dump arresti (sistema) | system | deep | `%WINDIR%\Minidump`, `%WINDIR%\LiveKernelReports` | `*.dmp` |
+| `wu_download` | Download di Windows Update | system | deep | `%WINDIR%\SoftwareDistribution\Download` | older than 10 days; skipped while the Windows Update service is running |
+| `recycle_bin` | Cestino | per user | deep | the recycle bin on every fixed drive | everything |
+| `prefetch` | Prefetch | system | by hand only | `%WINDIR%\Prefetch` | `*.pf`. Not recommended: the first start of each application gets slower. |
+
+A file's age is the newest of its creation and modification times, so an old file just extracted into a temp folder is not deleted right away. Empty subfolders are removed in most categories, never the category's own folder.
+
+`onlyclean providers` lists the categories and whether each is active.
+
+## `config.toml`
+
+```toml
+level = "standard"
+schedule_locked_on_reboot = false   # files in use: delete them at the next restart instead of skipping them
+
+[providers]
+recycle_bin = true                  # force a category on or off
+
+[triggers]
+on_boot = true
+on_logon = false
+interval_hours = 24
+low_disk_free_percent = 10
+
+[[custom_rule]]
+name = "Old downloads"
+path = '%USERPROFILE%\Downloads'    # %VAR% and * segments allowed
+include = ["*.zip", "*.msi", "*.iso"]
+exclude = ["important"]
+min_age_days = 60
+min_size_kb = 0
+recursive = true
+remove_empty_dirs = false
+action = "recycle_bin"              # delete | recycle_bin | report_only (default)
+```
+
+`onlyclean config check <file>` validates a file. An unknown category id in `[providers]`, for example from another version, is ignored with a warning in the service log and in `config check`; the rest of the file still applies. Any other error makes the service fall back to the defaults and log the reason.
+
+A `config.toml` whose owner is not an administrator, SYSTEM or TrustedInstaller is ignored.
+
+## Schedule
+
+| Key | When |
+|---|---|
+| `on_boot` | At Windows startup, within 15 minutes of power-on: every profile and the system categories. |
+| `on_logon` | When a user signs in, also over Remote Desktop: only that user's per-user categories. |
+| `interval_hours` | Every N hours while the machine runs (at least 1; the window offers up to 720). It counts from the service start, so a restart does not trigger an extra clean. |
+| `low_disk_free_percent` | When free space on `%SystemDrive%` falls below this percentage (1–90), at most every 6 hours. |
+
+Automatic cleaning can be paused, for example for 24 hours from the tray menu.
+
+## Custom rules
+
+Each `[[custom_rule]]` adds a folder with its own filter.
+
+- **Path:** a folder; `%VAR%` variables and `*` wildcard segments are allowed. A path with `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%`, `%TEMP%` or `%USERSID%` applies to every user profile, and every user may clean it for themselves through the service.
+- **Fixed paths** (for example `C:\AppLogs`) are system rules: through the service only an elevated administrator cleans them, unless the rule has `allow_users = true` (default `false`). Then standard users may clean it too, but do not see the file names.
+- **include / exclude:** case-insensitive glob patterns. A pattern without `\` or `/` matches the file name, otherwise the path relative to the folder. Empty `include` means every file.
+- **action:** `delete`, `recycle_bin` or `report_only` (the default: only count and list).
+
+`recycle_bin` works only when the clean runs without privileges, that is `onlyclean clean` from a normal prompt. From the service or an elevated process the rule only lists the files, because moving to the recycle bin goes by path and a link could redirect it. Use `delete` to free space through the service.
+
+The guard of the [security rules](security.md) applies to custom rules too: they can never point at a protected folder.
