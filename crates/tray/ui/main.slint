@@ -239,6 +239,8 @@ export component MainWindow inherits Window {
     in property <[StandardListViewItem]> largest-files;
     in property <[string]> preview-notes;
     in-out property <int> preview-selected: -1;
+    // The rows come from a clean (with a "Deleted" column), not a scan.
+    in property <bool> preview-cleaned;
     // "Clean now..." from the icon menu: the scan result waits for a confirmation.
     in-out property <bool> clean-confirm;
 
@@ -654,28 +656,43 @@ export component MainWindow inherits Window {
                         vertical-stretch: 2;
                         show: root.preview-rows.length == 0;
                         text: @tr("Premi Analizza per vedere cosa verrebbe pulito");
+                        // "Deleted" only after a clean: a scan deletes nothing.
                         StandardTableView {
                             width: 100%;
                             height: 100%;
-                            columns: [
+                            columns: root.preview-cleaned ? [
                                 { title: @tr("Categoria"), min-width: 260px },
                                 { title: @tr("File") },
                                 { title: @tr("Dimensione") },
                                 { title: @tr("Eliminati") },
                                 { title: @tr("In uso") },
                                 { title: @tr("Errori") },
+                            ] : [
+                                { title: @tr("Categoria"), min-width: 260px },
+                                { title: @tr("File") },
+                                { title: @tr("Dimensione") },
+                                { title: @tr("In uso") },
+                                { title: @tr("Errori") },
                             ];
                             rows: root.preview-rows;
+                            current-row <=> root.preview-selected;
                             current-row-changed(r) => {
-                                root.preview-selected = r;
                                 root.select-category(r);
                             }
                         }
                     }
                     Text { text: @tr("File più grandi della categoria selezionata"); }
-                    StandardListView {
+                    EmptyState {
                         vertical-stretch: 1;
-                        model: root.largest-files;
+                        show: root.largest-files.length == 0 && root.preview-rows.length > 0;
+                        text: root.preview-selected < 0
+                            ? @tr("Seleziona una categoria per vedere i suoi file più grandi")
+                            : @tr("Nessun file in questa categoria");
+                        StandardListView {
+                            width: 100%;
+                            height: 100%;
+                            model: root.largest-files;
+                        }
                     }
                     for n in root.preview-notes: Hint { text: n; }
                 }

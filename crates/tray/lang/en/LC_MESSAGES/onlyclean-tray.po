@@ -326,3 +326,9 @@ msgstr "Check what would be cleaned, then press \"Confirm: clean now\". Nothing 
 
 msgid "Sfoglia..."
 msgstr "Browse..."
+
+msgid "Seleziona una categoria per vedere i suoi file più grandi"
+msgstr "Select a category to see its largest files"
+
+msgid "Nessun file in questa categoria"
+msgstr "No files in this category"

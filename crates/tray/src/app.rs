@@ -6,8 +6,8 @@ use crate::win;
 use crate::{Fact, MainWindow, ProviderRow, RegRow, TrayIcon};
 use onlyclean_core::report::format_bytes;
 use onlyclean_core::{
-    Action, Config, CustomRule, Hive, Level, Progress, ProviderDef, RegBackup, RegCategory,
-    RegCleanResult, RegEntry, Report, Scope, builtin_providers, is_per_user_template,
+    Action, CategoryReport, Config, CustomRule, Hive, Level, Progress, ProviderDef, RegBackup,
+    RegCategory, RegCleanResult, RegEntry, Report, Scope, builtin_providers, is_per_user_template,
 };
 use onlyclean_engine::{Options, Target, fsx};
 use onlyclean_i18n::{pick, t};
@@ -21,6 +21,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const REFRESH_EVERY: Duration = Duration::from_secs(30);
+/// Index of the Preview tab in ui/main.slint.
+const PREVIEW_TAB: i32 = 4;
 
 struct App {
     win: MainWindow,
@@ -174,7 +176,7 @@ fn connect_tray(tray: &TrayIcon) {
     tray.on_clean_now(|| {
         with_app(|app| {
             app.open();
-            app.win.set_current_tab(4);
+            app.win.set_current_tab(PREVIEW_TAB);
             app.win.set_clean_confirm(true);
             app.run_scan();
         })
@@ -182,7 +184,7 @@ fn connect_tray(tray: &TrayIcon) {
     tray.on_scan(|| {
         with_app(|app| {
             app.open();
-            app.win.set_current_tab(4);
+            app.win.set_current_tab(PREVIEW_TAB);
             app.run_scan();
         })
     });
@@ -834,6 +836,11 @@ impl App {
                 self.say(&text, false);
                 self.push_report(report);
             }
+            // On Preview the summary next to Scan already says it.
+            Ok(Response::Report(report)) if self.win.get_current_tab() == PREVIEW_TAB => {
+                self.say("", false);
+                self.push_report(report);
+            }
             Ok(Response::Report(report)) => {
                 self.say(
                     &if scan {
@@ -878,7 +885,8 @@ impl App {
         }
     }
 
-    fn push_report(&mut self, report: Report) {
+    fn push_report(&mut self, mut report: Report) {
+        sort_categories(&mut report.categories);
         let total = format_bytes(report.total_bytes());
         let files = report.total_files();
         let freed = format_bytes(report.deleted_bytes());
@@ -896,32 +904,53 @@ impl App {
             }
             .into(),
         );
+        // Categories with nothing at all go in one note instead of rows of
+        // zeros; they are sorted last, so row i is still categories[i].
+        let (shown, empty): (Vec<_>, Vec<_>) = report
+            .categories
+            .iter()
+            .partition(|c| !is_empty_category(c));
+        self.win.set_preview_cleaned(!report.dry_run);
         self.win.set_preview_rows(rows(
-            report
-                .categories
+            shown
                 .iter()
                 .map(|c| {
-                    vec![
+                    let mut row = vec![
                         onlyclean_core::category_name(&c.id, &c.name).into_owned(),
                         c.files.to_string(),
                         format_bytes(c.bytes),
-                        if report.dry_run {
-                            "-".into()
-                        } else {
-                            format_bytes(c.deleted_bytes)
-                        },
-                        c.locked_files.to_string(),
-                        c.error_count.to_string(),
-                    ]
+                    ];
+                    if !report.dry_run {
+                        row.push(format_bytes(c.deleted_bytes));
+                    }
+                    row.push(c.locked_files.to_string());
+                    row.push(c.error_count.to_string());
+                    row
                 })
                 .collect(),
         ));
-        let notes: Vec<SharedString> = report.notes.iter().map(|n| n.into()).collect();
+        let mut notes: Vec<SharedString> = report.notes.iter().map(|n| n.into()).collect();
+        if !empty.is_empty() {
+            let names = empty
+                .iter()
+                .map(|c| onlyclean_core::category_name(&c.id, &c.name).into_owned())
+                .collect::<Vec<_>>()
+                .join(", ");
+            notes.push(
+                t!(
+                    "Niente da pulire in: {names}.",
+                    "Nothing to clean in: {names}."
+                )
+                .into(),
+            );
+        }
         self.win
             .set_preview_notes(ModelRc::new(VecModel::from(notes)));
-        self.win.set_largest_files(items(Vec::new()));
-        self.win.set_preview_selected(-1);
+        let first = if shown.is_empty() { -1 } else { 0 };
         self.report = Some(report);
+        // The largest category is selected, so its files show at once.
+        self.win.set_preview_selected(first);
+        self.show_largest(first);
         self.push_disk();
     }
 
@@ -1574,9 +1603,50 @@ fn is_low(free: u64, total: u64, percent: u8) -> bool {
     u128::from(free) * 100 < u128::from(total) * u128::from(percent)
 }
 
+/// A category the run found nothing in, with nothing in use or failing.
+fn is_empty_category(c: &CategoryReport) -> bool {
+    c.files == 0 && c.bytes == 0 && c.locked_files == 0 && c.error_count == 0
+}
+
+/// Largest first (by size, then file count); empty categories last. Stable,
+/// so equal categories keep the service's order.
+fn sort_categories(categories: &mut [CategoryReport]) {
+    categories.sort_by_key(|c| {
+        (
+            is_empty_category(c),
+            std::cmp::Reverse(c.bytes),
+            std::cmp::Reverse(c.files),
+        )
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn category(id: &str, files: u64, bytes: u64) -> CategoryReport {
+        let mut c = CategoryReport::new(id, id);
+        c.files = files;
+        c.bytes = bytes;
+        c
+    }
+
+    #[test]
+    fn categories_largest_first_and_empty_last() {
+        let mut list = vec![
+            category("none", 0, 0),
+            category("small", 3, 10),
+            category("zero-bytes", 1, 0),
+            category("big", 5, 1000),
+            category("errors", 0, 0),
+        ];
+        list[4].error_count = 1;
+        sort_categories(&mut list);
+        let ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["big", "small", "zero-bytes", "errors", "none"]);
+        assert!(is_empty_category(&list[4]));
+        assert!(!is_empty_category(&list[3]));
+    }
 
     #[test]
     fn low_disk_threshold() {

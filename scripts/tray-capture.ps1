@@ -30,9 +30,9 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $session = Start-DevTray -Language $Language -Theme $Theme -NoBuild:$NoBuild
 try {
     $names = if ($Language -eq 'en') {
-        @{ Categories = 'Levels and categories'; Preview = 'Preview'; Done = '^Scan completed' }
+        @{ Categories = 'Levels and categories'; Preview = 'Preview'; Done = '^Scan: .+ in \d+ files$' }
     } else {
-        @{ Categories = 'Livelli e categorie'; Preview = 'Anteprima'; Done = '^Analisi completata' }
+        @{ Categories = 'Livelli e categorie'; Preview = 'Anteprima'; Done = '^Analisi: .+ in \d+ file$' }
     }
 
     Select-TrayTab $session $names.Categories
