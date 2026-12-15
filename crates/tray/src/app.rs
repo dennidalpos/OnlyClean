@@ -247,7 +247,17 @@ fn connect_window(win: &MainWindow) {
     });
     win.on_reset_providers(|| {
         with_app(|app| {
-            app.work.providers.clear();
+            // System categories stay as they are for a standard user, who
+            // cannot change them one by one either.
+            if app.is_admin() {
+                app.work.providers.clear();
+            } else {
+                app.work.providers.retain(|id, _| {
+                    builtin_providers()
+                        .iter()
+                        .any(|p| p.id == *id && p.scope == Scope::System)
+                });
+            }
             app.push_config();
         })
     });
@@ -1324,11 +1334,12 @@ impl App {
                 name: p.name.clone().into(),
                 description: p.description.clone().into(),
                 scope: if p.scope == Scope::System {
-                    pick("sistema", "system")
+                    pick("Sistema", "System")
                 } else {
-                    pick("per utente", "per user")
+                    pick("Per utente", "Per user")
                 }
                 .into(),
+                system: p.scope == Scope::System,
                 level: level_label(p.min_level).into(),
                 enabled: c.is_enabled(p),
                 overridden: c.providers.contains_key(&p.id),

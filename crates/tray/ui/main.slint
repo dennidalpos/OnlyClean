@@ -15,6 +15,8 @@ export struct ProviderRow {
     level: string,
     enabled: bool,
     overridden: bool,
+    // System scope: only an administrator can change it.
+    system: bool,
 }
 
 
@@ -130,6 +132,26 @@ component DiskBar inherits Rectangle {
         border-radius: parent.border-radius;
         background: !root.low ? Palette.accent-background
             : Palette.color-scheme == ColorScheme.dark ? #ff99a4 : #c42b1c;
+    }
+}
+
+// Small grey label next to a title, such as "Per user · from Standard".
+component Tag inherits Rectangle {
+    in property <string> text;
+    in property <bool> strong;
+    border-radius: 4px;
+    background: Palette.foreground.with-alpha(root.strong ? 0.14 : 0.07);
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        padding-top: 1px;
+        padding-bottom: 1px;
+        Text {
+            text: root.text;
+            font-size: 12px;
+            vertical-alignment: center;
+            color: Palette.foreground.with-alpha(root.strong ? 0.9 : 0.75);
+        }
     }
 }
 
@@ -382,7 +404,11 @@ export component MainWindow inherits Window {
                             clicked => { root.reset-providers(); }
                         }
                     }
-                    Hint { text: @tr("Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata con •)."); }
+                    Hint {
+                        text: root.is-admin
+                            ? @tr("Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata).")
+                            : @tr("Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore.");
+                    }
                     ListView {
                         vertical-stretch: 1;
                         for p[i] in root.providers: HorizontalLayout {
@@ -390,13 +416,29 @@ export component MainWindow inherits Window {
                             spacing: 10px;
                             CheckBox {
                                 checked: p.enabled;
+                                enabled: !p.system || root.is-admin;
+                                accessible-label: p.name;
                                 toggled => { root.provider-toggled(i, self.checked); }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1;
-                                Text {
-                                    text: (p.overridden ? "• " : "") + p.name + "   (" + p.scope + ", " + p.level + ")";
-                                    font-weight: 600;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    Text {
+                                        text: p.name;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                    Tag { text: p.scope + " · " + p.level; }
+                                    if p.overridden: Tag {
+                                        text: @tr("Personalizzata");
+                                        strong: true;
+                                    }
+                                    if p.system && !root.is-admin: Tag {
+                                        text: @tr("Richiede amministratore");
+                                        strong: true;
+                                    }
                                 }
                                 Text {
                                     text: p.description;

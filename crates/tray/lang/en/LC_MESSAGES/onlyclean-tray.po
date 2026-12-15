@@ -96,8 +96,17 @@ msgstr "Deep"
 msgid "Usa solo il livello"
 msgstr "Use the level only"
 
-msgid "Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata con •)."
-msgstr "Categories follow the level; a box changed by hand stays that way until you go back to the level only (marked with •)."
+msgid "Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata)."
+msgstr "Categories follow the level; a box changed by hand stays that way until you go back to the level only (marked as Custom)."
+
+msgid "Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore."
+msgstr "Categories follow the level; a box changed by hand stays that way until you go back to the level only (marked as Custom). Only an administrator can change the system categories."
+
+msgid "Personalizzata"
+msgstr "Custom"
+
+msgid "Richiede amministratore"
+msgstr "Needs administrator"
 
 msgid "File in uso: eliminali al prossimo riavvio invece di saltarli"
 msgstr "Files in use: delete them at the next restart instead of skipping them"
