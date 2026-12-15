@@ -27,7 +27,7 @@ When a clean ends, including automatic ones, a Windows notification shows the sp
 | **Overview** (Panoramica) | Service state, current user, last clean, free space with a bar of the used share of the system drive (red below the low-space threshold of the schedule, or 10%) and the space the last scan found; Scan, Clean now, pause or resume automatic cleaning. Administrators can include all users and system categories. |
 | **Levels and categories** (Livelli e categorie) | The level, and a switch for each built-in category with its scope and level. A category changed by hand is labelled **Custom** (Personalizzata) until you go back to the level only. For a standard user the system categories are greyed out and labelled **Needs administrator** (Richiede amministratore). Also: delete files in use at the next restart. |
 | **Schedule** (Pianificazione) | At startup, at each sign-in, every N hours, below a free-space threshold. |
-| **Custom folders** (Cartelle personalizzate) | Rule editor: path (typed, or chosen with **Browse...** (Sfoglia...); a folder in your profile is written with `%USERPROFILE%`, `%LOCALAPPDATA%` or `%APPDATA%` so the rule applies to every user), include and exclude patterns, minimum age and size, action, subfolders. **Test rule** (Prova regola) lists the matching files with your own rights and deletes nothing. |
+| **Custom folders** (Cartelle personalizzate) | Rule editor: path (typed, or chosen with **Browse...** (Sfoglia...); a folder in your profile is written with `%USERPROFILE%`, `%LOCALAPPDATA%` or `%APPDATA%` so the rule applies to every user), include and exclude patterns, minimum age and size, action, subfolders. **Test rule** (Prova regola) lists the matching files with your own rights and deletes nothing. **Remove rule** (Rimuovi regola) takes the selected rule off the list. |
 | **Preview** (Anteprima) | Result of the last scan or clean by category, largest first, and the largest files of the selected category (the largest category is selected after each run). Categories with nothing to clean are named in one line under the table; the **Deleted** (Eliminati) column appears only after a clean. After **Clean now...** from the icon menu, the **Confirm: clean now** button starts the clean. |
 | **History** (Storico) | Past cleans: when, why, for whom, space freed, files, errors. |
 | **Registry** (Registro) | On-demand registry cleanup with backups and restore. See [Registry cleanup](registry.md). |
@@ -35,7 +35,7 @@ When a clean ends, including automatic ones, a Windows notification shows the sp
 
 During a scan or clean started from the window, a progress bar with the current category and a **Cancel** (Annulla) button appear at the bottom on every tab.
 
-Settings changed in the window apply only after **Save settings** (Salva impostazioni).
+Settings changed in the window apply only after **Save settings** (Salva impostazioni). A tab with unsaved changes shows • after its title. Closing the window with unsaved changes asks first: **Save** (Salva), **Discard** (Scarta) or **Cancel** (Annulla).
 
 ## Administrator actions
 

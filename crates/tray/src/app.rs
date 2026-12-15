@@ -42,6 +42,8 @@ struct App {
     refreshing: bool,
     /// Free and total bytes of the system drive at the last refresh.
     disk: Option<(u64, u64)>,
+    /// "Save" in the close prompt: hide the window once the save succeeds.
+    close_after_save: bool,
 }
 
 thread_local! {
@@ -143,6 +145,7 @@ pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformEr
             jobs: 0,
             refreshing: false,
             disk: None,
+            close_after_save: false,
         })
     });
     with_app(|app| {
@@ -211,6 +214,32 @@ fn connect_window(win: &MainWindow) {
     });
     win.on_resume(|| with_app(|app| app.admin_request(Request::Resume)));
     win.on_save(|| with_app(App::save));
+    // Closing with unsaved settings asks first; otherwise the window just
+    // hides and the tray keeps running.
+    let weak = win.as_weak();
+    win.window()
+        .on_close_requested(move || match weak.upgrade() {
+            Some(w) if w.get_dirty() => {
+                w.set_close_prompt(true);
+                slint::CloseRequestResponse::KeepWindowShown
+            }
+            _ => slint::CloseRequestResponse::HideWindow,
+        });
+    win.on_close_save(|| {
+        with_app(|app| {
+            app.close_after_save = true;
+            app.save();
+        })
+    });
+    win.on_close_discard(|| {
+        with_app(|app| {
+            app.work = app.saved.clone();
+            app.push_config();
+            app.say("", false);
+            app.win.set_close_prompt(false);
+            let _ = app.win.hide();
+        })
+    });
     win.on_revert(|| {
         with_app(|app| {
             app.work = app.saved.clone();
@@ -1063,11 +1092,21 @@ impl App {
                             app.saved = config;
                             app.push_config();
                             app.say(pick("Impostazioni salvate.", "Settings saved."), false);
+                            if std::mem::take(&mut app.close_after_save) {
+                                app.win.set_close_prompt(false);
+                                let _ = app.win.hide();
+                            }
                         } else {
                             app.say(message.as_deref().unwrap_or(pick("Fatto.", "Done.")), false);
                         }
                     }
-                    Err(e) => app.say(&t!("Non riuscito: {e}", "Failed: {e}"), true),
+                    Err(e) => {
+                        // A failed save from the close prompt leaves the
+                        // window open with the error.
+                        app.close_after_save = false;
+                        app.win.set_close_prompt(false);
+                        app.say(&t!("Non riuscito: {e}", "Failed: {e}"), true);
+                    }
                 }
                 app.refresh();
                 if registry {
@@ -1300,6 +1339,8 @@ impl App {
     fn save(&mut self) {
         self.read_schedule();
         if let Err(e) = self.work.validate() {
+            self.close_after_save = false;
+            self.win.set_close_prompt(false);
             return self.say(&e.to_string(), true);
         }
         self.admin_request(Request::SetConfig {
@@ -1319,7 +1360,20 @@ impl App {
             .get_low_disk_on()
             .then(|| w.get_low_disk_percent().clamp(1, 90) as u8);
         self.work.schedule_locked_on_reboot = w.get_locked_on_reboot();
-        self.win.set_dirty(self.work != self.saved);
+        self.push_dirty();
+    }
+
+    /// The footer buttons and the • after the title of each changed tab.
+    fn push_dirty(&self) {
+        let (w, s) = (&self.work, &self.saved);
+        self.win.set_dirty(w != s);
+        self.win.set_dirty_levels(
+            w.level != s.level
+                || w.providers != s.providers
+                || w.schedule_locked_on_reboot != s.schedule_locked_on_reboot,
+        );
+        self.win.set_dirty_schedule(w.triggers != s.triggers);
+        self.win.set_dirty_rules(w.custom_rules != s.custom_rules);
     }
 
     /// Shows `work` in the settings tabs.
@@ -1364,7 +1418,7 @@ impl App {
         if w.get_selected_rule() >= c.custom_rules.len() as i32 {
             w.set_selected_rule(-1);
         }
-        w.set_dirty(self.work != self.saved);
+        self.push_dirty();
     }
 
     // ------------------------------------------------------------ rules

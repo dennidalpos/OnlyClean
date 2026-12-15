@@ -341,3 +341,20 @@ msgstr "Select a category to see its largest files"
 
 msgid "Nessun file in questa categoria"
 msgstr "No files in this category"
+msgid "Rimuovi regola"
+msgstr "Remove rule"
+
+msgid "Impostazioni non salvate"
+msgstr "Unsaved settings"
+
+msgid "Alcune impostazioni sono cambiate ma non sono ancora salvate. Salvarle prima di chiudere la finestra?"
+msgstr "Some settings have changed but are not saved yet. Save them before closing the window?"
+
+msgid "Salva"
+msgstr "Save"
+
+msgid "Salva (amministratore)"
+msgstr "Save (administrator)"
+
+msgid "Scarta"
+msgstr "Discard"

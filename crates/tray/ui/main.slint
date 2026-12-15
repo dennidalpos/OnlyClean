@@ -206,6 +206,14 @@ export component MainWindow inherits Window {
     in property <bool> message-is-error;
     in-out property <int> current-tab;
     in property <bool> dirty;
+    // Which tabs hold unsaved changes (a • after their title).
+    in property <bool> dirty-levels;
+    in property <bool> dirty-schedule;
+    in property <bool> dirty-rules;
+    // The window was closed with unsaved changes: Save / Discard / Cancel.
+    in-out property <bool> close-prompt;
+    callback close-save();
+    callback close-discard();
     in property <string> version;
     // Language choice of this user: 0 automatic, 1 Italian, 2 English.
     in-out property <int> language;
@@ -384,7 +392,7 @@ export component MainWindow inherits Window {
 
             // ------------------------------------------------ Livelli e categorie
             Tab {
-                title: @tr("Livelli e categorie");
+                title: @tr("Livelli e categorie") + (root.dirty-levels ? " •" : "");
                 VerticalBox {
                     HorizontalBox {
                         padding: 0;
@@ -458,7 +466,7 @@ export component MainWindow inherits Window {
 
             // ------------------------------------------------ Pianificazione
             Tab {
-                title: @tr("Pianificazione");
+                title: @tr("Pianificazione") + (root.dirty-schedule ? " •" : "");
                 VerticalBox {
                     alignment: start;
                     Section { text: @tr("Quando pulire automaticamente"); }
@@ -520,7 +528,7 @@ export component MainWindow inherits Window {
 
             // ------------------------------------------------ Cartelle personalizzate
             Tab {
-                title: @tr("Cartelle personalizzate");
+                title: @tr("Cartelle personalizzate") + (root.dirty-rules ? " •" : "");
                 HorizontalBox {
                     VerticalBox {
                         width: 250px;
@@ -544,7 +552,7 @@ export component MainWindow inherits Window {
                                 clicked => { root.new-rule(); }
                             }
                             Button {
-                                text: @tr("Elimina");
+                                text: @tr("Rimuovi regola");
                                 enabled: root.selected-rule >= 0;
                                 clicked => { root.delete-rule(); }
                             }
@@ -948,5 +956,57 @@ export component MainWindow inherits Window {
         }
     }
 
+    // Closing the window with unsaved settings: a modal card over it.
+    if root.close-prompt: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+        // Swallows clicks on the window behind.
+        TouchArea { }
+        FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.close-prompt = false;
+                    return accept;
+                }
+                reject
+            }
+            Rectangle {
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                width: min(460px, root.width - 40px);
+                height: card.preferred-height;
+                background: Palette.background;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                card := VerticalBox {
+                    Section { text: @tr("Impostazioni non salvate"); }
+                    Text {
+                        text: @tr("Alcune impostazioni sono cambiate ma non sono ancora salvate. Salvarle prima di chiudere la finestra?");
+                        wrap: word-wrap;
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        alignment: end;
+                        Button {
+                            text: root.is-admin ? @tr("Salva") : @tr("Salva (amministratore)");
+                            primary: true;
+                            enabled: root.connected && !root.working;
+                            clicked => { root.close-save(); }
+                        }
+                        Button {
+                            text: @tr("Scarta");
+                            clicked => { root.close-discard(); }
+                        }
+                        Button {
+                            text: @tr("Annulla");
+                            clicked => { root.close-prompt = false; }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 

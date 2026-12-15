@@ -8,6 +8,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 ## Unreleased
 
+- Tray: a tab with unsaved settings shows • after its title, and closing the window with unsaved settings asks first: **Save**, **Discard** or **Cancel**. In **Custom folders** the button that takes a rule off the list is now **Remove rule**, so it is not confused with the **Delete** action of a rule.
 - Tray, **Levels and categories**: scope and level of each category are shown as a small label (Per user · from Standard), and a category changed by hand is labelled **Custom** instead of marked with •. For a standard user the system categories are greyed out and labelled **Needs administrator**, and **Use the level only** leaves them as they are.
 - Tray, **Preview**: categories are sorted largest first and the largest one is selected, so its biggest files show at once. Categories with nothing to clean are listed in one line under the table instead of rows of zeros. The **Deleted** column appears only after a clean, and the result of a scan is no longer repeated at the bottom of the window.
 - Translations: the last messages that stayed in Italian with the English interface are now translated: a folder outside its user's profile, the current user's recycle bin in the report, a failed move to the recycle bin, and a value outside a key in a `.reg` file.

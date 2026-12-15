@@ -12,7 +12,8 @@
     - the console service never cleans on its own (on_boot and on_logon off,
       no interval, no low-disk trigger);
     - the only button these helpers press is "Scan" (never Clean or
-      "Clean now", never anything in the Registry tab);
+      "Clean now", never anything in the Registry tab); tray-uia-check.ps1
+      also presses "Discard" in the close prompt, which saves nothing;
     - the Overview tab, which shows the computer and user names, is never
       captured.
 #>
@@ -28,6 +29,7 @@ if (-not ('OnlyCleanDev.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
 [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hWnd, int attr, ref int value, int size);
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 '@

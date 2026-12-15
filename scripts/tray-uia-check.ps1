@@ -10,8 +10,11 @@
         such as "33%"), presses Scan and waits for
         "About ... can be freed (last scan)";
       - on Preview, checks there is no Deleted column after the scan and
-        that the largest files show without a click.
-    Only the "Scan" button is pressed: nothing is deleted. The Overview is
+        that the largest files show without a click;
+      - on Schedule, turns on "Every N hours" (in memory only), checks the •
+        after the tab title, closes the window and presses "Discard" in the
+        prompt.
+    Only "Scan" and "Discard" are pressed: nothing is deleted or saved. The Overview is
     read as text and never captured. Exit code 0 when every check passes.
 
 .EXAMPLE
@@ -32,6 +35,9 @@ $expected = if ($Language -eq 'en') {
         Freed = '^About .+ can be freed \(last scan\)$'
         Deleted = 'Deleted'
         Size = 'Size'
+        EveryBox = 'Every'
+        Unsaved = 'Unsaved settings'
+        Discard = 'Discard'
         PickCategory = 'Select a category to see its largest files'
     }
 } else {
@@ -40,6 +46,9 @@ $expected = if ($Language -eq 'en') {
         Freed = '^Recuperabili circa .+ \(ultima analisi\)$'
         Deleted = 'Eliminati'
         Size = 'Dimensione'
+        EveryBox = 'Ogni'
+        Unsaved = 'Impostazioni non salvate'
+        Discard = 'Scarta'
         PickCategory = 'Seleziona una categoria per vedere i suoi file più grandi'
     }
 }
@@ -91,6 +100,31 @@ try {
         Write-Check 'preview: largest files shown' (-not ($texts -contains $expected.PickCategory))
     } catch {
         Write-Check 'preview after scan' $false $_.Exception.Message
+    }
+
+    # Unsaved settings: a • on the changed tab, then closing the window asks
+    # first. Only "Discard" is pressed: nothing is saved.
+    try {
+        Select-TrayTab $session $expected.Tabs[2]
+        $box = Get-TrayElements $session ([System.Windows.Automation.ControlType]::CheckBox) |
+            Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -eq $expected.EveryBox } | Select-Object -First 1
+        if (-not $box) { throw "no '$($expected.EveryBox)' box on $($expected.Tabs[2])" }
+        $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Start-Sleep -Milliseconds 600
+        $names = @(Get-TrayTabs $session | ForEach-Object { $_.Current.Name })
+        Write-Check 'unsaved: • on the changed tab' ($names -contains "$($expected.Tabs[2]) •") "[$($names -join ', ')]"
+
+        $session.Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+        Wait-TrayText $session "^$([regex]::Escape($expected.Unsaved))$" -TimeoutSeconds 10 | Out-Null
+        Write-Check 'unsaved: close asks first' $true
+        $discard = Get-TrayElements $session ([System.Windows.Automation.ControlType]::Button) |
+            Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -eq $expected.Discard } | Select-Object -First 1
+        if (-not $discard) { throw "no '$($expected.Discard)' button" }
+        $discard.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Milliseconds 800
+        Write-Check 'unsaved: discard hides the window' ($session.Window.Current.IsOffscreen -or -not [OnlyCleanDev.Native]::IsWindowVisible($session.Hwnd))
+    } catch {
+        Write-Check 'unsaved settings' $false $_.Exception.Message
     }
 } finally {
     Stop-DevTray $session
