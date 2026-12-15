@@ -92,9 +92,16 @@ component Section inherits Text {
     font-weight: 600;
 }
 
+// Secondary text colour of the Windows 11 (Fluent) palette, the same the
+// std widgets use for their own secondary text. At least 4.5:1 (WCAG AA)
+// on the window background and on a Tag, in both themes.
+global Ink {
+    out property <brush> secondary: Palette.color-scheme == ColorScheme.dark ? #FFFFFFC9 : #00000099;
+}
+
 component Hint inherits Text {
     wrap: word-wrap;
-    color: Palette.foreground.with-alpha(0.7);
+    color: Ink.secondary;
 }
 
 // A list or table with a centred message over it while it is empty.
@@ -112,7 +119,7 @@ component EmptyState inherits Rectangle {
         wrap: word-wrap;
         horizontal-alignment: center;
         vertical-alignment: center;
-        color: Palette.foreground.with-alpha(0.6);
+        color: Ink.secondary;
     }
 }
 
@@ -150,7 +157,7 @@ component Tag inherits Rectangle {
             text: root.text;
             font-size: 12px;
             vertical-alignment: center;
-            color: Palette.foreground.with-alpha(root.strong ? 0.9 : 0.75);
+            color: root.strong ? Palette.foreground : Ink.secondary;
         }
     }
 }
@@ -182,8 +189,11 @@ component FactList inherits VerticalLayout {
         spacing: 12px;
         Text {
             text: f.label;
-            width: 170px;
-            color: Palette.foreground.with-alpha(0.7);
+            // Labels line up at 170px; a longer one (translations) widens
+            // its row instead of being cut.
+            min-width: 170px;
+            horizontal-stretch: 0;
+            color: Ink.secondary;
         }
         Text {
             text: f.value;
@@ -481,7 +491,7 @@ export component MainWindow inherits Window {
                                 Text {
                                     text: p.description;
                                     wrap: word-wrap;
-                                    color: Palette.foreground.with-alpha(0.7);
+                                    color: Ink.secondary;
                                 }
                             }
                         }
@@ -876,6 +886,7 @@ export component MainWindow inherits Window {
                                 CheckBox {
                                     checked: r.selected;
                                     enabled: !root.reg-confirm;
+                                    accessible-label: r.name;
                                     toggled => { root.reg-toggled(i, self.checked); }
                                 }
                                 VerticalLayout {
@@ -887,7 +898,7 @@ export component MainWindow inherits Window {
                                     Text {
                                         text: r.reason;
                                         wrap: word-wrap;
-                                        color: Palette.foreground.with-alpha(0.7);
+                                        color: Ink.secondary;
                                     }
                                 }
                             }

@@ -8,6 +8,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 ## Unreleased
 
+- Tray, accessibility: secondary text (hints, descriptions, labels, empty lists) uses the Windows 11 secondary text colour, readable at 4.5:1 or more in light and dark mode. Screen readers name each registry entry's check box, and the labels of the Overview facts widen for longer translations instead of being cut.
 - Tray: the **Overview** and the rule editor of **Custom folders** are split into framed groups (Service, Cleaning, Automatic cleans; Rule, Which files, What to do). The progress bar moves on its own while a scan is still counting, and a spinner shows while the registry is scanned.
 - Tray: a click on a column header sorts **Preview** and **History**, a second click reverses the order. Sizes, file counts and dates sort by their value, not by their text (10 MB comes after 9 KB), and in Preview the selected category stays selected.
 - Tray: categories, **Files in use** and the **Schedule** options are on/off switches instead of check boxes. Check boxes stay where you pick items, such as registry entries.
