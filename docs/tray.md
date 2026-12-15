@@ -33,6 +33,8 @@ When a clean ends, including automatic ones, a Windows notification shows the sp
 | **Registry** (Registro) | On-demand registry cleanup with backups and restore. See [Registry cleanup](registry.md). |
 | **About** (Informazioni) | Version, licenses and the **Language** (Lingua) of the interface: Automatic (as Windows), Italiano or English. |
 
+In **Preview** and **History** a click on a column header sorts the table by that column; a second click reverses the order.
+
 During a scan or clean started from the window, a progress bar with the current category and a **Cancel** (Annulla) button appear at the bottom on every tab.
 
 Settings changed in the window apply only after **Save settings** (Salva impostazioni). A tab with unsaved changes shows • after its title. Closing the window with unsaved changes asks first: **Save** (Salva), **Discard** (Scarta) or **Cancel** (Annulla).

@@ -311,6 +311,9 @@ export component MainWindow inherits Window {
     callback test-rule();
     callback path-edited(string);
     callback select-category(int);
+    // Click on a column header: column index, ascending.
+    callback preview-sort(int, bool);
+    callback history-sort(int, bool);
 
     VerticalBox {
         TabWidget {
@@ -729,6 +732,8 @@ export component MainWindow inherits Window {
                             current-row-changed(r) => {
                                 root.select-category(r);
                             }
+                            sort-ascending(c) => { root.preview-sort(c, true); }
+                            sort-descending(c) => { root.preview-sort(c, false); }
                         }
                     }
                     Text { text: @tr("File più grandi della categoria selezionata"); }
@@ -768,6 +773,8 @@ export component MainWindow inherits Window {
                                 { title: @tr("Errori") },
                             ];
                             rows: root.history-rows;
+                            sort-ascending(c) => { root.history-sort(c, true); }
+                            sort-descending(c) => { root.history-sort(c, false); }
                         }
                     }
                     HorizontalBox {

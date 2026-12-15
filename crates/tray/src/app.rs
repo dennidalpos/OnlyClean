@@ -44,6 +44,25 @@ struct App {
     disk: Option<(u64, u64)>,
     /// "Save" in the close prompt: hide the window once the save succeeds.
     close_after_save: bool,
+    /// Column order picked in Preview and History; None = the default.
+    preview_sort: Option<SortBy>,
+    history_sort: Option<SortBy>,
+    /// History as the service sent it (newest first).
+    history: Vec<RunSummary>,
+}
+
+/// A click on a table header: the column shown and the direction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SortBy {
+    column: usize,
+    ascending: bool,
+}
+
+/// What a column sorts on: numbers as numbers, not as formatted text.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum SortKey {
+    Num(u64),
+    Text(String),
 }
 
 thread_local! {
@@ -146,6 +165,9 @@ pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformEr
             refreshing: false,
             disk: None,
             close_after_save: false,
+            preview_sort: None,
+            history_sort: None,
+            history: Vec::new(),
         })
     });
     with_app(|app| {
@@ -309,6 +331,25 @@ fn connect_window(win: &MainWindow) {
     });
     win.on_test_rule(|| with_app(App::test_rule));
     win.on_select_category(|i| with_app(move |app| app.show_largest(i)));
+    win.on_preview_sort(|column, ascending| {
+        with_app(move |app| {
+            app.preview_sort = sort_by(column, ascending);
+            // The selected category stays selected in its new row.
+            let selected = usize::try_from(app.win.get_preview_selected())
+                .ok()
+                .and_then(|i| app.report.as_ref()?.categories.get(i))
+                .map(|c| c.id.clone());
+            if let Some(report) = app.report.clone() {
+                app.show_report(report, selected.as_deref());
+            }
+        })
+    });
+    win.on_history_sort(|column, ascending| {
+        with_app(move |app| {
+            app.history_sort = sort_by(column, ascending);
+            app.push_history();
+        })
+    });
     win.on_reg_scan(|| with_app(App::reg_scan));
     win.on_reg_toggled(|i, on| with_app(move |app| app.reg_toggle(i, on)));
     win.on_reg_select_all(|on| with_app(move |app| app.reg_select_all(on)));
@@ -560,7 +601,8 @@ impl App {
                     app.push_config();
                 }
                 if let Ok(Response::History { runs }) = history {
-                    app.push_history(&runs);
+                    app.history = runs;
+                    app.push_history();
                 }
                 app.push_disk();
             },
@@ -730,7 +772,13 @@ impl App {
         self.status = Some(s);
     }
 
-    fn push_history(&self, runs: &[RunSummary]) {
+    fn push_history(&self) {
+        let mut runs: Vec<&RunSummary> = self.history.iter().collect();
+        if let Some(s) = self.history_sort {
+            runs.sort_by(|a, b| {
+                directed(history_key(a, s.column).cmp(&history_key(b, s.column)), s)
+            });
+        }
         self.win.set_history_rows(rows(
             runs.iter()
                 .map(|r| {
@@ -924,8 +972,23 @@ impl App {
         }
     }
 
-    fn push_report(&mut self, mut report: Report) {
-        sort_categories(&mut report.categories);
+    fn push_report(&mut self, report: Report) {
+        // A scan and a clean have different columns: back to the default
+        // order when the kind changes.
+        if self
+            .report
+            .as_ref()
+            .is_some_and(|r| r.dry_run != report.dry_run)
+        {
+            self.preview_sort = None;
+        }
+        self.show_report(report, None);
+    }
+
+    /// Fills Preview from `report` in the current order, selecting the
+    /// category `keep` if it has a row, otherwise the first one.
+    fn show_report(&mut self, mut report: Report, keep: Option<&str>) {
+        sort_categories(&mut report.categories, self.preview_sort, !report.dry_run);
         let total = format_bytes(report.total_bytes());
         let files = report.total_files();
         let freed = format_bytes(report.deleted_bytes());
@@ -985,9 +1048,13 @@ impl App {
         }
         self.win
             .set_preview_notes(ModelRc::new(VecModel::from(notes)));
-        let first = if shown.is_empty() { -1 } else { 0 };
+        let first = match keep.and_then(|id| shown.iter().position(|c| c.id == id)) {
+            Some(i) => i as i32,
+            None if shown.is_empty() => -1,
+            None => 0,
+        };
         self.report = Some(report);
-        // The largest category is selected, so its files show at once.
+        // A category is always selected, so its files show at once.
         self.win.set_preview_selected(first);
         self.show_largest(first);
         self.push_disk();
@@ -1673,16 +1740,77 @@ fn is_empty_category(c: &CategoryReport) -> bool {
     c.files == 0 && c.bytes == 0 && c.locked_files == 0 && c.error_count == 0
 }
 
-/// Largest first (by size, then file count); empty categories last. Stable,
-/// so equal categories keep the service's order.
-fn sort_categories(categories: &mut [CategoryReport]) {
-    categories.sort_by_key(|c| {
-        (
-            is_empty_category(c),
-            std::cmp::Reverse(c.bytes),
-            std::cmp::Reverse(c.files),
-        )
-    });
+/// Header click from Slint: a column index and a direction.
+fn sort_by(column: i32, ascending: bool) -> Option<SortBy> {
+    usize::try_from(column)
+        .ok()
+        .map(|column| SortBy { column, ascending })
+}
+
+fn directed(order: std::cmp::Ordering, sort: SortBy) -> std::cmp::Ordering {
+    if sort.ascending {
+        order
+    } else {
+        order.reverse()
+    }
+}
+
+/// Sort key of a Preview column. A scan has no "Deleted" column.
+fn category_key(c: &CategoryReport, column: usize, cleaned: bool) -> SortKey {
+    let column = if !cleaned && column >= 3 {
+        column + 1
+    } else {
+        column
+    };
+    match column {
+        0 => SortKey::Text(onlyclean_core::category_name(&c.id, &c.name).to_lowercase()),
+        1 => SortKey::Num(c.files),
+        2 => SortKey::Num(c.bytes),
+        3 => SortKey::Num(c.deleted_bytes),
+        4 => SortKey::Num(c.locked_files),
+        _ => SortKey::Num(c.error_count),
+    }
+}
+
+/// Sort key of a History column: the time, not its text.
+fn history_key(r: &RunSummary, column: usize) -> SortKey {
+    match column {
+        0 => SortKey::Num(r.started),
+        1 => SortKey::Text(format!(
+            "{}{}",
+            r.trigger.label().to_lowercase(),
+            r.cancelled
+        )),
+        2 => SortKey::Text(r.scope_label().to_lowercase()),
+        3 => SortKey::Num(r.deleted_bytes),
+        4 => SortKey::Num(r.deleted_files),
+        _ => SortKey::Num(r.errors),
+    }
+}
+
+/// Empty categories always last. Without a column picked: largest first (by
+/// size, then file count). Stable, so equal categories keep the service's
+/// order.
+fn sort_categories(categories: &mut [CategoryReport], sort: Option<SortBy>, cleaned: bool) {
+    match sort {
+        None => categories.sort_by_key(|c| {
+            (
+                is_empty_category(c),
+                std::cmp::Reverse(c.bytes),
+                std::cmp::Reverse(c.files),
+            )
+        }),
+        Some(s) => categories.sort_by(|a, b| {
+            is_empty_category(a)
+                .cmp(&is_empty_category(b))
+                .then_with(|| {
+                    directed(
+                        category_key(a, s.column, cleaned).cmp(&category_key(b, s.column, cleaned)),
+                        s,
+                    )
+                })
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -1706,11 +1834,68 @@ mod tests {
             category("errors", 0, 0),
         ];
         list[4].error_count = 1;
-        sort_categories(&mut list);
+        sort_categories(&mut list, None, false);
         let ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["big", "small", "zero-bytes", "errors", "none"]);
         assert!(is_empty_category(&list[4]));
         assert!(!is_empty_category(&list[3]));
+    }
+
+    fn ids(list: &[CategoryReport]) -> Vec<&str> {
+        list.iter().map(|c| c.id.as_str()).collect()
+    }
+
+    #[test]
+    fn categories_sort_on_numbers_not_on_text() {
+        // As text "9.8 KB" > "10.0 MB" > "512 B"; as numbers it is the reverse.
+        let mut list = vec![
+            category("mb", 1, 10 << 20),
+            category("none", 0, 0),
+            category("kb", 50, 10_000),
+            category("b", 2, 512),
+        ];
+        let by = |column, ascending| Some(SortBy { column, ascending });
+        sort_categories(&mut list, by(2, true), false);
+        assert_eq!(ids(&list), ["b", "kb", "mb", "none"]);
+        sort_categories(&mut list, by(2, false), false);
+        assert_eq!(ids(&list), ["mb", "kb", "b", "none"]);
+        sort_categories(&mut list, by(1, false), false);
+        assert_eq!(ids(&list), ["kb", "b", "mb", "none"]);
+
+        // Column 3 is "In use" after a scan and "Deleted" after a clean.
+        list[0].locked_files = 7;
+        list[2].deleted_bytes = 99;
+        sort_categories(&mut list, by(3, false), false);
+        assert_eq!(list[0].locked_files, 7);
+        sort_categories(&mut list, by(3, false), true);
+        assert_eq!(list[0].deleted_bytes, 99);
+    }
+
+    #[test]
+    fn history_sorts_on_numbers() {
+        let run = |started, deleted_bytes| RunSummary {
+            started,
+            duration_ms: 0,
+            trigger: onlyclean_ipc::Trigger::Manual,
+            dry_run: false,
+            scope: String::new(),
+            files: 0,
+            bytes: 0,
+            deleted_files: 0,
+            deleted_bytes,
+            locked_files: 0,
+            errors: 0,
+            cancelled: false,
+        };
+        let mut runs = [run(300, 512), run(100, 10 << 20), run(200, 10_000)];
+        let s = SortBy {
+            column: 3,
+            ascending: false,
+        };
+        runs.sort_by(|a, b| directed(history_key(a, 3).cmp(&history_key(b, 3)), s));
+        assert_eq!(runs.each_ref().map(|r| r.started), [100, 200, 300]);
+        runs.sort_by_key(|r| history_key(r, 0));
+        assert_eq!(runs.each_ref().map(|r| r.started), [100, 200, 300]);
     }
 
     #[test]

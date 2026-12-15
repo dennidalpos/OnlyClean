@@ -8,6 +8,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 ## Unreleased
 
+- Tray: a click on a column header sorts **Preview** and **History**, a second click reverses the order. Sizes, file counts and dates sort by their value, not by their text (10 MB comes after 9 KB), and in Preview the selected category stays selected.
 - Tray: categories, **Files in use** and the **Schedule** options are on/off switches instead of check boxes. Check boxes stay where you pick items, such as registry entries.
 - Tray: a tab with unsaved settings shows • after its title, and closing the window with unsaved settings asks first: **Save**, **Discard** or **Cancel**. In **Custom folders** the button that takes a rule off the list is now **Remove rule**, so it is not confused with the **Delete** action of a rule.
 - Tray, **Levels and categories**: scope and level of each category are shown as a small label (Per user · from Standard), and a category changed by hand is labelled **Custom** instead of marked with •. For a standard user the system categories are greyed out and labelled **Needs administrator**, and **Use the level only** leaves them as they are.
