@@ -33,7 +33,7 @@ The pane on the left lists the pages in groups, as in Windows Settings: **Home**
 | **Custom folders** (Cartelle personalizzate) | Rule editor: path (typed, or chosen with **Browse...** (Sfoglia...); a folder in your profile is written with `%USERPROFILE%`, `%LOCALAPPDATA%` or `%APPDATA%` so the rule applies to every user), include and exclude patterns, minimum age and size, action, subfolders. **Test rule** (Prova regola) lists the matching files with your own rights and deletes nothing. **Remove rule** (Rimuovi regola) takes the selected rule off the list. |
 | **General** (Generale) | The **Language** (Lingua) of the interface: Automatic (as Windows), Italiano or English. It applies at once and only to your account, without **Save settings**. **Files in use** (File in uso): delete them at the next restart instead of skipping them. |
 | **Registry** (Registro) | On-demand registry cleanup with backups and restore. See [Registry cleanup](registry.md). |
-| **History** (Storico) | Past cleans: when, why, for whom, space freed, files, errors. |
+| **History** (Storico) | Past cleans: when, why, for whom, space freed, files, errors. A standard user sees their own cleans and those for every user; an administrator sees all. |
 | **About** (Informazioni) | Version and licenses. |
 
 In **Preview** and **History** a click on a column header sorts the table by that column; a second click reverses the order.

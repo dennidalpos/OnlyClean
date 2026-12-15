@@ -19,6 +19,7 @@ OnlyClean deletes files as LocalSystem, in folders that ordinary users can write
 - The tray never deletes files itself. Requests go to the service, which identifies the caller from the pipe and lets a standard user clean only their own profile. See [Service](service.md#permissions-on-the-pipe). The command line's direct `clean` runs with the rights of whoever starts it.
 - The service cleans a signed-in user's folders with that user's token, as a second line of defense.
 - The pipe belongs to SYSTEM and clients check its owner before talking, so another user cannot impersonate the service.
+- A standard user does not see other users' cleans: the service filters the history and the last clean it sends, and `state.json`, `history.jsonl` and `logs\` are readable only by SYSTEM and Administrators. The Event Log still names who cleaned, for the administrators.
 
 ## Files in use
 

@@ -1934,6 +1934,7 @@ mod tests {
             locked_files: 0,
             errors: 0,
             cancelled: false,
+            sid: None,
         };
         let mut runs = [run(300, 512), run(100, 10 << 20), run(200, 10_000)];
         let s = SortBy {

@@ -23,7 +23,7 @@ The Windows Update download category is skipped while the Windows Update service
 
 ## Data
 
-`%ProgramData%\OnlyClean\`, writable only by SYSTEM and Administrators (Users can read):
+`%ProgramData%\OnlyClean\`, writable only by SYSTEM and Administrators. Users can read `config.toml` and `backups\`; `state.json`, `history.jsonl` and `logs\` name the users who cleaned, so only SYSTEM and Administrators can read them.
 
 | File | Content |
 |---|---|
@@ -41,7 +41,7 @@ Answers to the tray and to `onlyclean service ...` (errors, notes, category name
 
 ## Permissions on the pipe
 
-- Anyone signed in to the PC can read the state, configuration and history, and scan or clean **their own** profile.
+- Anyone signed in to the PC can read the state and configuration, and scan or clean **their own** profile. In the history and the last clean, a standard user sees only their own cleans and those for every user (automatic ones included); an administrator sees all.
 - Changing settings, pausing, cleaning system categories or every user needs an **elevated administrator** ("Run as administrator", UAC).
 - The service identifies the caller from the pipe connection, never from the message. Network connections are refused.
 - Each user can keep at most 8 connections open; a request must arrive within 10 seconds and cannot exceed 1 MB; the final answer has a 30-second limit. Nobody can tie up the service at the expense of others.

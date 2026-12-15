@@ -294,6 +294,53 @@ pub fn set_protected_dacl(path: &Path, sddl: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Opens `path` for writing, creating it with the DACL of `sddl` when it does
+/// not exist, so nobody can open a new file before its permissions are set.
+/// An existing file keeps its own permissions (CreateFileW ignores the
+/// descriptor then). `append` writes at the end, otherwise from the start.
+pub fn open_with_sddl(path: &Path, sddl: &str, append: bool) -> std::io::Result<std::fs::File> {
+    use std::os::windows::io::FromRawHandle;
+    use windows_sys::Win32::Foundation::{GENERIC_WRITE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_APPEND_DATA, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, OPEN_ALWAYS,
+        SYNCHRONIZE,
+    };
+    let sd = SecurityDescriptor::from_sddl(sddl)?;
+    let sa = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd.as_ptr(),
+        bInheritHandle: 0,
+    };
+    let access = if append {
+        FILE_APPEND_DATA | SYNCHRONIZE
+    } else {
+        GENERIC_WRITE
+    };
+    let w = wide(path.as_os_str());
+    // SAFETY: valid name and security attributes for the duration of the call.
+    let h = unsafe {
+        CreateFileW(
+            w.as_ptr(),
+            access,
+            FILE_SHARE_READ,
+            &sa,
+            OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            std::ptr::null_mut(),
+        )
+    };
+    if h == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: a valid handle we own from now on.
+    let file = unsafe { std::fs::File::from_raw_handle(h) };
+    if !append {
+        file.set_len(0)?;
+    }
+    Ok(file)
+}
+
 /// SID of the owner of a file or folder.
 pub fn owner_sid(path: &Path) -> std::io::Result<String> {
     use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
@@ -379,5 +426,82 @@ impl Drop for EventLog {
     fn drop(&mut self) {
         // SAFETY: handle from RegisterEventSourceW.
         unsafe { windows_sys::Win32::System::EventLog::DeregisterEventSource(self.0) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The DACL of a file as SDDL.
+    fn dacl_sddl(path: &Path) -> String {
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+            SE_FILE_OBJECT,
+        };
+        use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+        let w = wide(path.as_os_str());
+        let mut sd: *mut c_void = std::ptr::null_mut();
+        let mut text: *mut u16 = std::ptr::null_mut();
+        // SAFETY: valid out-pointers; both buffers are freed with LocalFree.
+        unsafe {
+            let rc = GetNamedSecurityInfoW(
+                w.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut sd,
+            );
+            assert_eq!(rc, 0);
+            let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                std::ptr::null_mut(),
+            );
+            assert_ne!(ok, 0);
+            let s = from_wide_ptr(text);
+            LocalFree(text.cast());
+            LocalFree(sd);
+            s
+        }
+    }
+
+    #[test]
+    fn new_file_gets_the_private_dacl_at_creation() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("onlyclean-sddl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("history.jsonl");
+        let _ = std::fs::remove_file(&file);
+        // The private DACL, plus the owner: tests run without elevation.
+        let sddl = "D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;OW)";
+        open_with_sddl(&file, sddl, true)
+            .unwrap()
+            .write_all(b"a\n")
+            .unwrap();
+        open_with_sddl(&file, sddl, true)
+            .unwrap()
+            .write_all(b"b\n")
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "a\nb\n");
+        let dacl = dacl_sddl(&file);
+        assert!(dacl.starts_with("D:P"), "{dacl}");
+        assert!(
+            !dacl.contains(";BU)") && !dacl.contains(";AU)") && !dacl.contains(";WD)"),
+            "{dacl}"
+        );
+        // Rewriting from the start truncates and keeps the DACL.
+        open_with_sddl(&file, sddl, false)
+            .unwrap()
+            .write_all(b"c\n")
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "c\n");
+        assert_eq!(dacl_sddl(&file), dacl);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

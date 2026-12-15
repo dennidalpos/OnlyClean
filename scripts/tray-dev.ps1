@@ -88,12 +88,14 @@ on_logon = false
         # Newest last, as the service appends; deleted file counts out of
         # order, so a sort by Files changes the rows.
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        # Runs of this user: a standard user sees only their own.
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         $lines = foreach ($run in @(@{ Ago = 3 * 86400; Files = 120 }, @{ Ago = 2 * 86400; Files = 7 }, @{ Ago = 86400; Files = 45 })) {
             [ordered]@{
                 started = $now - $run.Ago; duration_ms = 1500; trigger = 'manual'; dry_run = $false
                 scope = $env:USERNAME; files = $run.Files; bytes = $run.Files * 4096
                 deleted_files = $run.Files; deleted_bytes = $run.Files * 4096
-                locked_files = 0; errors = 0; cancelled = $false
+                locked_files = 0; errors = 0; cancelled = $false; sid = $sid
             } | ConvertTo-Json -Compress
         }
         Set-Content -Path (Join-Path $dataDir 'history.jsonl') -Encoding utf8NoBOM -Value $lines

@@ -27,6 +27,10 @@ fn en<R>(f: impl FnOnce() -> R) -> R {
 }
 
 pub const DATA_DIR_SDDL: &str = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
+/// state.json, history.jsonl and logs\: SYSTEM and Administrators only. They
+/// name the users who cleaned, which a standard user may not read.
+const PRIVATE_DIR_SDDL: &str = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+const PRIVATE_FILE_SDDL: &str = "D:PAI(A;;FA;;;SY)(A;;FA;;;BA)";
 /// Owners trusted for config.toml: SYSTEM, Administrators, TrustedInstaller.
 const TRUSTED_OWNERS: [&str; 3] = [
     "S-1-5-18",
@@ -125,6 +129,17 @@ impl App {
         std::fs::create_dir_all(paths.log.parent().expect("log has a parent"))?;
         if hardened {
             win::set_protected_dacl(&paths.dir, DATA_DIR_SDDL)?;
+            // After the folder: its DACL does not reach protected children.
+            // Also fixes files written by versions before 0.2.8.
+            win::set_protected_dacl(
+                paths.log.parent().expect("log has a parent"),
+                PRIVATE_DIR_SDDL,
+            )?;
+            for file in [&paths.state, &paths.history] {
+                if file.exists() {
+                    win::set_protected_dacl(file, PRIVATE_FILE_SDDL)?;
+                }
+            }
         }
         let state = std::fs::read(&paths.state)
             .ok()
@@ -158,10 +173,30 @@ impl App {
         self.save_state(&state);
     }
 
+    /// Opens a file of the data folder for writing: as the real service, a
+    /// new file is created readable by SYSTEM and Administrators only.
+    fn open_private(&self, path: &std::path::Path, append: bool) -> std::io::Result<std::fs::File> {
+        if self.hardened {
+            win::open_with_sddl(path, PRIVATE_FILE_SDDL, append)
+        } else {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .write(!append)
+                .truncate(!append)
+                .append(append)
+                .open(path)
+        }
+    }
+
     fn save_state(&self, state: &State) {
         if let Ok(bytes) = serde_json::to_vec_pretty(state) {
             let tmp = self.paths.state.with_extension("json.tmp");
-            if std::fs::write(&tmp, bytes)
+            // A new file each time, so it gets the private DACL; the rename
+            // keeps it.
+            let _ = std::fs::remove_file(&tmp);
+            if self
+                .open_private(&tmp, false)
+                .and_then(|mut f| f.write_all(&bytes))
                 .and_then(|()| std::fs::rename(&tmp, &self.paths.state))
                 .is_err()
             {
@@ -204,11 +239,7 @@ impl App {
             return;
         };
         let path = &self.paths.history;
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-        {
+        if let Ok(mut f) = self.open_private(path, true) {
             let _ = writeln!(f, "{line}");
         }
         // Trim now and then so the file never grows without bound.
@@ -216,20 +247,16 @@ impl App {
             .ok()
             .and_then(|text| trimmed_history(&text))
         {
-            let _ = std::fs::write(path, keep);
+            let _ = self
+                .open_private(path, false)
+                .and_then(|mut f| f.write_all(keep.as_bytes()));
         }
     }
 
-    pub fn history(&self, limit: usize) -> Vec<RunSummary> {
+    /// The last `limit` runs `caller` may see, newest first, without SIDs.
+    pub fn history(&self, limit: usize, caller: &Caller) -> Vec<RunSummary> {
         let text = std::fs::read_to_string(&self.paths.history).unwrap_or_default();
-        let mut runs: Vec<RunSummary> = text
-            .lines()
-            .filter_map(|l| serde_json::from_str(l).ok())
-            .collect();
-        let skip = runs.len().saturating_sub(limit);
-        runs.drain(..skip);
-        runs.reverse();
-        runs
+        visible_runs(&text, limit, caller)
     }
 
     fn runs(&self) -> std::sync::MutexGuard<'_, Vec<Running>> {
@@ -238,7 +265,8 @@ impl App {
 
     /// Runs the engine and records the result. Cleans are serialized: a
     /// manual clean while another runs gets `None` (busy). `owner` is the SID
-    /// of the client that asked, `None` for automatic runs.
+    /// of the client that asked, `None` for automatic runs. `scope_sid` is
+    /// the SID of the one user the run is for, kept in the history.
     #[allow(clippy::too_many_arguments)]
     fn execute(
         &self,
@@ -247,6 +275,7 @@ impl App {
         dry_run: bool,
         trigger: Trigger,
         scope: String,
+        scope_sid: Option<String>,
         wait: bool,
         owner: Option<String>,
         sink: Option<ProgressSink>,
@@ -287,13 +316,16 @@ impl App {
         let report = onlyclean_engine::run(providers, &options);
         self.runs().retain(|r| r.id != id);
         if !dry_run {
-            let summary = RunSummary::from_report(
-                &report,
-                started,
-                clock.elapsed().as_millis() as u64,
-                trigger,
-                scope.clone(),
-            );
+            let summary = RunSummary {
+                sid: scope_sid,
+                ..RunSummary::from_report(
+                    &report,
+                    started,
+                    clock.elapsed().as_millis() as u64,
+                    trigger,
+                    scope.clone(),
+                )
+            };
             log::event(&en(|| {
                 format!(
                     "Clean {} ({}){}: freed {} in {} files, {} in use, {} errors, {:.1} s",
@@ -337,6 +369,7 @@ impl App {
             false,
             trigger,
             ALL_USERS_SCOPE.into(),
+            None,
             true,
             None,
             None,
@@ -369,6 +402,7 @@ impl App {
             false,
             Trigger::Logon,
             name,
+            Some(sid),
             true,
             None,
             None,
@@ -477,12 +511,20 @@ impl App {
             Request::Status => {
                 let busy = self.busy.try_lock().is_err();
                 let state = self.state().clone();
+                // A standard user sees the last run they may see.
+                let last_run = match state.last_run {
+                    Some(run) if caller.is_admin || run.is_for(&caller.sid, &caller.name) => {
+                        Some(RunSummary { sid: None, ..run })
+                    }
+                    Some(_) => self.history(1, caller).pop(),
+                    None => None,
+                };
                 Response::Status(Status {
                     version: env!("CARGO_PKG_VERSION").into(),
                     protocol: PROTOCOL_VERSION,
                     busy,
                     paused_until: state.paused_until.filter(|t| *t > now_unix()),
-                    last_run: state.last_run,
+                    last_run,
                     config_path: self.paths.config.display().to_string(),
                     caller_is_admin: caller.is_admin,
                     caller: caller.name.clone(),
@@ -507,7 +549,7 @@ impl App {
                 }
             }
             Request::History { limit } => Response::History {
-                runs: self.history(limit.clamp(1, 500)),
+                runs: self.history(limit.clamp(1, 500), caller),
             },
             Request::Pause { hours } => {
                 if !caller.is_admin {
@@ -686,13 +728,14 @@ impl App {
         let own_profile = all_profiles()
             .into_iter()
             .find(|p| p.sid.as_deref() == Some(caller.sid.as_str()));
-        let (target, scope) = if run.all_users {
-            (Target::AllUsers, ALL_USERS_SCOPE.to_string())
+        let (target, scope, scope_sid) = if run.all_users {
+            (Target::AllUsers, ALL_USERS_SCOPE.to_string(), None)
         } else {
-            match own_profile {
-                Some(p) => (Target::Profiles(vec![p]), caller.name.clone()),
-                None => (Target::SystemOnly, caller.name.clone()),
-            }
+            let target = match own_profile {
+                Some(p) => Target::Profiles(vec![p]),
+                None => Target::SystemOnly,
+            };
+            (target, caller.name.clone(), Some(caller.sid.clone()))
         };
         let sink = sink.filter(|_| run.progress);
         match self.execute(
@@ -701,6 +744,7 @@ impl App {
             dry_run,
             Trigger::Manual,
             scope,
+            scope_sid,
             false,
             Some(caller.sid.clone()),
             sink,
@@ -720,6 +764,22 @@ impl App {
         self.cancel.store(true, Ordering::SeqCst);
         let _ = self.events.send(Event::Stop);
     }
+}
+
+/// The last `limit` runs of history.jsonl `caller` may see, newest first:
+/// an administrator sees every run, a standard user their own and those for
+/// every user. SIDs are left out.
+fn visible_runs(text: &str, limit: usize, caller: &Caller) -> Vec<RunSummary> {
+    let mut runs: Vec<RunSummary> = text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<RunSummary>(l).ok())
+        .filter(|r| caller.is_admin || r.is_for(&caller.sid, &caller.name))
+        .map(|r| RunSummary { sid: None, ..r })
+        .collect();
+    let skip = runs.len().saturating_sub(limit);
+    runs.drain(..skip);
+    runs.reverse();
+    runs
 }
 
 /// The last [`HISTORY_MAX_LINES`] lines of history.jsonl, once it has more
@@ -799,6 +859,47 @@ mod tests {
         assert_eq!(lines.first(), Some(&"52"));
         assert_eq!(lines.last(), Some(&"551"));
         assert!(kept.ends_with('\n'));
+    }
+
+    #[test]
+    fn standard_users_see_their_own_runs_and_every_user_ones() {
+        let line = |started: u64, scope: &str, sid: Option<&str>| {
+            let mut r = RunSummary::from_report(
+                &Report::default(),
+                started,
+                0,
+                Trigger::Manual,
+                scope.into(),
+            );
+            r.sid = sid.map(Into::into);
+            serde_json::to_string(&r).unwrap() + "\n"
+        };
+        let text = [
+            line(1, "anna", None), // older line: by name
+            line(2, "bruno", None),
+            line(3, ALL_USERS_SCOPE, None), // automatic
+            line(4, "anna", Some("S-1-5-21-1")),
+            line(5, "bruno", Some("S-1-5-21-2")),
+            line(6, "anna", Some("S-1-5-21-9")), // another "anna"
+        ]
+        .concat();
+        let anna = Caller {
+            sid: "S-1-5-21-1".into(),
+            name: "anna".into(),
+            is_admin: false,
+        };
+        let started = |runs: Vec<RunSummary>| runs.iter().map(|r| r.started).collect::<Vec<_>>();
+        assert_eq!(started(visible_runs(&text, 100, &anna)), [4, 3, 1]);
+        assert_eq!(started(visible_runs(&text, 2, &anna)), [4, 3]);
+        let admin = Caller {
+            is_admin: true,
+            ..anna
+        };
+        let all = visible_runs(&text, 100, &admin);
+        assert_eq!(started(all.clone()), [6, 5, 4, 3, 2, 1]);
+        // SIDs never leave the service.
+        assert!(all.iter().all(|r| r.sid.is_none()));
+        assert!(!serde_json::to_string(&all).unwrap().contains("S-1-5-21"));
     }
 
     #[test]

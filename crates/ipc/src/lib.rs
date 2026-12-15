@@ -69,9 +69,25 @@ pub struct RunSummary {
     /// Stopped before the end. Missing in older history lines.
     #[serde(default)]
     pub cancelled: bool,
+    /// SID of the user the run was for, when it was for one user. Kept in the
+    /// service's history to tell a standard user their own runs; the service
+    /// never sends it to clients. Missing in older history lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sid: Option<String>,
 }
 
 impl RunSummary {
+    /// May `caller` (SID, user name) see this run without being an
+    /// administrator? Runs for every user, and their own: by SID, or by name
+    /// in history lines older than the SID.
+    pub fn is_for(&self, sid: &str, name: &str) -> bool {
+        self.scope == ALL_USERS_SCOPE
+            || match &self.sid {
+                Some(s) => s == sid,
+                None => self.scope == name,
+            }
+    }
+
     /// [`Self::scope`] for display, in the current language.
     pub fn scope_label(&self) -> &str {
         if self.scope == ALL_USERS_SCOPE {
@@ -101,6 +117,7 @@ impl RunSummary {
             locked_files: report.categories.iter().map(|c| c.locked_files).sum(),
             errors: report.categories.iter().map(|c| c.error_count).sum(),
             cancelled: report.cancelled,
+            sid: None,
         }
     }
 }
