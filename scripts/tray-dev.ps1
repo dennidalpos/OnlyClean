@@ -59,7 +59,10 @@ function Start-DevTray {
         [ValidateSet('light', 'dark', 'windows')] [string] $Theme = 'light',
         [int] $Width = 1350,
         [int] $Height = 930,
-        [switch] $NoBuild
+        [switch] $NoBuild,
+        # Writes made-up runs to the throwaway history, so History has rows
+        # without a clean.
+        [switch] $SeedHistory
     )
     if (-not $NoBuild) {
         & cargo build -p onlyclean-service -p onlyclean-tray --manifest-path (Join-Path $script:Repo 'Cargo.toml')
@@ -81,6 +84,20 @@ level = "standard"
 on_boot = false
 on_logon = false
 '@
+    if ($SeedHistory) {
+        # Newest last, as the service appends; deleted file counts out of
+        # order, so a sort by Files changes the rows.
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $lines = foreach ($run in @(@{ Ago = 3 * 86400; Files = 120 }, @{ Ago = 2 * 86400; Files = 7 }, @{ Ago = 86400; Files = 45 })) {
+            [ordered]@{
+                started = $now - $run.Ago; duration_ms = 1500; trigger = 'manual'; dry_run = $false
+                scope = $env:USERNAME; files = $run.Files; bytes = $run.Files * 4096
+                deleted_files = $run.Files; deleted_bytes = $run.Files * 4096
+                locked_files = 0; errors = 0; cancelled = $false
+            } | ConvertTo-Json -Compress
+        }
+        Set-Content -Path (Join-Path $dataDir 'history.jsonl') -Encoding utf8NoBOM -Value $lines
+    }
 
     $env:ONLYCLEAN_PIPE_NAME = $script:PipeName
     $env:ONLYCLEAN_LANG = $Language

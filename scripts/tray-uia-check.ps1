@@ -14,8 +14,8 @@
         that the largest files show without a click, then clicks the Files
         column header twice with the real mouse (only after the window is
         topmost and WindowFromPoint confirms the point is on it) and checks
-        the rows go ascending, then descending; History the same when it
-        has rows;
+        the rows go ascending, then descending; History the same, on three
+        made-up runs written to the throwaway history before the start;
       - on Schedule, turns on "Every N hours" (in memory only), checks the •
         after the tab title, closes the window and presses "Discard" in the
         prompt.
@@ -69,7 +69,7 @@ function Write-Check([string] $Name, [bool] $Ok, [string] $Detail = '') {
     Write-Host "$mark $Name $Detail"
 }
 
-$session = Start-DevTray -Language $Language -Theme windows -NoBuild:$NoBuild
+$session = Start-DevTray -Language $Language -Theme windows -NoBuild:$NoBuild -SeedHistory
 try {
     $tabs = @(Get-TrayTabs $session | ForEach-Object { $_.Current.Name })
     Write-Check 'tabs' (($tabs -join '|') -eq ($expected.Tabs -join '|')) "[$($tabs -join ', ')]"
@@ -115,10 +115,11 @@ try {
     # Sorting by a click on a column header. The headers of Slint's
     # StandardTableView have no UIA pattern, so the click is a real mouse
     # click, made only once the window is topmost and the point is on it.
-    function Test-HeaderSort([string] $Page, [string] $Header) {
+    function Test-HeaderSort([string] $Page, [string] $Header, [switch] $Required) {
         $first = @(Get-TrayTableColumn $session $Header)
         if ($first.Count -lt 2) {
-            Write-Host "skip $Page sort: fewer than 2 rows"
+            if ($Required) { Write-Check "$Page sort" $false "fewer than 2 rows ($($first.Count))" }
+            else { Write-Host "skip $Page sort: fewer than 2 rows" }
             return
         }
         foreach ($order in 'ascending', 'descending') {
@@ -139,7 +140,7 @@ try {
     try {
         Select-TrayTab $session $expected.Tabs[7]
         Start-Sleep -Milliseconds 500
-        Test-HeaderSort 'history' $expected.HistoryFiles
+        Test-HeaderSort 'history' $expected.HistoryFiles -Required
     } catch {
         Write-Check 'history sort' $false $_.Exception.Message
     }
