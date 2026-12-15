@@ -8,6 +8,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 ## Unreleased
 
+- Service: `history.jsonl` always keeps the last 500 runs. It used to drop to 250 once it went over 500.
 - Development: `scripts\tray-uia-check.ps1` now checks sorting on History too, on three made-up runs written to the throwaway history of the test service.
 
 ## 0.2.7 (2026-12-15)

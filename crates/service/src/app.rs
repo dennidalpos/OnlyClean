@@ -37,7 +37,10 @@ const TRUSTED_OWNERS: [&str; 3] = [
 const TICK: Duration = Duration::from_secs(60);
 const BOOT_WINDOW_MS: u64 = 15 * 60 * 1000;
 const LOW_DISK_COOLDOWN_SECS: u64 = 6 * 3600;
+/// Runs kept in history.jsonl. The file is rewritten only once it holds
+/// `HISTORY_TRIM_AT` lines, so not after every clean.
 const HISTORY_MAX_LINES: usize = 500;
+const HISTORY_TRIM_AT: usize = HISTORY_MAX_LINES + 50;
 
 #[derive(Debug, Clone)]
 pub struct Paths {
@@ -209,12 +212,11 @@ impl App {
             let _ = writeln!(f, "{line}");
         }
         // Trim now and then so the file never grows without bound.
-        if let Ok(text) = std::fs::read_to_string(path) {
-            let lines: Vec<&str> = text.lines().collect();
-            if lines.len() > HISTORY_MAX_LINES {
-                let keep = lines[lines.len() - HISTORY_MAX_LINES / 2..].join("\n") + "\n";
-                let _ = std::fs::write(path, keep);
-            }
+        if let Some(keep) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| trimmed_history(&text))
+        {
+            let _ = std::fs::write(path, keep);
         }
     }
 
@@ -720,6 +722,16 @@ impl App {
     }
 }
 
+/// The last [`HISTORY_MAX_LINES`] lines of history.jsonl, once it has more
+/// than [`HISTORY_TRIM_AT`]; `None` while it can stay as it is.
+fn trimmed_history(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= HISTORY_TRIM_AT {
+        return None;
+    }
+    Some(lines[lines.len() - HISTORY_MAX_LINES..].join("\n") + "\n")
+}
+
 /// A backup file name written by the service, never a path.
 fn is_backup_name(name: &str) -> bool {
     name.starts_with("registro-hklm-")
@@ -774,6 +786,19 @@ mod tests {
         assert!(!is_backup_name(r"C:\x\registro-hklm-x.reg"));
         assert!(!is_backup_name("registro-hklm-x/../../y.reg"));
         assert!(!is_backup_name("registro-hklm-x.txt"));
+    }
+
+    #[test]
+    fn history_keeps_the_last_500_runs() {
+        let text = |n: usize| (1..=n).map(|i| format!("{i}\n")).collect::<String>();
+        assert_eq!(trimmed_history(&text(HISTORY_MAX_LINES)), None);
+        assert_eq!(trimmed_history(&text(HISTORY_TRIM_AT)), None);
+        let kept = trimmed_history(&text(HISTORY_TRIM_AT + 1)).unwrap();
+        let lines: Vec<&str> = kept.lines().collect();
+        assert_eq!(lines.len(), HISTORY_MAX_LINES);
+        assert_eq!(lines.first(), Some(&"52"));
+        assert_eq!(lines.last(), Some(&"551"));
+        assert!(kept.ends_with('\n'));
     }
 
     #[test]
