@@ -12,9 +12,13 @@
     - the console service never cleans on its own (on_boot and on_logon off,
       no interval, no low-disk trigger);
     - the only button these helpers press is "Scan" (never Clean or
-      "Clean now", never anything in the Registry tab); tray-uia-check.ps1
+      "Clean now", never anything on the Registry page); tray-uia-check.ps1
       also presses "Discard" in the close prompt, which saves nothing;
-    - the Overview tab, which shows the computer and user names, is never
+    - the only real mouse click is on a table column header, which sorts
+      and changes nothing else; it happens only after the window is made
+      topmost and WindowFromPoint confirms the point is on the tray window,
+      otherwise it is skipped;
+    - the Overview page, which shows the computer and user names, is never
       captured.
 #>
 
@@ -31,7 +35,13 @@ if (-not ('OnlyCleanDev.Native' -as [type])) {
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
 [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hWnd, int attr, ref int value, int size);
+[DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
+[DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hWnd, uint flags);
+[DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+[StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
 '@
 }
 # Physical pixels everywhere: window size and capture.
@@ -109,8 +119,8 @@ on_logon = false
         # SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
         [void][OnlyCleanDev.Native]::SetWindowPos($session.Hwnd, [IntPtr]::Zero, 40, 40, $Width, $Height, 0x34)
         $deadline = (Get-Date).AddSeconds(20)
-        while (@(Get-TrayTabs $session).Count -lt 8) {
-            if ((Get-Date) -gt $deadline) { throw 'tray tabs did not appear' }
+        while (@(Get-TrayTabs $session).Count -lt 9) {
+            if ((Get-Date) -gt $deadline) { throw 'tray pages did not appear' }
             Start-Sleep -Milliseconds 300
         }
         # First answers of the service (state, configuration).
@@ -176,6 +186,84 @@ function Invoke-TrayScan {
     $button = $buttons | Select-Object -First 1
     if (-not $button) { throw 'no visible Scan button' }
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Get-TrayTable {
+    <# The visible table of the current page (Preview or History). #>
+    param($Session)
+    $table = Get-TrayElements $Session ([System.Windows.Automation.ControlType]::Table) |
+        Where-Object { -not $_.Current.IsOffscreen } | Select-Object -First 1
+    if (-not $table) { throw 'no visible table' }
+    $table
+}
+
+function Get-TrayTableHeader {
+    <# The header cell of a column, by its visible title. #>
+    param($Session, [string] $Header)
+    $table = Get-TrayTable $Session
+    $cond = New-Object System.Windows.Automation.PropertyCondition($script:Uia::NameProperty, $Header)
+    $cell = $table.FindFirst($script:Tree::Children, $cond)
+    if (-not $cell) { throw "no column '$Header'" }
+    $cell
+}
+
+function Get-TrayTableColumn {
+    <# Values of one column in the visible rows, top to bottom. The rows are
+       flat text cells under the table's list: a cell belongs to the column
+       whose header it overlaps horizontally. #>
+    param($Session, [string] $Header)
+    $table = Get-TrayTable $Session
+    $h = (Get-TrayTableHeader $Session $Header).Current.BoundingRectangle
+    $list = $table.FindFirst($script:Tree::Children,
+        (New-Object System.Windows.Automation.PropertyCondition($script:Uia::ControlTypeProperty, [System.Windows.Automation.ControlType]::List)))
+    if (-not $list) { return @() }
+    $cells = $list.FindAll($script:Tree::Children, [System.Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { -not $_.Current.IsOffscreen } |
+        ForEach-Object { [pscustomobject]@{ Name = $_.Current.Name; R = $_.Current.BoundingRectangle } } |
+        Where-Object { $_.R.Left -lt $h.Right -and $_.R.Right -gt $h.Left }
+    @($cells | Sort-Object { $_.R.Top } | ForEach-Object { $_.Name })
+}
+
+function Invoke-TrayHeaderClick {
+    <# Clicks a column header with the real mouse: StandardTableView headers
+       have no UIA pattern. The window is made topmost first, and the click
+       happens only if WindowFromPoint finds the tray window at that point;
+       otherwise nothing is clicked and $false is returned. The cursor goes
+       back where it was and the window stops being topmost. #>
+    param($Session, [string] $Header)
+    $r = (Get-TrayTableHeader $Session $Header).Current.BoundingRectangle
+    $pt = New-Object OnlyCleanDev.Native+POINT
+    $pt.X = [int]($r.Left + $r.Width / 2)
+    $pt.Y = [int]($r.Top + $r.Height / 2)
+    $HWND_TOPMOST = [IntPtr](-1); $HWND_NOTOPMOST = [IntPtr](-2)
+    # SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+    [void][OnlyCleanDev.Native]::SetWindowPos($Session.Hwnd, $HWND_TOPMOST, 0, 0, 0, 0, 0x43)
+    [void][OnlyCleanDev.Native]::SetForegroundWindow($Session.Hwnd)
+    Start-Sleep -Milliseconds 300
+    $saved = New-Object OnlyCleanDev.Native+POINT
+    [void][OnlyCleanDev.Native]::GetCursorPos([ref]$saved)
+    try {
+        $hit = [OnlyCleanDev.Native]::WindowFromPoint($pt)
+        # GA_ROOT: the top-level window that owns the point.
+        if ([OnlyCleanDev.Native]::GetAncestor($hit, 2) -ne $Session.Hwnd) {
+            Write-Warning "header '$Header' at $($pt.X),$($pt.Y) is not on the tray window: not clicked"
+            return $false
+        }
+        [void][OnlyCleanDev.Native]::SetCursorPos($pt.X, $pt.Y)
+        Start-Sleep -Milliseconds 100
+        # A last check with the cursor in place, then MOUSEEVENTF_LEFTDOWN / LEFTUP.
+        if ([OnlyCleanDev.Native]::GetAncestor([OnlyCleanDev.Native]::WindowFromPoint($pt), 2) -ne $Session.Hwnd) {
+            Write-Warning "header '$Header': another window came in front: not clicked"
+            return $false
+        }
+        [OnlyCleanDev.Native]::mouse_event(0x02, 0, 0, 0, [UIntPtr]::Zero)
+        [OnlyCleanDev.Native]::mouse_event(0x04, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 600
+        return $true
+    } finally {
+        [void][OnlyCleanDev.Native]::SetCursorPos($saved.X, $saved.Y)
+        [void][OnlyCleanDev.Native]::SetWindowPos($Session.Hwnd, $HWND_NOTOPMOST, 0, 0, 0, 0, 0x43)
+    }
 }
 
 function Get-TrayDiskBar {

@@ -60,11 +60,11 @@ cargo run -p onlyclean-tray -- --open
 
 ## Tray scripts
 
-Two scripts drive a debug tray through UI Automation. Each starts its own console service on `OnlyCleanDev` with a throwaway data folder and every automatic trigger off, and stops it at the end. They only ever press **Scan**, so nothing is deleted, and they never capture the **Overview** (it shows the computer and user names).
+Two scripts drive a debug tray through UI Automation. Each starts its own console service on `OnlyCleanDev` with a throwaway data folder and every automatic trigger off, and stops it at the end. They only ever press **Scan**, so nothing is deleted, and they never capture the **Overview** (it shows the computer and user names). To check sorting, `tray-uia-check.ps1` also clicks the **Files** column header of Preview (and History, when it has rows) with the real mouse, since the table headers have no UI Automation pattern: the window is made topmost first, the click happens only if `WindowFromPoint` finds the tray window at that point, and the cursor goes back afterwards. Don't move the mouse while it runs.
 
 ```powershell
 pwsh scripts\tray-capture.ps1     # docs\images\categories.png and preview.png, English, light, 1350 x 930
-pwsh scripts\tray-uia-check.ps1   # every page, the disk bar and a scan from the Overview; exit code 1 on a failure
+pwsh scripts\tray-uia-check.ps1   # every page, the disk bar, a scan from the Overview and sorting; exit code 1 on a failure
 ```
 
 `-Language it`, `-Theme dark` (capture), `-OutDir <folder>` (capture) and `-NoBuild` change the defaults. The window takes the Windows accent colour, and the Preview's Scan button may show its keyboard focus outline. Run them without administrator rights, as for the published screenshots: the system categories are then listed as skipped.

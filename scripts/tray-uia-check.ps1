@@ -11,11 +11,16 @@
         such as "33%"), presses Scan and waits for
         "About ... can be freed (last scan)";
       - on Preview, checks there is no Deleted column after the scan and
-        that the largest files show without a click;
+        that the largest files show without a click, then clicks the Files
+        column header twice with the real mouse (only after the window is
+        topmost and WindowFromPoint confirms the point is on it) and checks
+        the rows go ascending, then descending; History the same when it
+        has rows;
       - on Schedule, turns on "Every N hours" (in memory only), checks the •
         after the tab title, closes the window and presses "Discard" in the
         prompt.
-    Only "Scan" and "Discard" are pressed: nothing is deleted or saved. The Overview is
+    Only "Scan" and "Discard" are pressed, plus column headers that only
+    sort: nothing is deleted or saved. The Overview is
     read as text and never captured. Exit code 0 when every check passes.
 
 .EXAMPLE
@@ -35,6 +40,8 @@ $expected = if ($Language -eq 'en') {
         Tabs = 'Overview', 'Preview', 'Levels and categories', 'Schedule', 'Custom folders', 'General', 'Registry', 'History', 'About'
         Freed = '^About .+ can be freed \(last scan\)$'
         Deleted = 'Deleted'
+        FilesColumn = 'Files'
+        HistoryFiles = 'Files'
         Size = 'Size'
         EveryBox = 'Every'
         Unsaved = 'Unsaved settings'
@@ -46,6 +53,8 @@ $expected = if ($Language -eq 'en') {
         Tabs = 'Panoramica', 'Anteprima', 'Livelli e categorie', 'Pianificazione', 'Cartelle personalizzate', 'Generale', 'Registro', 'Storico', 'Informazioni'
         Freed = '^Recuperabili circa .+ \(ultima analisi\)$'
         Deleted = 'Eliminati'
+        FilesColumn = 'File'
+        HistoryFiles = 'File'
         Size = 'Dimensione'
         EveryBox = 'Ogni'
         Unsaved = 'Impostazioni non salvate'
@@ -101,6 +110,38 @@ try {
         Write-Check 'preview: largest files shown' (-not ($texts -contains $expected.PickCategory))
     } catch {
         Write-Check 'preview after scan' $false $_.Exception.Message
+    }
+
+    # Sorting by a click on a column header. The headers of Slint's
+    # StandardTableView have no UIA pattern, so the click is a real mouse
+    # click, made only once the window is topmost and the point is on it.
+    function Test-HeaderSort([string] $Page, [string] $Header) {
+        $first = @(Get-TrayTableColumn $session $Header)
+        if ($first.Count -lt 2) {
+            Write-Host "skip $Page sort: fewer than 2 rows"
+            return
+        }
+        foreach ($order in 'ascending', 'descending') {
+            if (-not (Invoke-TrayHeaderClick $session $Header)) {
+                Write-Host "skip $Page sort by '$Header' ($order): the header could not be clicked safely"
+                return
+            }
+            $values = @(Get-TrayTableColumn $session $Header | ForEach-Object { [long]($_ -replace '[^\d]', '') })
+            $sorted = @($values | Sort-Object -Descending:($order -eq 'descending'))
+            Write-Check "$Page sort by '$Header' $order" (($values -join ',') -eq ($sorted -join ',')) "[$($values -join ', ')]"
+        }
+    }
+    try {
+        Test-HeaderSort 'preview' $expected.FilesColumn
+    } catch {
+        Write-Check 'preview sort' $false $_.Exception.Message
+    }
+    try {
+        Select-TrayTab $session $expected.Tabs[7]
+        Start-Sleep -Milliseconds 500
+        Test-HeaderSort 'history' $expected.HistoryFiles
+    } catch {
+        Write-Check 'history sort' $false $_.Exception.Message
     }
 
     # Unsaved settings: a • on the changed tab, then closing the window asks
