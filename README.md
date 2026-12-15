@@ -5,7 +5,7 @@
 **Automatic temp and cache cleanup for Windows: a service, a tray app and a command line, in Rust.**
 
 [![CI](https://github.com/dennidalpos/OnlyClean/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dennidalpos/OnlyClean/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-0.2.6-blue)](https://github.com/dennidalpos/OnlyClean/releases)
+[![Release](https://img.shields.io/badge/release-0.2.7-blue)](https://github.com/dennidalpos/OnlyClean/releases)
 ![Platform](https://img.shields.io/badge/Windows%2010%20%7C%2011%20%7C%20Server%202016%2B-x64-0078D4)
 ![Rust](https://img.shields.io/badge/Rust-stable-B7410E)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -34,7 +34,7 @@ OnlyClean frees disk space by removing the files Windows and applications leave 
 Download `OnlyClean-<version>-x64.msi` from the [latest release](https://github.com/dennidalpos/OnlyClean/releases) and run it, or install it silently:
 
 ```powershell
-msiexec /i OnlyClean-0.2.6-x64.msi /qn LEVEL=standard LAUNCHTRAY=1
+msiexec /i OnlyClean-0.2.7-x64.msi /qn LEVEL=standard LAUNCHTRAY=1
 ```
 
 Requirements: Windows 10 1607 or later, Windows 11, or Windows Server 2016–2025, x64. The MSI is not signed yet, so SmartScreen may ask for confirmation; each release has a `.sha256` file to check the download. All installer options are in the [installation guide](docs/installation.md).

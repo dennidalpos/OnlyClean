@@ -6,7 +6,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 (Get-FileHash .\OnlyClean-<version>-x64.msi -Algorithm SHA256).Hash
 ```
 
-## Unreleased
+## 0.2.7 (2026-12-15)
 
 - Tray: the eight tabs are replaced by a pane on the left, as in Windows Settings, with the pages in groups: **Home** (Overview, Preview), **Settings** (Levels and categories, Schedule, Custom folders, General), **Tools** (Registry, History) and **About**. The **Overview** starts with the cleaning: the space the last scan found in large type, or a hint to scan, with **Clean now** and **Scan**. A new **General** page holds the **Language** (moved from About) and **Files in use** (moved from Levels and categories).
 - Tray, accessibility: secondary text (hints, descriptions, labels, empty lists) uses the Windows 11 secondary text colour, readable at 4.5:1 or more in light and dark mode. Screen readers name each registry entry's check box, and the labels of the Overview facts widen for longer translations instead of being cut.
