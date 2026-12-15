@@ -49,6 +49,23 @@ struct App {
     history_sort: Option<SortBy>,
     /// History as the service sent it (newest first).
     history: Vec<RunSummary>,
+    /// This process is the elevated settings window ("Unlock settings"):
+    /// no tray icon, and closing the window ends it.
+    admin_window: bool,
+    /// Pending settings carried from the window that asked for the unlock,
+    /// put in `work` once the service sent its configuration.
+    carried: Option<Config>,
+}
+
+/// How this process runs.
+pub enum Mode {
+    /// The per-user tray icon, with its window on request.
+    Tray {
+        open_window: bool,
+        open_event: usize,
+    },
+    /// Only the settings window, elevated, opened on `page`.
+    AdminWindow { page: i32, work: Option<Config> },
 }
 
 /// A click on a table header: the column shown and the direction.
@@ -123,7 +140,8 @@ pub fn apply_lang(lang: onlyclean_i18n::Lang) {
     let _ = slint::select_bundled_translation(code);
 }
 
-pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformError> {
+pub fn run(mode: Mode) -> Result<(), slint::PlatformError> {
+    let admin_window = matches!(mode, Mode::AdminWindow { .. });
     let win = MainWindow::new()?;
     // Screenshots and tests in a fixed theme, whatever the Windows one.
     #[cfg(debug_assertions)]
@@ -136,6 +154,11 @@ pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformEr
     apply_lang(onlyclean_i18n::init_user());
     tray.set_image(icon_image(32));
     win.set_app_icon(icon_image(64));
+    if let Some((rgba, side)) = win::shield_icon() {
+        let buffer =
+            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, side, side);
+        win.set_shield(slint::Image::from_rgba8(buffer));
+    }
     win.set_version(env!("CARGO_PKG_VERSION").into());
     let pref = onlyclean_i18n::user_pref();
     win.set_language(
@@ -147,8 +170,15 @@ pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformEr
     win.set_message(pick("Connessione al servizio...", "Connecting to the service...").into());
 
     connect_tray(&tray);
-    connect_window(&win);
+    connect_window(&win, admin_window);
 
+    let carried = match &mode {
+        Mode::AdminWindow { page, work } => {
+            win.set_current_tab((*page).clamp(0, 8));
+            work.clone()
+        }
+        Mode::Tray { .. } => None,
+    };
     APP.with(|cell| {
         *cell.borrow_mut() = Some(App {
             win: win.clone_strong(),
@@ -168,6 +198,8 @@ pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformEr
             preview_sort: None,
             history_sort: None,
             history: Vec::new(),
+            admin_window,
+            carried,
         })
     });
     with_app(|app| {
@@ -175,21 +207,30 @@ pub fn run(open_window: bool, open_event: usize) -> Result<(), slint::PlatformEr
         app.refresh();
     });
 
-    // Another launch (Start menu) asks this one to open its window.
-    std::thread::spawn(move || {
-        while win::wait_open_request(open_event) {
-            let _ = slint::invoke_from_event_loop(|| with_app(App::open));
-        }
-    });
-
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, REFRESH_EVERY, || {
         with_app(App::refresh)
     });
 
-    tray.show()?;
-    if open_window {
-        with_app(App::open);
+    match mode {
+        Mode::Tray {
+            open_window,
+            open_event,
+        } => {
+            // Another launch (Start menu) asks this one to open its window.
+            std::thread::spawn(move || {
+                while win::wait_open_request(open_event) {
+                    let _ = slint::invoke_from_event_loop(|| with_app(App::open));
+                }
+            });
+            tray.show()?;
+            if open_window {
+                with_app(App::open);
+            }
+        }
+        // The tray icon of this user keeps running unprivileged; this
+        // process only shows the window.
+        Mode::AdminWindow { .. } => with_app(App::open),
     }
     slint::run_event_loop_until_quit()
 }
@@ -221,8 +262,9 @@ fn connect_tray(tray: &TrayIcon) {
     });
 }
 
-fn connect_window(win: &MainWindow) {
+fn connect_window(win: &MainWindow, admin_window: bool) {
     win.on_refresh(|| with_app(App::refresh));
+    win.on_unlock(|| with_app(App::unlock));
     win.on_scan(|| with_app(|app| app.run_scan()));
     win.on_clean(|| with_app(|app| app.run_clean()));
     win.on_cancel_run(|| with_app(App::cancel_own));
@@ -237,7 +279,7 @@ fn connect_window(win: &MainWindow) {
     win.on_resume(|| with_app(|app| app.admin_request(Request::Resume)));
     win.on_save(|| with_app(App::save));
     // Closing with unsaved settings asks first; otherwise the window just
-    // hides and the tray keeps running.
+    // hides and the tray keeps running (the elevated window ends instead).
     let weak = win.as_weak();
     win.window()
         .on_close_requested(move || match weak.upgrade() {
@@ -245,7 +287,12 @@ fn connect_window(win: &MainWindow) {
                 w.set_close_prompt(true);
                 slint::CloseRequestResponse::KeepWindowShown
             }
-            _ => slint::CloseRequestResponse::HideWindow,
+            _ => {
+                if admin_window {
+                    let _ = slint::quit_event_loop();
+                }
+                slint::CloseRequestResponse::HideWindow
+            }
         });
     win.on_close_save(|| {
         with_app(|app| {
@@ -259,7 +306,7 @@ fn connect_window(win: &MainWindow) {
             app.push_config();
             app.say("", false);
             app.win.set_close_prompt(false);
-            let _ = app.win.hide();
+            app.close_window();
         })
     });
     win.on_revert(|| {
@@ -552,6 +599,45 @@ impl App {
         self.win.window().set_minimized(false);
     }
 
+    /// Hides the window; the elevated window ends instead, the tray icon
+    /// of the user being another process.
+    fn close_window(&self) {
+        let _ = self.win.hide();
+        if self.admin_window {
+            let _ = slint::quit_event_loop();
+        }
+    }
+
+    /// "Unlock settings": an administrator with a limited token reopens the
+    /// window elevated (UAC), on the same page and with the changes not yet
+    /// saved. This window then hides; the tray icon stays unprivileged.
+    fn unlock(&mut self) {
+        self.read_schedule();
+        let page = self.win.get_current_tab();
+        let pending = (self.work != self.saved).then(|| self.work.clone());
+        self.say(
+            pick(
+                "Conferma di amministratore richiesta (UAC)...",
+                "Administrator confirmation requested (UAC)...",
+            ),
+            false,
+        );
+        spawn(
+            self,
+            move || win::open_admin_window(page, pending.as_ref()),
+            |app, result| match result {
+                Ok(()) => {
+                    // The changes now live in the elevated window.
+                    app.work = app.saved.clone();
+                    app.push_config();
+                    app.say("", false);
+                    let _ = app.win.hide();
+                }
+                Err(e) => app.say(&t!("Non sbloccato: {e}", "Not unlocked: {e}"), true),
+            },
+        );
+    }
+
     // ------------------------------------------------------------ status
 
     fn refresh(&mut self) {
@@ -590,15 +676,20 @@ impl App {
                     )),
                     Err(e) => app.on_disconnected(ipc_error(&e)),
                 }
-                if let Ok(Response::Config { config }) = config
-                    && app.saved != config
-                {
-                    let editing = app.work != app.saved;
-                    app.saved = config;
-                    if !editing {
-                        app.work = app.saved.clone();
+                if let Ok(Response::Config { config }) = config {
+                    if app.saved != config {
+                        let editing = app.work != app.saved;
+                        app.saved = config;
+                        if !editing {
+                            app.work = app.saved.clone();
+                        }
+                        app.push_config();
                     }
-                    app.push_config();
+                    // The changes the unprivileged window had not saved.
+                    if let Some(carried) = app.carried.take() {
+                        app.work = carried;
+                        app.push_config();
+                    }
                 }
                 if let Ok(Response::History { runs }) = history {
                     app.history = runs;
@@ -637,6 +728,7 @@ impl App {
         self.status = None;
         self.win.set_connected(false);
         self.win.set_is_admin(false);
+        self.win.set_can_unlock(false);
         self.win.set_busy(false);
         self.tray.set_busy(false);
         self.win
@@ -716,6 +808,8 @@ impl App {
             .set_status_facts(ModelRc::new(VecModel::from(facts)));
         self.win.set_connected(true);
         self.win.set_is_admin(s.caller_is_admin);
+        self.win
+            .set_can_unlock(!s.caller_is_admin && win::is_limited_admin());
         self.win.set_busy(s.busy);
         self.win.set_paused(s.paused_until.is_some());
         self.tray.set_busy(s.busy);
@@ -741,8 +835,10 @@ impl App {
         }
 
         // Notify runs that finished since the last look (not at startup).
+        // The elevated window leaves it to the tray, which runs too.
         let started = s.last_run.as_ref().map(|r| r.started);
         if !self.first_status
+            && !self.admin_window
             && started.is_some()
             && started != self.last_seen_run
             && let Some(r) = &s.last_run
@@ -1161,7 +1257,7 @@ impl App {
                             app.say(pick("Impostazioni salvate.", "Settings saved."), false);
                             if std::mem::take(&mut app.close_after_save) {
                                 app.win.set_close_prompt(false);
-                                let _ = app.win.hide();
+                                app.close_window();
                             }
                         } else {
                             app.say(message.as_deref().unwrap_or(pick("Fatto.", "Done.")), false);

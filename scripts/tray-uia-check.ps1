@@ -18,7 +18,9 @@
         made-up runs written to the throwaway history before the start;
       - on Schedule, turns on "Every N hours" (in memory only), checks the •
         after the tab title, closes the window and presses "Discard" in the
-        prompt.
+        prompt;
+      - on Levels and categories, checks "Unlock settings" is there only for
+        an administrator whose tray is not elevated (never pressed).
     Only "Scan" and "Discard" are pressed, plus column headers that only
     sort: nothing is deleted or saved. The Overview is
     read as text and never captured. Exit code 0 when every check passes.
@@ -47,6 +49,7 @@ $expected = if ($Language -eq 'en') {
         Unsaved = 'Unsaved settings'
         Discard = 'Discard'
         PickCategory = 'Select a category to see its largest files'
+        Unlock = 'Unlock settings'
     }
 } else {
     @{
@@ -60,6 +63,7 @@ $expected = if ($Language -eq 'en') {
         Unsaved = 'Impostazioni non salvate'
         Discard = 'Scarta'
         PickCategory = 'Seleziona una categoria per vedere i suoi file più grandi'
+        Unlock = 'Sblocca impostazioni'
     }
 }
 
@@ -81,6 +85,23 @@ try {
         } catch {
             Write-Check "select '$name'" $false $_.Exception.Message
         }
+    }
+
+    # "Unlock settings" shows only for an administrator whose tray is not
+    # elevated: Administrators is in the token (deny-only) but not active.
+    # Never pressed: it would open a UAC prompt.
+    try {
+        $inAdmins = [bool](whoami /groups /fo csv | ConvertFrom-Csv | Where-Object { $_.PSObject.Properties.Value -contains 'S-1-5-32-544' })
+        $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        $wanted = $inAdmins -and -not $elevated
+        Select-TrayTab $session $expected.Tabs[2]
+        Start-Sleep -Milliseconds 500
+        $unlock = @(Get-TrayElements $session ([System.Windows.Automation.ControlType]::Button) |
+            Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -eq $expected.Unlock })
+        $detail = "$($unlock.Count) button(s); administrator not elevated: $wanted"
+        Write-Check "unlock button $(if ($wanted) { 'shown' } else { 'hidden' })" ($(if ($wanted) { $unlock.Count -ge 1 } else { $unlock.Count -eq 0 })) $detail
+    } catch {
+        Write-Check 'unlock button' $false $_.Exception.Message
     }
 
     Select-TrayTab $session $expected.Tabs[0]

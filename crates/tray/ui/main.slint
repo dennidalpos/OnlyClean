@@ -297,6 +297,12 @@ export component MainWindow inherits Window {
     // ---- shared state ----
     in property <bool> connected;
     in property <bool> is-admin;
+    // An administrator whose window is not elevated: "Unlock settings"
+    // reopens it elevated through UAC.
+    in property <bool> can-unlock;
+    // The UAC shield of Windows, empty if it could not be read.
+    in property <image> shield;
+    callback unlock();
     in property <bool> busy;
     in property <bool> paused;
     in property <bool> working;
@@ -445,6 +451,13 @@ export component MainWindow inherits Window {
                             current <=> root.current-tab;
                         }
                         NavHeading { text: @tr("Impostazioni"); }
+                        if root.can-unlock: Button {
+                            icon: root.shield;
+                            text: @tr("Sblocca impostazioni");
+                            accessible-description: @tr("Riapre la finestra come amministratore (UAC) per cambiare anche le impostazioni di sistema, senza perdere le modifiche non salvate.");
+                            enabled: root.connected && !root.working;
+                            clicked => { root.unlock(); }
+                        }
                         NavItem {
                             text: @tr("Livelli e categorie") + (root.dirty-levels ? " •" : "");
                             index: 2;
@@ -711,6 +724,17 @@ export component MainWindow inherits Window {
                                 text: root.is-admin
                                     ? @tr("Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata).")
                                     : @tr("Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore.");
+                            }
+                            if root.can-unlock: HorizontalBox {
+                                padding: 0;
+                                alignment: start;
+                                Button {
+                                    icon: root.shield;
+                                    text: @tr("Sblocca impostazioni");
+                                    accessible-description: @tr("Riapre la finestra come amministratore (UAC) per cambiare anche le impostazioni di sistema, senza perdere le modifiche non salvate.");
+                                    enabled: root.connected && !root.working;
+                                    clicked => { root.unlock(); }
+                                }
                             }
                             ListView {
                                 vertical-stretch: 1;

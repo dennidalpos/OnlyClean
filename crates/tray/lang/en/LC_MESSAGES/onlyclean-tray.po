@@ -391,3 +391,9 @@ msgstr "Files in use"
 
 msgid "Vale per tutte le pulizie, dopo \"Salva impostazioni\"."
 msgstr "Applies to every clean, after \"Save settings\"."
+
+msgid "Sblocca impostazioni"
+msgstr "Unlock settings"
+
+msgid "Riapre la finestra come amministratore (UAC) per cambiare anche le impostazioni di sistema, senza perdere le modifiche non salvate."
+msgstr "Reopens the window as administrator (UAC) to change the system settings too, keeping the changes not yet saved."

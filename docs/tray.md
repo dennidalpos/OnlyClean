@@ -48,6 +48,14 @@ Saving settings, pausing or resuming, cancelling a clean started by someone else
 
 When the tray is not elevated it starts an elevated copy of itself through UAC for that one request. The request travels on the command line, visible in the UAC details, never in a file. After an HKLM registry clean the tray reports how many entries were removed and the name of the backup.
 
+### Unlock settings
+
+An administrator whose window is not elevated (the usual case with UAC on) sees **Unlock settings** (Sblocca impostazioni), with the UAC shield, under **Settings** in the left pane and on **Levels and categories**. After one UAC confirmation the window reopens elevated on the same page, with the changes not yet saved, and this window hides. In the elevated window the system categories can be changed and everything is saved without further prompts; closing it ends it. The tray icon keeps running without privileges.
+
+- The unsaved changes travel on the command line, like the requests above. If they are too many to fit, the tray asks to save or discard them first.
+- If the UAC prompt is declined, nothing changes and the window shows why.
+- A standard user does not see the button: the system categories stay greyed out, and saving still asks for an administrator's credentials.
+
 ## Development
 
 ```powershell
