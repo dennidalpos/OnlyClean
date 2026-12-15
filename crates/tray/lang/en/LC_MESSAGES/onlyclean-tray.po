@@ -96,11 +96,11 @@ msgstr "Deep"
 msgid "Usa solo il livello"
 msgstr "Use the level only"
 
-msgid "Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata)."
-msgstr "Categories follow the level; a box changed by hand stays that way until you go back to the level only (marked as Custom)."
+msgid "Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata)."
+msgstr "Categories follow the level; a category changed by hand stays that way until you go back to the level only (marked as Custom)."
 
-msgid "Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore."
-msgstr "Categories follow the level; a box changed by hand stays that way until you go back to the level only (marked as Custom). Only an administrator can change the system categories."
+msgid "Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore."
+msgstr "Categories follow the level; a category changed by hand stays that way until you go back to the level only (marked as Custom). Only an administrator can change the system categories."
 
 msgid "Personalizzata"
 msgstr "Custom"

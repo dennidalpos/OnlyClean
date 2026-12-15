@@ -106,7 +106,8 @@ try {
     # first. Only "Discard" is pressed: nothing is saved.
     try {
         Select-TrayTab $session $expected.Tabs[2]
-        $box = Get-TrayElements $session ([System.Windows.Automation.ControlType]::CheckBox) |
+        # A switch: found by name, whatever control type UIA gives it.
+        $box = $session.Window.FindAll($script:Tree::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
             Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -eq $expected.EveryBox } | Select-Object -First 1
         if (-not $box) { throw "no '$($expected.EveryBox)' box on $($expected.Tabs[2])" }
         $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()

@@ -3,7 +3,7 @@
 
 import {
     AboutSlint, Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ListView, Palette,
-    ProgressIndicator, ScrollView, SpinBox, StandardListView, StandardTableView, TabWidget,
+    ProgressIndicator, ScrollView, SpinBox, StandardListView, StandardTableView, Switch, TabWidget,
     VerticalBox,
 } from "std-widgets.slint";
 
@@ -414,15 +414,15 @@ export component MainWindow inherits Window {
                     }
                     Hint {
                         text: root.is-admin
-                            ? @tr("Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata).")
-                            : @tr("Le categorie seguono il livello; una casella cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore.");
+                            ? @tr("Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata).")
+                            : @tr("Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore.");
                     }
                     ListView {
                         vertical-stretch: 1;
                         for p[i] in root.providers: HorizontalLayout {
                             padding: 4px;
                             spacing: 10px;
-                            CheckBox {
+                            Switch {
                                 checked: p.enabled;
                                 enabled: !p.system || root.is-admin;
                                 accessible-label: p.name;
@@ -456,7 +456,7 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    CheckBox {
+                    Switch {
                         text: @tr("File in uso: eliminali al prossimo riavvio invece di saltarli");
                         checked <=> root.locked-on-reboot;
                         toggled => { root.schedule-edited(); }
@@ -470,12 +470,12 @@ export component MainWindow inherits Window {
                 VerticalBox {
                     alignment: start;
                     Section { text: @tr("Quando pulire automaticamente"); }
-                    CheckBox {
+                    Switch {
                         text: @tr("All'avvio di Windows (tutti gli utenti e categorie di sistema)");
                         checked <=> root.on-boot;
                         toggled => { root.schedule-edited(); }
                     }
-                    CheckBox {
+                    Switch {
                         text: @tr("All'accesso di ogni utente (solo il suo profilo)");
                         checked <=> root.on-logon;
                         toggled => { root.schedule-edited(); }
@@ -483,7 +483,7 @@ export component MainWindow inherits Window {
                     HorizontalBox {
                         padding: 0;
                         alignment: start;
-                        CheckBox {
+                        Switch {
                             text: @tr("Ogni");
                             checked <=> root.interval-on;
                             toggled => { root.schedule-edited(); }
@@ -504,7 +504,7 @@ export component MainWindow inherits Window {
                     HorizontalBox {
                         padding: 0;
                         alignment: start;
-                        CheckBox {
+                        Switch {
                             text: @tr("Quando lo spazio libero sul disco di sistema scende sotto il");
                             checked <=> root.low-disk-on;
                             toggled => { root.schedule-edited(); }
