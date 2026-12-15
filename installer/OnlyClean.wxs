@@ -28,8 +28,12 @@
     <SummaryInformation Description="OnlyClean - cleans Windows temporary files and caches" />
 
     <!-- A rebuild of the same version replaces the installed one instead of
-         landing next to it (each build has its own ProductCode). -->
+         landing next to it (each build has its own ProductCode).
+         IgnoreLanguage: up to 0.2.5 the package was Italian (1040), now it is
+         English (1033); without it those versions are not found and stay
+         installed next to the new one. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  IgnoreLanguage="yes"
                   DowngradeErrorMessage="A newer version of OnlyClean is already installed." />
     <MediaTemplate EmbedCab="yes" />
 

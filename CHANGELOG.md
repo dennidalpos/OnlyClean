@@ -10,6 +10,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 - Service, privacy: a standard user sees only their own cleans and those for every user in **History**, in the last clean of the **Overview** and in `onlyclean service history`; an administrator still sees all. `state.json`, `history.jsonl` and `logs\` in `%ProgramData%\OnlyClean` are now readable only by SYSTEM and Administrators, existing files included.
 - Service: `history.jsonl` always keeps the last 500 runs. It used to drop to 250 once it went over 500.
+- Installer: an upgrade now also removes OnlyClean 0.2.5 or earlier. Those versions had an Italian package, so upgrades from them to 0.2.6 or 0.2.7 left a second OnlyClean entry in **Installed apps**; installing this version removes it.
 - Development: `scripts\tray-uia-check.ps1` now checks sorting on History too, on three made-up runs written to the throwaway history of the test service.
 
 ## 0.2.7 (2026-12-15)
