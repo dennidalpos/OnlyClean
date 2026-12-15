@@ -21,8 +21,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const REFRESH_EVERY: Duration = Duration::from_secs(30);
-/// Index of the Preview tab in ui/main.slint.
-const PREVIEW_TAB: i32 = 4;
+/// Index of the Preview page in ui/main.slint (Page.preview).
+const PREVIEW_TAB: i32 = 1;
 
 struct App {
     win: MainWindow,
@@ -513,7 +513,7 @@ impl App {
         self.win.set_message_is_error(error);
     }
 
-    /// The user picked a language in the About tab: store it (HKCU) and
+    /// The user picked a language on the General page: store it (HKCU) and
     /// show everything again in it, without a restart.
     fn change_language(&mut self, index: i32) {
         let pref = usize::try_from(index)
@@ -1432,15 +1432,14 @@ impl App {
         self.push_dirty();
     }
 
-    /// The footer buttons and the • after the title of each changed tab.
+    /// The footer buttons and the • after the title of each changed page.
     fn push_dirty(&self) {
         let (w, s) = (&self.work, &self.saved);
         self.win.set_dirty(w != s);
-        self.win.set_dirty_levels(
-            w.level != s.level
-                || w.providers != s.providers
-                || w.schedule_locked_on_reboot != s.schedule_locked_on_reboot,
-        );
+        self.win
+            .set_dirty_levels(w.level != s.level || w.providers != s.providers);
+        self.win
+            .set_dirty_general(w.schedule_locked_on_reboot != s.schedule_locked_on_reboot);
         self.win.set_dirty_schedule(w.triggers != s.triggers);
         self.win.set_dirty_rules(w.custom_rules != s.custom_rules);
     }

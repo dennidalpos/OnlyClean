@@ -12,7 +12,7 @@ onlyclean-service console --data-dir <folder> [--boot] [--seconds N]   # run in 
 
 ## Triggers
 
-Set in the `[triggers]` section of the configuration or in the **Pianificazione** (Schedule) tab. See [Configuration](configuration.md#schedule).
+Set in the `[triggers]` section of the configuration or on the **Pianificazione** (Schedule) page of the tray. See [Configuration](configuration.md#schedule).
 
 - **Startup:** within 15 minutes of power-on, every profile and the system categories.
 - **Sign-in:** only that user's categories, also over Remote Desktop.

@@ -2,7 +2,7 @@
 
 `onlyclean-tray` runs once per signed-in user, without privileges. It never deletes files itself: every scan and clean goes through the service, which identifies the user. The only exception is the user's own registry (HKCU), which the tray cleans and restores directly, with a backup.
 
-The interface is in English or Italian, following the Windows display language; the **Language** list in the **About** tab changes it for your account, at once (see [Configuration](configuration.md#language)). This page uses the English labels, with the Italian ones in parentheses.
+The interface is in English or Italian, following the Windows display language; the **Language** list on the **General** page changes it for your account, at once (see [Configuration](configuration.md#language)). This page uses the English labels, with the Italian ones in parentheses.
 
 ## Icon
 
@@ -22,22 +22,25 @@ When a clean ends, including automatic ones, a Windows notification shows the sp
 
 ![Levels and categories](images/categories.png)
 
-| Tab | What it does |
+The pane on the left lists the pages in groups, as in Windows Settings: **Home** (Overview, Preview), **Settings** (Impostazioni: Levels and categories, Schedule, Custom folders, General), **Tools** (Strumenti: Registry, History) and **About** at the bottom.
+
+| Page | What it does |
 |---|---|
-| **Overview** (Panoramica) | Service state, current user, last clean, free space with a bar of the used share of the system drive (red below the low-space threshold of the schedule, or 10%) and the space the last scan found; Scan, Clean now, pause or resume automatic cleaning. Administrators can include all users and system categories. |
-| **Levels and categories** (Livelli e categorie) | The level, and a switch for each built-in category with its scope and level. A category changed by hand is labelled **Custom** (Personalizzata) until you go back to the level only. For a standard user the system categories are greyed out and labelled **Needs administrator** (Richiede amministratore). Also: delete files in use at the next restart. |
+| **Overview** (Panoramica) | First the cleaning: the space the last scan found, in large type ("About X can be freed"), or a hint to scan first, with **Clean now** (Pulisci ora) and **Scan** (Analizza). Administrators can include all users and system categories. Then the service state, current user, last clean and free space with a bar of the used share of the system drive (red below the low-space threshold of the schedule, or 10%), and pause or resume automatic cleaning. |
+| **Preview** (Anteprima) | Result of the last scan or clean by category, largest first, and the largest files of the selected category (the largest category is selected after each run). Categories with nothing to clean are named in one line under the table; the **Deleted** (Eliminati) column appears only after a clean. After **Clean now...** from the icon menu, the **Confirm: clean now** button starts the clean. |
+| **Levels and categories** (Livelli e categorie) | The level, and a switch for each built-in category with its scope and level. A category changed by hand is labelled **Custom** (Personalizzata) until you go back to the level only. For a standard user the system categories are greyed out and labelled **Needs administrator** (Richiede amministratore). |
 | **Schedule** (Pianificazione) | At startup, at each sign-in, every N hours, below a free-space threshold. |
 | **Custom folders** (Cartelle personalizzate) | Rule editor: path (typed, or chosen with **Browse...** (Sfoglia...); a folder in your profile is written with `%USERPROFILE%`, `%LOCALAPPDATA%` or `%APPDATA%` so the rule applies to every user), include and exclude patterns, minimum age and size, action, subfolders. **Test rule** (Prova regola) lists the matching files with your own rights and deletes nothing. **Remove rule** (Rimuovi regola) takes the selected rule off the list. |
-| **Preview** (Anteprima) | Result of the last scan or clean by category, largest first, and the largest files of the selected category (the largest category is selected after each run). Categories with nothing to clean are named in one line under the table; the **Deleted** (Eliminati) column appears only after a clean. After **Clean now...** from the icon menu, the **Confirm: clean now** button starts the clean. |
-| **History** (Storico) | Past cleans: when, why, for whom, space freed, files, errors. |
+| **General** (Generale) | The **Language** (Lingua) of the interface: Automatic (as Windows), Italiano or English. It applies at once and only to your account, without **Save settings**. **Files in use** (File in uso): delete them at the next restart instead of skipping them. |
 | **Registry** (Registro) | On-demand registry cleanup with backups and restore. See [Registry cleanup](registry.md). |
-| **About** (Informazioni) | Version, licenses and the **Language** (Lingua) of the interface: Automatic (as Windows), Italiano or English. |
+| **History** (Storico) | Past cleans: when, why, for whom, space freed, files, errors. |
+| **About** (Informazioni) | Version and licenses. |
 
 In **Preview** and **History** a click on a column header sorts the table by that column; a second click reverses the order.
 
-During a scan or clean started from the window, a progress bar with the current category and a **Cancel** (Annulla) button appear at the bottom on every tab.
+During a scan or clean started from the window, a progress bar with the current category and a **Cancel** (Annulla) button appear at the bottom on every page.
 
-Settings changed in the window apply only after **Save settings** (Salva impostazioni). A tab with unsaved changes shows • after its title. Closing the window with unsaved changes asks first: **Save** (Salva), **Discard** (Scarta) or **Cancel** (Annulla).
+Settings changed in the window apply only after **Save settings** (Salva impostazioni). A page with unsaved changes shows • after its name in the left pane. Closing the window with unsaved changes asks first: **Save** (Salva), **Discard** (Scarta) or **Cancel** (Annulla).
 
 ## Administrator actions
 

@@ -27,7 +27,7 @@ Backups are ordinary `.reg` files and open in regedit too. OnlyClean's restore w
 
 ## From the tray
 
-The **Registro** (Registry) tab scans, lets you select entries, asks for confirmation, removes them and lists the backups to restore. HKLM entries need an administrator: the tray asks for UAC.
+The **Registro** (Registry) page scans, lets you select entries, asks for confirmation, removes them and lists the backups to restore. HKLM entries need an administrator: the tray asks for UAC.
 
 ## From the command line
 

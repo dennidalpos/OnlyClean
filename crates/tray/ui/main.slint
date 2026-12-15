@@ -182,6 +182,78 @@ component Card inherits Rectangle {
     }
 }
 
+// Group title in the navigation pane.
+component NavHeading inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    color: Ink.secondary;
+    height: 28px;
+    vertical-alignment: bottom;
+    accessible-role: none;
+}
+
+// One entry of the navigation pane. To UI Automation it is a tab item, so
+// it can be selected like a tab (SelectionItemPattern). Tab key and
+// Enter/Space work from the keyboard.
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <int> index;
+    in property <int> count;
+    in-out property <int> current;
+    private property <bool> selected: root.current == root.index;
+    // Focus ring only when the focus came from the keyboard (Tab).
+    private property <bool> keyboard-focus;
+    height: 36px;
+    border-radius: 4px;
+    background: root.selected || touch.pressed ? Palette.foreground.with-alpha(0.08)
+        : touch.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-index: root.index;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.current = root.index; }
+
+    focus := FocusScope {
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.keyboard-focus = false; }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.current = root.index;
+                return accept;
+            }
+            reject
+        }
+    }
+    // Accent mark on the left of the current entry, as in Windows 11.
+    if root.selected: Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: Palette.accent-background;
+    }
+    Text {
+        x: 14px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.text;
+        vertical-alignment: center;
+        overflow: elide;
+        font-weight: root.selected ? 600 : 400;
+        accessible-role: none;
+    }
+    touch := TouchArea {
+        clicked => { root.current = root.index; }
+    }
+    if root.keyboard-focus: Rectangle {
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: Palette.foreground;
+    }
+}
+
 component FactList inherits VerticalLayout {
     in property <[Fact]> facts;
     spacing: 4px;
@@ -236,10 +308,11 @@ export component MainWindow inherits Window {
     in property <bool> message-is-error;
     in-out property <int> current-tab;
     in property <bool> dirty;
-    // Which tabs hold unsaved changes (a • after their title).
+    // Which pages hold unsaved changes (a • after their name).
     in property <bool> dirty-levels;
     in property <bool> dirty-schedule;
     in property <bool> dirty-rules;
+    in property <bool> dirty-general;
     // The window was closed with unsaved changes: Save / Discard / Cancel.
     in-out property <bool> close-prompt;
     callback close-save();
@@ -347,625 +420,751 @@ export component MainWindow inherits Window {
     callback history-sort(int, bool);
 
     VerticalBox {
-        TabWidget {
-            current-index <=> root.current-tab;
+        HorizontalLayout {
             vertical-stretch: 1;
-
-            // ------------------------------------------------ Panoramica
-            Tab {
-                title: @tr("Panoramica");
-                ScrollView {
-                VerticalBox {
-                    alignment: start;
-                    Card {
-                        title: @tr("Servizio");
-                        FactList { facts: root.status-facts; }
-                        Text { text: root.free-space; }
-                        if root.disk-used >= 0: DiskBar {
-                            used: root.disk-used;
-                            low: root.disk-low;
-                            accessible-label: root.free-space;
+            spacing: 16px;
+            // Navigation in the style of Windows 11 Settings: one entry per
+            // page, in groups. Each entry is a UIA tab item, like a tab.
+            Rectangle {
+                width: 200px;
+                accessible-role: tab-list;
+                accessible-item-count: 9;
+                VerticalLayout {
+                    spacing: 2px;
+                        NavHeading { text: @tr("Home"); }
+                        NavItem {
+                            text: @tr("Panoramica");
+                            index: 0;
+                            count: 9;
+                            current <=> root.current-tab;
                         }
-                        if root.reclaimable != "": Hint { text: root.reclaimable; }
-                        if !root.connected: Hint {
-                            text: @tr("Il servizio OnlyClean non risponde. Le pulizie automatiche e quelle avviate da qui passano dal servizio: controlla che sia installato e avviato.");
+                        NavItem {
+                            text: @tr("Anteprima");
+                            index: 1;
+                            count: 9;
+                            current <=> root.current-tab;
                         }
-                    }
-                    Card {
-                        title: @tr("Pulizia");
-                        Hint {
-                            text: root.is-admin
-                                ? @tr("Sei amministratore: puoi pulire anche le categorie di sistema e i profili di tutti gli utenti.")
-                                : @tr("Puoi pulire il tuo profilo. Le categorie di sistema e gli altri utenti richiedono un amministratore.");
+                        NavHeading { text: @tr("Impostazioni"); }
+                        NavItem {
+                            text: @tr("Livelli e categorie") + (root.dirty-levels ? " •" : "");
+                            index: 2;
+                            count: 9;
+                            current <=> root.current-tab;
                         }
-                        if root.is-admin: CheckBox {
-                            text: @tr("Tutti gli utenti e categorie di sistema");
-                            checked <=> root.all-users;
+                        NavItem {
+                            text: @tr("Pianificazione") + (root.dirty-schedule ? " •" : "");
+                            index: 3;
+                            count: 9;
+                            current <=> root.current-tab;
                         }
-                        HorizontalBox {
-                            alignment: start;
-                            padding: 0;
-                            Button {
-                                text: @tr("Analizza");
-                                enabled: root.connected && !root.working;
-                                clicked => { root.scan(); }
-                            }
-                            Button {
-                                text: @tr("Pulisci ora");
-                                primary: true;
-                                enabled: root.connected && !root.working && !root.busy;
-                                clicked => { root.clean(); }
-                            }
-                            if root.busy && !root.running: Button {
-                                text: root.is-admin ? @tr("Annulla la pulizia in corso") : @tr("Annulla la pulizia in corso (amministratore)");
-                                enabled: root.connected;
-                                clicked => { root.cancel-other(); }
-                            }
+                        NavItem {
+                            text: @tr("Cartelle personalizzate") + (root.dirty-rules ? " •" : "");
+                            index: 4;
+                            count: 9;
+                            current <=> root.current-tab;
                         }
-                    }
-                    Card {
-                        title: @tr("Pulizie automatiche");
-                        HorizontalBox {
-                            alignment: start;
-                            padding: 0;
-                            if !root.paused: Button {
-                                text: @tr("Pausa per 24 ore");
-                                enabled: root.connected && !root.working;
-                                clicked => { root.pause(24); }
-                            }
-                            if root.paused: Button {
-                                text: @tr("Riprendi");
-                                enabled: root.connected && !root.working;
-                                clicked => { root.resume(); }
-                            }
-                            Button {
-                                text: @tr("Aggiorna");
-                                enabled: !root.working;
-                                clicked => { root.refresh(); }
-                            }
+                        NavItem {
+                            text: @tr("Generale") + (root.dirty-general ? " •" : "");
+                            index: 5;
+                            count: 9;
+                            current <=> root.current-tab;
                         }
-                        if !root.is-admin: Hint { text: @tr("Mettere in pausa o riprendere richiede un amministratore: verrà chiesta la conferma di Windows (UAC)."); }
-                    }
-                }
+                        NavHeading { text: @tr("Strumenti"); }
+                        NavItem {
+                            text: @tr("Registro");
+                            index: 6;
+                            count: 9;
+                            current <=> root.current-tab;
+                        }
+                        NavItem {
+                            text: @tr("Storico");
+                            index: 7;
+                            count: 9;
+                            current <=> root.current-tab;
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        NavItem {
+                            text: @tr("Informazioni");
+                            index: 8;
+                            count: 9;
+                            current <=> root.current-tab;
+                        }
                 }
             }
-
-            // ------------------------------------------------ Livelli e categorie
-            Tab {
-                title: @tr("Livelli e categorie") + (root.dirty-levels ? " •" : "");
-                VerticalBox {
-                    HorizontalBox {
-                        padding: 0;
-                        alignment: start;
-                        Text {
-                            text: @tr("Livello");
-                            vertical-alignment: center;
-                        }
-                        ComboBox {
-                            accessible-label: @tr("Livello di pulizia");
-                            model: [@tr("Leggero"), @tr("Standard"), @tr("Profondo")];
-                            current-index <=> root.level;
-                            selected => { root.level-changed(self.current-index); }
-                        }
-                        Button {
-                            text: @tr("Usa solo il livello");
-                            clicked => { root.reset-providers(); }
-                        }
-                    }
-                    Hint {
-                        text: root.is-admin
-                            ? @tr("Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata).")
-                            : @tr("Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore.");
-                    }
-                    ListView {
-                        vertical-stretch: 1;
-                        for p[i] in root.providers: HorizontalLayout {
-                            padding: 4px;
-                            spacing: 10px;
-                            Switch {
-                                checked: p.enabled;
-                                enabled: !p.system || root.is-admin;
-                                accessible-label: p.name;
-                                toggled => { root.provider-toggled(i, self.checked); }
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    alignment: start;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                Text {
+                    text: [@tr("Panoramica"), @tr("Anteprima"), @tr("Livelli e categorie"), @tr("Pianificazione"), @tr("Cartelle personalizzate"), @tr("Generale"), @tr("Registro"), @tr("Storico"), @tr("Informazioni")][root.current-tab];
+                    font-size: 20px;
+                    font-weight: 600;
+                    accessible-role: none;
+                }
+                // Every page stays alive and only the current one is shown,
+                // as in a TabWidget: lists keep their scroll and selection.
+                Rectangle {
+                    vertical-stretch: 1;
+                    // The pages fill it, so their size limits would become
+                    // its own: the narrowest page would cap the others.
+                    max-width: 100000px;
+                    max-height: 100000px;
+                    // ------------------------------------------------ Panoramica
+                    Rectangle {
+                        visible: root.current-tab == 0;
+                        width: 100%;
+                        height: 100%;
+                        ScrollView {
+                            width: 100%;
+                            height: 100%;
+                            VerticalBox {
+                                alignment: start;
+                                padding: 0;
+                                Card {
+                                    title: @tr("Pulizia");
+                                    // The main action: how much can go, and the buttons.
                                     Text {
-                                        text: p.name;
-                                        font-weight: 600;
-                                        vertical-alignment: center;
+                                        text: root.reclaimable != "" ? root.reclaimable : @tr("Analizza per sapere quanto spazio puoi liberare.");
+                                        font-size: root.reclaimable != "" ? 20px : 14px;
+                                        font-weight: root.reclaimable != "" ? 600 : 400;
+                                        wrap: word-wrap;
                                     }
-                                    Tag { text: p.scope + " · " + p.level; }
-                                    if p.overridden: Tag {
-                                        text: @tr("Personalizzata");
-                                        strong: true;
+                                    if root.is-admin: CheckBox {
+                                        text: @tr("Tutti gli utenti e categorie di sistema");
+                                        checked <=> root.all-users;
                                     }
-                                    if p.system && !root.is-admin: Tag {
-                                        text: @tr("Richiede amministratore");
-                                        strong: true;
+                                    HorizontalBox {
+                                        alignment: start;
+                                        padding: 0;
+                                        Button {
+                                            text: @tr("Pulisci ora");
+                                            primary: true;
+                                            enabled: root.connected && !root.working && !root.busy;
+                                            clicked => { root.clean(); }
+                                        }
+                                        Button {
+                                            text: @tr("Analizza");
+                                            enabled: root.connected && !root.working;
+                                            clicked => { root.scan(); }
+                                        }
+                                        if root.busy && !root.running: Button {
+                                            text: root.is-admin ? @tr("Annulla la pulizia in corso") : @tr("Annulla la pulizia in corso (amministratore)");
+                                            enabled: root.connected;
+                                            clicked => { root.cancel-other(); }
+                                        }
                                     }
+                                    Hint {
+                                        text: root.is-admin
+                                            ? @tr("Sei amministratore: puoi pulire anche le categorie di sistema e i profili di tutti gli utenti.")
+                                            : @tr("Puoi pulire il tuo profilo. Le categorie di sistema e gli altri utenti richiedono un amministratore.");
+                                    }
+                                }
+                                Card {
+                                    title: @tr("Servizio");
+                                    FactList { facts: root.status-facts; }
+                                    Text { text: root.free-space; }
+                                    if root.disk-used >= 0: DiskBar {
+                                        used: root.disk-used;
+                                        low: root.disk-low;
+                                        accessible-label: root.free-space;
+                                    }
+                                    if !root.connected: Hint {
+                                        text: @tr("Il servizio OnlyClean non risponde. Le pulizie automatiche e quelle avviate da qui passano dal servizio: controlla che sia installato e avviato.");
+                                    }
+                                }
+                                Card {
+                                    title: @tr("Pulizie automatiche");
+                                    HorizontalBox {
+                                        alignment: start;
+                                        padding: 0;
+                                        if !root.paused: Button {
+                                            text: @tr("Pausa per 24 ore");
+                                            enabled: root.connected && !root.working;
+                                            clicked => { root.pause(24); }
+                                        }
+                                        if root.paused: Button {
+                                            text: @tr("Riprendi");
+                                            enabled: root.connected && !root.working;
+                                            clicked => { root.resume(); }
+                                        }
+                                        Button {
+                                            text: @tr("Aggiorna");
+                                            enabled: !root.working;
+                                            clicked => { root.refresh(); }
+                                        }
+                                    }
+                                    if !root.is-admin: Hint { text: @tr("Mettere in pausa o riprendere richiede un amministratore: verrà chiesta la conferma di Windows (UAC)."); }
+                                }
+                            }
+                        }
+                    }
+                    // ------------------------------------------------ Anteprima
+                    Rectangle {
+                        visible: root.current-tab == 1;
+                        width: 100%;
+                        height: 100%;
+                        VerticalBox {
+                            width: 100%;
+                            height: 100%;
+                            HorizontalBox {
+                                padding: 0;
+                                alignment: start;
+                                Button {
+                                    text: @tr("Analizza");
+                                    enabled: root.connected && !root.working;
+                                    clicked => { root.scan(); }
+                                }
+                                if root.clean-confirm: Button {
+                                    text: @tr("Conferma: pulisci ora");
+                                    primary: true;
+                                    enabled: root.connected && !root.working && !root.busy && root.preview-rows.length > 0;
+                                    clicked => {
+                                        root.clean-confirm = false;
+                                        root.clean();
+                                    }
+                                }
+                                if root.clean-confirm: Button {
+                                    text: @tr("Annulla");
+                                    clicked => { root.clean-confirm = false; }
                                 }
                                 Text {
-                                    text: p.description;
-                                    wrap: word-wrap;
-                                    color: Ink.secondary;
+                                    text: root.preview-summary;
+                                    vertical-alignment: center;
                                 }
                             }
-                        }
-                    }
-                    Switch {
-                        text: @tr("File in uso: eliminali al prossimo riavvio invece di saltarli");
-                        checked <=> root.locked-on-reboot;
-                        toggled => { root.schedule-edited(); }
-                    }
-                }
-            }
-
-            // ------------------------------------------------ Pianificazione
-            Tab {
-                title: @tr("Pianificazione") + (root.dirty-schedule ? " •" : "");
-                VerticalBox {
-                    alignment: start;
-                    Section { text: @tr("Quando pulire automaticamente"); }
-                    Switch {
-                        text: @tr("All'avvio di Windows (tutti gli utenti e categorie di sistema)");
-                        checked <=> root.on-boot;
-                        toggled => { root.schedule-edited(); }
-                    }
-                    Switch {
-                        text: @tr("All'accesso di ogni utente (solo il suo profilo)");
-                        checked <=> root.on-logon;
-                        toggled => { root.schedule-edited(); }
-                    }
-                    HorizontalBox {
-                        padding: 0;
-                        alignment: start;
-                        Switch {
-                            text: @tr("Ogni");
-                            checked <=> root.interval-on;
-                            toggled => { root.schedule-edited(); }
-                        }
-                        SpinBox {
-                            accessible-label: @tr("Intervallo in ore");
-                            minimum: 1;
-                            maximum: 720;
-                            enabled: root.interval-on;
-                            value <=> root.interval-hours;
-                            edited => { root.schedule-edited(); }
-                        }
-                        Text {
-                            text: @tr("ore");
-                            vertical-alignment: center;
-                        }
-                    }
-                    HorizontalBox {
-                        padding: 0;
-                        alignment: start;
-                        Switch {
-                            text: @tr("Quando lo spazio libero sul disco di sistema scende sotto il");
-                            checked <=> root.low-disk-on;
-                            toggled => { root.schedule-edited(); }
-                        }
-                        SpinBox {
-                            accessible-label: @tr("Soglia di spazio libero in percentuale");
-                            minimum: 1;
-                            maximum: 90;
-                            enabled: root.low-disk-on;
-                            value <=> root.low-disk-percent;
-                            edited => { root.schedule-edited(); }
-                        }
-                        Text {
-                            text: "%";
-                            vertical-alignment: center;
-                        }
-                    }
-                    Hint { text: @tr("Con poco spazio la pulizia parte al massimo ogni 6 ore."); }
-                }
-            }
-
-            // ------------------------------------------------ Cartelle personalizzate
-            Tab {
-                title: @tr("Cartelle personalizzate") + (root.dirty-rules ? " •" : "");
-                HorizontalBox {
-                    VerticalBox {
-                        width: 250px;
-                        padding: 0;
-                        EmptyState {
-                            vertical-stretch: 1;
-                            show: root.rules-items.length == 0;
-                            text: @tr("Nessuna regola: premi Nuova");
-                            StandardListView {
-                                width: 100%;
-                                height: 100%;
-                                model: root.rules-items;
-                                current-item <=> root.selected-rule;
-                                current-item-changed(i) => { root.select-rule(i); }
+                            if root.clean-confirm: Hint {
+                                text: @tr("Controlla cosa verrebbe pulito, poi premi \"Conferma: pulisci ora\". Fino ad allora non viene eliminato nulla.");
                             }
-                        }
-                        HorizontalBox {
-                            padding: 0;
-                            Button {
-                                text: @tr("Nuova");
-                                clicked => { root.new-rule(); }
+                            EmptyState {
+                                vertical-stretch: 2;
+                                show: root.preview-rows.length == 0;
+                                text: @tr("Premi Analizza per vedere cosa verrebbe pulito");
+                                // "Deleted" only after a clean: a scan deletes nothing.
+                                StandardTableView {
+                                    width: 100%;
+                                    height: 100%;
+                                    columns: root.preview-cleaned ? [
+                                        { title: @tr("Categoria"), min-width: 260px },
+                                        { title: @tr("File") },
+                                        { title: @tr("Dimensione") },
+                                        { title: @tr("Eliminati") },
+                                        { title: @tr("In uso") },
+                                        { title: @tr("Errori") },
+                                    ] : [
+                                        { title: @tr("Categoria"), min-width: 260px },
+                                        { title: @tr("File") },
+                                        { title: @tr("Dimensione") },
+                                        { title: @tr("In uso") },
+                                        { title: @tr("Errori") },
+                                    ];
+                                    rows: root.preview-rows;
+                                    current-row <=> root.preview-selected;
+                                    current-row-changed(r) => {
+                                        root.select-category(r);
+                                    }
+                                    sort-ascending(c) => { root.preview-sort(c, true); }
+                                    sort-descending(c) => { root.preview-sort(c, false); }
+                                }
                             }
-                            Button {
-                                text: @tr("Rimuovi regola");
-                                enabled: root.selected-rule >= 0;
-                                clicked => { root.delete-rule(); }
+                            Text { text: @tr("File più grandi della categoria selezionata"); }
+                            EmptyState {
+                                vertical-stretch: 1;
+                                show: root.largest-files.length == 0 && root.preview-rows.length > 0;
+                                text: root.preview-selected < 0
+                                    ? @tr("Seleziona una categoria per vedere i suoi file più grandi")
+                                    : @tr("Nessun file in questa categoria");
+                                StandardListView {
+                                    width: 100%;
+                                    height: 100%;
+                                    model: root.largest-files;
+                                }
                             }
+                            for n in root.preview-notes: Hint { text: n; }
                         }
                     }
-                    ScrollView {
-                        horizontal-stretch: 1;
+                    // ------------------------------------------------ Livelli e categorie
+                    Rectangle {
+                        visible: root.current-tab == 2;
+                        width: 100%;
+                        height: 100%;
                         VerticalBox {
-                            alignment: start;
-                            Card {
-                                title: @tr("Regola");
-                                Text { text: @tr("Nome"); }
-                                LineEdit {
-                                    accessible-label: @tr("Nome");
-                                    text <=> root.edit-name;
+                            width: 100%;
+                            height: 100%;
+                            HorizontalBox {
+                                padding: 0;
+                                alignment: start;
+                                Text {
+                                    text: @tr("Livello");
+                                    vertical-alignment: center;
                                 }
-                                Text { text: @tr("Cartella (ammessi %VAR% e segmenti *)"); }
+                                ComboBox {
+                                    accessible-label: @tr("Livello di pulizia");
+                                    model: [@tr("Leggero"), @tr("Standard"), @tr("Profondo")];
+                                    current-index <=> root.level;
+                                    selected => { root.level-changed(self.current-index); }
+                                }
+                                Button {
+                                    text: @tr("Usa solo il livello");
+                                    clicked => { root.reset-providers(); }
+                                }
+                            }
+                            Hint {
+                                text: root.is-admin
+                                    ? @tr("Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata).")
+                                    : @tr("Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore.");
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for p[i] in root.providers: HorizontalLayout {
+                                    padding: 4px;
+                                    spacing: 10px;
+                                    Switch {
+                                        checked: p.enabled;
+                                        enabled: !p.system || root.is-admin;
+                                        accessible-label: p.name;
+                                        toggled => { root.provider-toggled(i, self.checked); }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            alignment: start;
+                                            Text {
+                                                text: p.name;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                            }
+                                            Tag { text: p.scope + " · " + p.level; }
+                                            if p.overridden: Tag {
+                                                text: @tr("Personalizzata");
+                                                strong: true;
+                                            }
+                                            if p.system && !root.is-admin: Tag {
+                                                text: @tr("Richiede amministratore");
+                                                strong: true;
+                                            }
+                                        }
+                                        Text {
+                                            text: p.description;
+                                            wrap: word-wrap;
+                                            color: Ink.secondary;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // ------------------------------------------------ Pianificazione
+                    Rectangle {
+                        visible: root.current-tab == 3;
+                        width: 100%;
+                        height: 100%;
+                        VerticalBox {
+                            width: 100%;
+                            height: 100%;
+                            alignment: start;
+                            Section { text: @tr("Quando pulire automaticamente"); }
+                            Switch {
+                                text: @tr("All'avvio di Windows (tutti gli utenti e categorie di sistema)");
+                                checked <=> root.on-boot;
+                                toggled => { root.schedule-edited(); }
+                            }
+                            Switch {
+                                text: @tr("All'accesso di ogni utente (solo il suo profilo)");
+                                checked <=> root.on-logon;
+                                toggled => { root.schedule-edited(); }
+                            }
+                            HorizontalBox {
+                                padding: 0;
+                                alignment: start;
+                                Switch {
+                                    text: @tr("Ogni");
+                                    checked <=> root.interval-on;
+                                    toggled => { root.schedule-edited(); }
+                                }
+                                SpinBox {
+                                    accessible-label: @tr("Intervallo in ore");
+                                    minimum: 1;
+                                    maximum: 720;
+                                    enabled: root.interval-on;
+                                    value <=> root.interval-hours;
+                                    edited => { root.schedule-edited(); }
+                                }
+                                Text {
+                                    text: @tr("ore");
+                                    vertical-alignment: center;
+                                }
+                            }
+                            HorizontalBox {
+                                padding: 0;
+                                alignment: start;
+                                Switch {
+                                    text: @tr("Quando lo spazio libero sul disco di sistema scende sotto il");
+                                    checked <=> root.low-disk-on;
+                                    toggled => { root.schedule-edited(); }
+                                }
+                                SpinBox {
+                                    accessible-label: @tr("Soglia di spazio libero in percentuale");
+                                    minimum: 1;
+                                    maximum: 90;
+                                    enabled: root.low-disk-on;
+                                    value <=> root.low-disk-percent;
+                                    edited => { root.schedule-edited(); }
+                                }
+                                Text {
+                                    text: "%";
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Hint { text: @tr("Con poco spazio la pulizia parte al massimo ogni 6 ore."); }
+                        }
+                    }
+                    // ------------------------------------------------ Cartelle personalizzate
+                    Rectangle {
+                        visible: root.current-tab == 4;
+                        width: 100%;
+                        height: 100%;
+                        HorizontalBox {
+                            width: 100%;
+                            height: 100%;
+                            VerticalBox {
+                                width: 250px;
+                                padding: 0;
+                                EmptyState {
+                                    vertical-stretch: 1;
+                                    show: root.rules-items.length == 0;
+                                    text: @tr("Nessuna regola: premi Nuova");
+                                    StandardListView {
+                                        width: 100%;
+                                        height: 100%;
+                                        model: root.rules-items;
+                                        current-item <=> root.selected-rule;
+                                        current-item-changed(i) => { root.select-rule(i); }
+                                    }
+                                }
                                 HorizontalBox {
                                     padding: 0;
-                                    LineEdit {
-                                        horizontal-stretch: 1;
-                                        accessible-label: @tr("Cartella");
-                                        text <=> root.edit-path;
-                                        placeholder-text: "%USERPROFILE%\\Downloads";
-                                        edited(t) => { root.path-edited(t); }
+                                    Button {
+                                        text: @tr("Nuova");
+                                        clicked => { root.new-rule(); }
                                     }
                                     Button {
-                                        text: @tr("Sfoglia...");
-                                        clicked => { root.browse-folder(); }
-                                    }
-                                }
-                                if root.edit-path-note != "": Hint { text: root.edit-path-note; }
-                            }
-                            Card {
-                                title: @tr("Quali file");
-                                Text { text: @tr("Includi (modelli separati da virgola, vuoto = tutti)"); }
-                                LineEdit {
-                                    accessible-label: @tr("Includi");
-                                    text <=> root.edit-include;
-                                    placeholder-text: "*.zip, *.msi";
-                                }
-                                Text { text: @tr("Escludi"); }
-                                LineEdit {
-                                    accessible-label: @tr("Escludi");
-                                    text <=> root.edit-exclude;
-                                }
-                                HorizontalBox {
-                                    padding: 0;
-                                    VerticalLayout {
-                                        Text { text: @tr("Età minima (giorni)"); }
-                                        SpinBox {
-                                            accessible-label: @tr("Età minima in giorni");
-                                            minimum: 0;
-                                            maximum: 3650;
-                                            value <=> root.edit-min-age-days;
-                                        }
-                                    }
-                                    VerticalLayout {
-                                        Text { text: @tr("Dimensione minima (KB)"); }
-                                        SpinBox {
-                                            accessible-label: @tr("Dimensione minima in KB");
-                                            minimum: 0;
-                                            maximum: 100000000;
-                                            value <=> root.edit-min-size-kb;
-                                        }
+                                        text: @tr("Rimuovi regola");
+                                        enabled: root.selected-rule >= 0;
+                                        clicked => { root.delete-rule(); }
                                     }
                                 }
                             }
-                            Card {
-                                title: @tr("Cosa fare");
-                                Text { text: @tr("Azione"); }
-                                ComboBox {
-                                    accessible-label: @tr("Azione");
-                                    model: [@tr("Elimina"), @tr("Sposta nel cestino"), @tr("Solo elenco (non tocca i file)")];
-                                    current-index <=> root.edit-action;
+                            ScrollView {
+                                horizontal-stretch: 1;
+                                VerticalBox {
+                                    alignment: start;
+                                    Card {
+                                        title: @tr("Regola");
+                                        Text { text: @tr("Nome"); }
+                                        LineEdit {
+                                            accessible-label: @tr("Nome");
+                                            text <=> root.edit-name;
+                                        }
+                                        Text { text: @tr("Cartella (ammessi %VAR% e segmenti *)"); }
+                                        HorizontalBox {
+                                            padding: 0;
+                                            LineEdit {
+                                                horizontal-stretch: 1;
+                                                accessible-label: @tr("Cartella");
+                                                text <=> root.edit-path;
+                                                placeholder-text: "%USERPROFILE%\\Downloads";
+                                                edited(t) => { root.path-edited(t); }
+                                            }
+                                            Button {
+                                                text: @tr("Sfoglia...");
+                                                clicked => { root.browse-folder(); }
+                                            }
+                                        }
+                                        if root.edit-path-note != "": Hint { text: root.edit-path-note; }
+                                    }
+                                    Card {
+                                        title: @tr("Quali file");
+                                        Text { text: @tr("Includi (modelli separati da virgola, vuoto = tutti)"); }
+                                        LineEdit {
+                                            accessible-label: @tr("Includi");
+                                            text <=> root.edit-include;
+                                            placeholder-text: "*.zip, *.msi";
+                                        }
+                                        Text { text: @tr("Escludi"); }
+                                        LineEdit {
+                                            accessible-label: @tr("Escludi");
+                                            text <=> root.edit-exclude;
+                                        }
+                                        HorizontalBox {
+                                            padding: 0;
+                                            VerticalLayout {
+                                                Text { text: @tr("Età minima (giorni)"); }
+                                                SpinBox {
+                                                    accessible-label: @tr("Età minima in giorni");
+                                                    minimum: 0;
+                                                    maximum: 3650;
+                                                    value <=> root.edit-min-age-days;
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                Text { text: @tr("Dimensione minima (KB)"); }
+                                                SpinBox {
+                                                    accessible-label: @tr("Dimensione minima in KB");
+                                                    minimum: 0;
+                                                    maximum: 100000000;
+                                                    value <=> root.edit-min-size-kb;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Card {
+                                        title: @tr("Cosa fare");
+                                        Text { text: @tr("Azione"); }
+                                        ComboBox {
+                                            accessible-label: @tr("Azione");
+                                            model: [@tr("Elimina"), @tr("Sposta nel cestino"), @tr("Solo elenco (non tocca i file)")];
+                                            current-index <=> root.edit-action;
+                                        }
+                                        if root.edit-action == 1: Hint {
+                                            text: @tr("Le pulizie del servizio (automatiche e \"Pulisci ora\") non spostano nel cestino: elencano i file e li lasciano dove sono. Il cestino funziona solo con \"onlyclean clean\" da un prompt senza privilegi. Per liberare spazio scegli \"Elimina\".");
+                                        }
+                                        CheckBox {
+                                            text: @tr("Attiva");
+                                            checked <=> root.edit-enabled;
+                                        }
+                                        CheckBox {
+                                            text: @tr("Anche le sottocartelle");
+                                            checked <=> root.edit-recursive;
+                                        }
+                                        CheckBox {
+                                            text: @tr("Rimuovi le sottocartelle rimaste vuote");
+                                            checked <=> root.edit-remove-empty-dirs;
+                                        }
+                                        CheckBox {
+                                            text: @tr("Percorso fisso: anche gli utenti standard possono pulirla");
+                                            enabled: root.edit-is-system;
+                                            checked <=> root.edit-allow-users;
+                                        }
+                                    }
+                                    HorizontalBox {
+                                        padding: 0;
+                                        alignment: start;
+                                        Button {
+                                            text: root.selected-rule >= 0 ? @tr("Aggiorna regola") : @tr("Aggiungi regola");
+                                            primary: true;
+                                            clicked => { root.apply-rule(); }
+                                        }
+                                        Button {
+                                            text: @tr("Prova regola");
+                                            enabled: !root.working;
+                                            clicked => { root.test-rule(); }
+                                        }
+                                    }
+                                    Hint { text: @tr("La prova elenca i file che corrispondono, con i tuoi permessi e senza eliminare nulla. Le regole valgono dopo \"Salva impostazioni\"."); }
+                                    Text {
+                                        text: root.rule-test-result;
+                                        wrap: word-wrap;
+                                    }
+                                    StandardListView {
+                                        height: 140px;
+                                        model: root.rule-test-files;
+                                    }
                                 }
-                                if root.edit-action == 1: Hint {
-                                    text: @tr("Le pulizie del servizio (automatiche e \"Pulisci ora\") non spostano nel cestino: elencano i file e li lasciano dove sono. Il cestino funziona solo con \"onlyclean clean\" da un prompt senza privilegi. Per liberare spazio scegli \"Elimina\".");
+                            }
+                        }
+                    }
+                    // ------------------------------------------------ Generale
+                    Rectangle {
+                        visible: root.current-tab == 5;
+                        width: 100%;
+                        height: 100%;
+                        VerticalBox {
+                            width: 100%;
+                            height: 100%;
+                            alignment: start;
+                            Section { text: @tr("Lingua"); }
+                            ComboBox {
+                                accessible-label: @tr("Lingua");
+                                width: 260px;
+                                model: [@tr("Automatica (come Windows)"), "Italiano", "English"];
+                                current-index <=> root.language;
+                                selected => { root.language-changed(self.current-index); }
+                            }
+                            Hint { text: @tr("Vale subito e solo per il tuo account: non serve \"Salva impostazioni\"."); }
+                            Section { text: @tr("File in uso"); }
+                            Switch {
+                                text: @tr("File in uso: eliminali al prossimo riavvio invece di saltarli");
+                                checked <=> root.locked-on-reboot;
+                                toggled => { root.schedule-edited(); }
+                            }
+                            Hint { text: @tr("Vale per tutte le pulizie, dopo \"Salva impostazioni\"."); }
+                        }
+                    }
+                    // ------------------------------------------------ Registro
+                    Rectangle {
+                        visible: root.current-tab == 6;
+                        width: 100%;
+                        height: 100%;
+                        VerticalBox {
+                            width: 100%;
+                            height: 100%;
+                            Hint {
+                                text: @tr("Solo a richiesta: voci lasciate da programmi disinstallati, collegamenti a programmi che non esistono più e cronologia dei file recenti. Prima di ogni modifica viene salvato un backup .reg, ripristinabile da qui. Le voci HKLM richiedono un amministratore (UAC).");
+                            }
+                            HorizontalBox {
+                                padding: 0;
+                                alignment: start;
+                                Button {
+                                    text: @tr("Analizza il registro");
+                                    enabled: !root.working;
+                                    clicked => { root.reg-scan(); }
                                 }
-                                CheckBox {
-                                    text: @tr("Attiva");
-                                    checked <=> root.edit-enabled;
+                                Button {
+                                    text: @tr("Seleziona tutto");
+                                    enabled: root.reg-rows.length > 0 && !root.reg-confirm;
+                                    clicked => { root.reg-select-all(true); }
                                 }
-                                CheckBox {
-                                    text: @tr("Anche le sottocartelle");
-                                    checked <=> root.edit-recursive;
+                                Button {
+                                    text: @tr("Deseleziona tutto");
+                                    enabled: root.reg-selected-count > 0 && !root.reg-confirm;
+                                    clicked => { root.reg-select-all(false); }
                                 }
-                                CheckBox {
-                                    text: @tr("Rimuovi le sottocartelle rimaste vuote");
-                                    checked <=> root.edit-remove-empty-dirs;
+                                if root.reg-scanning: Spinner {
+                                    indeterminate: true;
+                                    width: 20px;
+                                    height: 20px;
+                                    y: (parent.height - self.height) / 2;
                                 }
-                                CheckBox {
-                                    text: @tr("Percorso fisso: anche gli utenti standard possono pulirla");
-                                    enabled: root.edit-is-system;
-                                    checked <=> root.edit-allow-users;
+                                Text {
+                                    text: root.reg-summary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            EmptyState {
+                                vertical-stretch: 2;
+                                // Before the first scan only: afterwards the summary
+                                // next to the buttons says what was found.
+                                show: root.reg-rows.length == 0 && root.reg-summary == "";
+                                text: @tr("Premi \"Analizza il registro\"");
+                                ListView {
+                                    width: 100%;
+                                    height: 100%;
+                                    for r[i] in root.reg-rows: HorizontalLayout {
+                                        padding: 4px;
+                                        spacing: 10px;
+                                        CheckBox {
+                                            checked: r.selected;
+                                            enabled: !root.reg-confirm;
+                                            accessible-label: r.name;
+                                            toggled => { root.reg-toggled(i, self.checked); }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            Text {
+                                                text: r.name + "   (" + r.title + ")";
+                                                font-weight: 600;
+                                            }
+                                            Text {
+                                                text: r.reason;
+                                                wrap: word-wrap;
+                                                color: Ink.secondary;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalBox {
+                                padding: 0;
+                                alignment: start;
+                                if !root.reg-confirm: Button {
+                                    text: @tr("Rimuovi le voci selezionate");
+                                    enabled: root.reg-selected-count > 0 && !root.working;
+                                    clicked => { root.reg-clean(); }
+                                }
+                                if root.reg-confirm: Button {
+                                    text: @tr("Conferma: backup e rimozione di {} voci", root.reg-selected-count);
+                                    primary: true;
+                                    enabled: !root.working;
+                                    clicked => { root.reg-clean(); }
+                                }
+                                if root.reg-confirm: Button {
+                                    text: @tr("Annulla");
+                                    clicked => { root.reg-confirm-cancel(); }
+                                }
+                            }
+                            Text { text: @tr("Backup (dal più recente)"); }
+                            StandardListView {
+                                vertical-stretch: 1;
+                                model: root.reg-backups;
+                                current-item <=> root.reg-backup-selected;
+                            }
+                            HorizontalBox {
+                                padding: 0;
+                                alignment: start;
+                                Button {
+                                    text: @tr("Ripristina il backup selezionato");
+                                    enabled: root.reg-backup-selected >= 0 && !root.working;
+                                    clicked => { root.reg-restore(root.reg-backup-selected); }
+                                }
+                            }
+                        }
+                    }
+                    // ------------------------------------------------ Storico
+                    Rectangle {
+                        visible: root.current-tab == 7;
+                        width: 100%;
+                        height: 100%;
+                        VerticalBox {
+                            width: 100%;
+                            height: 100%;
+                            EmptyState {
+                                vertical-stretch: 1;
+                                show: root.history-rows.length == 0;
+                                text: @tr("Nessuna pulizia ancora registrata");
+                                StandardTableView {
+                                    width: 100%;
+                                    height: 100%;
+                                    columns: [
+                                        { title: @tr("Quando"), min-width: 140px },
+                                        { title: @tr("Motivo"), min-width: 130px },
+                                        { title: @tr("Per"), min-width: 160px },
+                                        { title: @tr("Liberati") },
+                                        { title: @tr("File") },
+                                        { title: @tr("Errori") },
+                                    ];
+                                    rows: root.history-rows;
+                                    sort-ascending(c) => { root.history-sort(c, true); }
+                                    sort-descending(c) => { root.history-sort(c, false); }
                                 }
                             }
                             HorizontalBox {
                                 padding: 0;
                                 alignment: start;
                                 Button {
-                                    text: root.selected-rule >= 0 ? @tr("Aggiorna regola") : @tr("Aggiungi regola");
-                                    primary: true;
-                                    clicked => { root.apply-rule(); }
-                                }
-                                Button {
-                                    text: @tr("Prova regola");
+                                    text: @tr("Aggiorna");
                                     enabled: !root.working;
-                                    clicked => { root.test-rule(); }
-                                }
-                            }
-                            Hint { text: @tr("La prova elenca i file che corrispondono, con i tuoi permessi e senza eliminare nulla. Le regole valgono dopo \"Salva impostazioni\"."); }
-                            Text {
-                                text: root.rule-test-result;
-                                wrap: word-wrap;
-                            }
-                            StandardListView {
-                                height: 140px;
-                                model: root.rule-test-files;
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ------------------------------------------------ Anteprima
-            Tab {
-                title: @tr("Anteprima");
-                VerticalBox {
-                    HorizontalBox {
-                        padding: 0;
-                        alignment: start;
-                        Button {
-                            text: @tr("Analizza");
-                            enabled: root.connected && !root.working;
-                            clicked => { root.scan(); }
-                        }
-                        if root.clean-confirm: Button {
-                            text: @tr("Conferma: pulisci ora");
-                            primary: true;
-                            enabled: root.connected && !root.working && !root.busy && root.preview-rows.length > 0;
-                            clicked => {
-                                root.clean-confirm = false;
-                                root.clean();
-                            }
-                        }
-                        if root.clean-confirm: Button {
-                            text: @tr("Annulla");
-                            clicked => { root.clean-confirm = false; }
-                        }
-                        Text {
-                            text: root.preview-summary;
-                            vertical-alignment: center;
-                        }
-                    }
-                    if root.clean-confirm: Hint {
-                        text: @tr("Controlla cosa verrebbe pulito, poi premi \"Conferma: pulisci ora\". Fino ad allora non viene eliminato nulla.");
-                    }
-                    EmptyState {
-                        vertical-stretch: 2;
-                        show: root.preview-rows.length == 0;
-                        text: @tr("Premi Analizza per vedere cosa verrebbe pulito");
-                        // "Deleted" only after a clean: a scan deletes nothing.
-                        StandardTableView {
-                            width: 100%;
-                            height: 100%;
-                            columns: root.preview-cleaned ? [
-                                { title: @tr("Categoria"), min-width: 260px },
-                                { title: @tr("File") },
-                                { title: @tr("Dimensione") },
-                                { title: @tr("Eliminati") },
-                                { title: @tr("In uso") },
-                                { title: @tr("Errori") },
-                            ] : [
-                                { title: @tr("Categoria"), min-width: 260px },
-                                { title: @tr("File") },
-                                { title: @tr("Dimensione") },
-                                { title: @tr("In uso") },
-                                { title: @tr("Errori") },
-                            ];
-                            rows: root.preview-rows;
-                            current-row <=> root.preview-selected;
-                            current-row-changed(r) => {
-                                root.select-category(r);
-                            }
-                            sort-ascending(c) => { root.preview-sort(c, true); }
-                            sort-descending(c) => { root.preview-sort(c, false); }
-                        }
-                    }
-                    Text { text: @tr("File più grandi della categoria selezionata"); }
-                    EmptyState {
-                        vertical-stretch: 1;
-                        show: root.largest-files.length == 0 && root.preview-rows.length > 0;
-                        text: root.preview-selected < 0
-                            ? @tr("Seleziona una categoria per vedere i suoi file più grandi")
-                            : @tr("Nessun file in questa categoria");
-                        StandardListView {
-                            width: 100%;
-                            height: 100%;
-                            model: root.largest-files;
-                        }
-                    }
-                    for n in root.preview-notes: Hint { text: n; }
-                }
-            }
-
-            // ------------------------------------------------ Storico
-            Tab {
-                title: @tr("Storico");
-                VerticalBox {
-                    EmptyState {
-                        vertical-stretch: 1;
-                        show: root.history-rows.length == 0;
-                        text: @tr("Nessuna pulizia ancora registrata");
-                        StandardTableView {
-                            width: 100%;
-                            height: 100%;
-                            columns: [
-                                { title: @tr("Quando"), min-width: 140px },
-                                { title: @tr("Motivo"), min-width: 130px },
-                                { title: @tr("Per"), min-width: 160px },
-                                { title: @tr("Liberati") },
-                                { title: @tr("File") },
-                                { title: @tr("Errori") },
-                            ];
-                            rows: root.history-rows;
-                            sort-ascending(c) => { root.history-sort(c, true); }
-                            sort-descending(c) => { root.history-sort(c, false); }
-                        }
-                    }
-                    HorizontalBox {
-                        padding: 0;
-                        alignment: start;
-                        Button {
-                            text: @tr("Aggiorna");
-                            enabled: !root.working;
-                            clicked => { root.refresh(); }
-                        }
-                    }
-                }
-            }
-
-            // ------------------------------------------------ Registro
-            Tab {
-                title: @tr("Registro");
-                VerticalBox {
-                    Hint {
-                        text: @tr("Solo a richiesta: voci lasciate da programmi disinstallati, collegamenti a programmi che non esistono più e cronologia dei file recenti. Prima di ogni modifica viene salvato un backup .reg, ripristinabile da qui. Le voci HKLM richiedono un amministratore (UAC).");
-                    }
-                    HorizontalBox {
-                        padding: 0;
-                        alignment: start;
-                        Button {
-                            text: @tr("Analizza il registro");
-                            enabled: !root.working;
-                            clicked => { root.reg-scan(); }
-                        }
-                        Button {
-                            text: @tr("Seleziona tutto");
-                            enabled: root.reg-rows.length > 0 && !root.reg-confirm;
-                            clicked => { root.reg-select-all(true); }
-                        }
-                        Button {
-                            text: @tr("Deseleziona tutto");
-                            enabled: root.reg-selected-count > 0 && !root.reg-confirm;
-                            clicked => { root.reg-select-all(false); }
-                        }
-                        if root.reg-scanning: Spinner {
-                            indeterminate: true;
-                            width: 20px;
-                            height: 20px;
-                            y: (parent.height - self.height) / 2;
-                        }
-                        Text {
-                            text: root.reg-summary;
-                            vertical-alignment: center;
-                        }
-                    }
-                    EmptyState {
-                        vertical-stretch: 2;
-                        // Before the first scan only: afterwards the summary
-                        // next to the buttons says what was found.
-                        show: root.reg-rows.length == 0 && root.reg-summary == "";
-                        text: @tr("Premi \"Analizza il registro\"");
-                        ListView {
-                            width: 100%;
-                            height: 100%;
-                            for r[i] in root.reg-rows: HorizontalLayout {
-                                padding: 4px;
-                                spacing: 10px;
-                                CheckBox {
-                                    checked: r.selected;
-                                    enabled: !root.reg-confirm;
-                                    accessible-label: r.name;
-                                    toggled => { root.reg-toggled(i, self.checked); }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    Text {
-                                        text: r.name + "   (" + r.title + ")";
-                                        font-weight: 600;
-                                    }
-                                    Text {
-                                        text: r.reason;
-                                        wrap: word-wrap;
-                                        color: Ink.secondary;
-                                    }
+                                    clicked => { root.refresh(); }
                                 }
                             }
                         }
                     }
-                    HorizontalBox {
-                        padding: 0;
-                        alignment: start;
-                        if !root.reg-confirm: Button {
-                            text: @tr("Rimuovi le voci selezionate");
-                            enabled: root.reg-selected-count > 0 && !root.working;
-                            clicked => { root.reg-clean(); }
+                    // ------------------------------------------------ Informazioni
+                    Rectangle {
+                        visible: root.current-tab == 8;
+                        width: 100%;
+                        height: 100%;
+                        VerticalBox {
+                            width: 100%;
+                            height: 100%;
+                            alignment: start;
+                            Section { text: "OnlyClean " + root.version; }
+                            Text { text: @tr("Pulizia di file temporanei e cache di Windows."); }
+                            Text { text: @tr("Licenza MIT. Copyright (c) 2026 Danny Perondi."); }
+                            Text { text: @tr("Interfaccia realizzata con Slint (licenza royalty-free):"); }
+                            AboutSlint {
+                                max-height: 220px;
+                            }
                         }
-                        if root.reg-confirm: Button {
-                            text: @tr("Conferma: backup e rimozione di {} voci", root.reg-selected-count);
-                            primary: true;
-                            enabled: !root.working;
-                            clicked => { root.reg-clean(); }
-                        }
-                        if root.reg-confirm: Button {
-                            text: @tr("Annulla");
-                            clicked => { root.reg-confirm-cancel(); }
-                        }
-                    }
-                    Text { text: @tr("Backup (dal più recente)"); }
-                    StandardListView {
-                        vertical-stretch: 1;
-                        model: root.reg-backups;
-                        current-item <=> root.reg-backup-selected;
-                    }
-                    HorizontalBox {
-                        padding: 0;
-                        alignment: start;
-                        Button {
-                            text: @tr("Ripristina il backup selezionato");
-                            enabled: root.reg-backup-selected >= 0 && !root.working;
-                            clicked => { root.reg-restore(root.reg-backup-selected); }
-                        }
-                    }
-                }
-            }
-
-            // ------------------------------------------------ Informazioni
-            Tab {
-                title: @tr("Informazioni");
-                VerticalBox {
-                    alignment: start;
-                    Section { text: "OnlyClean " + root.version; }
-                    HorizontalBox {
-                        padding: 0;
-                        alignment: start;
-                        Text {
-                            text: @tr("Lingua");
-                            vertical-alignment: center;
-                        }
-                        ComboBox {
-                            accessible-label: @tr("Lingua");
-                            model: [@tr("Automatica (come Windows)"), "Italiano", "English"];
-                            current-index <=> root.language;
-                            selected => { root.language-changed(self.current-index); }
-                        }
-                    }
-                    Text { text: @tr("Pulizia di file temporanei e cache di Windows."); }
-                    Text { text: @tr("Licenza MIT. Copyright (c) 2026 Danny Perondi."); }
-                    Text { text: @tr("Interfaccia realizzata con Slint (licenza royalty-free):"); }
-                    AboutSlint {
-                        max-height: 220px;
                     }
                 }
             }

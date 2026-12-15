@@ -367,3 +367,27 @@ msgstr "Which files"
 
 msgid "Cosa fare"
 msgstr "What to do"
+
+msgid "Home"
+msgstr "Home"
+
+msgid "Impostazioni"
+msgstr "Settings"
+
+msgid "Strumenti"
+msgstr "Tools"
+
+msgid "Generale"
+msgstr "General"
+
+msgid "Analizza per sapere quanto spazio puoi liberare."
+msgstr "Scan to find out how much space you can free."
+
+msgid "Vale subito e solo per il tuo account: non serve \"Salva impostazioni\"."
+msgstr "Applies at once and only to your account: no need to \"Save settings\"."
+
+msgid "File in uso"
+msgstr "Files in use"
+
+msgid "Vale per tutte le pulizie, dopo \"Salva impostazioni\"."
+msgstr "Applies to every clean, after \"Save settings\"."

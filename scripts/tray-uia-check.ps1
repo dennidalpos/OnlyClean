@@ -5,7 +5,8 @@
 .DESCRIPTION
     Starts a debug console service on the OnlyCleanDev pipe (throwaway data
     folder, automatic triggers off) and a debug tray, then:
-      - selects every tab through SelectionItemPattern and checks it is selected;
+      - selects every page of the navigation pane (UIA tab items) through
+        SelectionItemPattern and checks it is selected;
       - on the Overview, reads the used share of the disk bar (its UIA value,
         such as "33%"), presses Scan and waits for
         "About ... can be freed (last scan)";
@@ -31,7 +32,7 @@ param(
 
 $expected = if ($Language -eq 'en') {
     @{
-        Tabs = 'Overview', 'Levels and categories', 'Schedule', 'Custom folders', 'Preview', 'History', 'Registry', 'About'
+        Tabs = 'Overview', 'Preview', 'Levels and categories', 'Schedule', 'Custom folders', 'General', 'Registry', 'History', 'About'
         Freed = '^About .+ can be freed \(last scan\)$'
         Deleted = 'Deleted'
         Size = 'Size'
@@ -42,7 +43,7 @@ $expected = if ($Language -eq 'en') {
     }
 } else {
     @{
-        Tabs = 'Panoramica', 'Livelli e categorie', 'Pianificazione', 'Cartelle personalizzate', 'Anteprima', 'Storico', 'Registro', 'Informazioni'
+        Tabs = 'Panoramica', 'Anteprima', 'Livelli e categorie', 'Pianificazione', 'Cartelle personalizzate', 'Generale', 'Registro', 'Storico', 'Informazioni'
         Freed = '^Recuperabili circa .+ \(ultima analisi\)$'
         Deleted = 'Eliminati'
         Size = 'Dimensione'
@@ -92,7 +93,7 @@ try {
     # Preview after a scan: no "Deleted" column, the largest category is
     # selected so its files show without a click.
     try {
-        Select-TrayTab $session $expected.Tabs[4]
+        Select-TrayTab $session $expected.Tabs[1]
         Start-Sleep -Milliseconds 500
         $texts = @(Get-TrayText $session)
         Write-Check 'preview: column headers readable' ($texts -contains $expected.Size)
@@ -105,15 +106,15 @@ try {
     # Unsaved settings: a • on the changed tab, then closing the window asks
     # first. Only "Discard" is pressed: nothing is saved.
     try {
-        Select-TrayTab $session $expected.Tabs[2]
+        Select-TrayTab $session $expected.Tabs[3]
         # A switch: found by name, whatever control type UIA gives it.
         $box = $session.Window.FindAll($script:Tree::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
             Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -eq $expected.EveryBox } | Select-Object -First 1
-        if (-not $box) { throw "no '$($expected.EveryBox)' box on $($expected.Tabs[2])" }
+        if (-not $box) { throw "no '$($expected.EveryBox)' box on $($expected.Tabs[3])" }
         $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
         Start-Sleep -Milliseconds 600
         $names = @(Get-TrayTabs $session | ForEach-Object { $_.Current.Name })
-        Write-Check 'unsaved: • on the changed tab' ($names -contains "$($expected.Tabs[2]) •") "[$($names -join ', ')]"
+        Write-Check 'unsaved: • on the changed tab' ($names -contains "$($expected.Tabs[3]) •") "[$($names -join ', ')]"
 
         $session.Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
         Wait-TrayText $session "^$([regex]::Escape($expected.Unsaved))$" -TimeoutSeconds 10 | Out-Null

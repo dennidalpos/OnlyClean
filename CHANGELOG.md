@@ -8,6 +8,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 ## Unreleased
 
+- Tray: the eight tabs are replaced by a pane on the left, as in Windows Settings, with the pages in groups: **Home** (Overview, Preview), **Settings** (Levels and categories, Schedule, Custom folders, General), **Tools** (Registry, History) and **About**. The **Overview** starts with the cleaning: the space the last scan found in large type, or a hint to scan, with **Clean now** and **Scan**. A new **General** page holds the **Language** (moved from About) and **Files in use** (moved from Levels and categories).
 - Tray, accessibility: secondary text (hints, descriptions, labels, empty lists) uses the Windows 11 secondary text colour, readable at 4.5:1 or more in light and dark mode. Screen readers name each registry entry's check box, and the labels of the Overview facts widen for longer translations instead of being cut.
 - Tray: the **Overview** and the rule editor of **Custom folders** are split into framed groups (Service, Cleaning, Automatic cleans; Rule, Which files, What to do). The progress bar moves on its own while a scan is still counting, and a spinner shows while the registry is scanned.
 - Tray: a click on a column header sorts **Preview** and **History**, a second click reverses the order. Sizes, file counts and dates sort by their value, not by their text (10 MB comes after 9 KB), and in Preview the selected category stays selected.
