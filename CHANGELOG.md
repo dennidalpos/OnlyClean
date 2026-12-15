@@ -6,6 +6,8 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 (Get-FileHash .\OnlyClean-<version>-x64.msi -Algorithm SHA256).Hash
 ```
 
+## Unreleased
+
 ## 0.2.7 (2026-12-15)
 
 - Tray: the eight tabs are replaced by a pane on the left, as in Windows Settings, with the pages in groups: **Home** (Overview, Preview), **Settings** (Levels and categories, Schedule, Custom folders, General), **Tools** (Registry, History) and **About**. The **Overview** starts with the cleaning: the space the last scan found in large type, or a hint to scan, with **Clean now** and **Scan**. A new **General** page holds the **Language** (moved from About) and **Files in use** (moved from Levels and categories).
