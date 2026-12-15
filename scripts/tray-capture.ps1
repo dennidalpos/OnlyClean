@@ -9,7 +9,8 @@
       docs\images\categories.png   Levels and categories tab
       docs\images\preview.png      Preview tab after a Scan (nothing is deleted)
     Window of 1350 x 930 physical pixels. The Overview tab is never captured:
-    it shows the computer and user names. Runs without administrator rights,
+    it shows the computer and user names; in Preview the profile folder of
+    the largest files is shown as %USERPROFILE%. Runs without administrator rights,
     so the system categories are reported as skipped.
 
 .EXAMPLE
@@ -27,6 +28,9 @@ param(
 . (Join-Path $PSScriptRoot 'tray-dev.ps1')
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+# Preview lists the largest files: the profile folder is shown as
+# %USERPROFILE% (debug builds only), so no user name ends up in a picture.
+$env:ONLYCLEAN_HIDE_PROFILE = '1'
 $session = Start-DevTray -Language $Language -Theme $Theme -NoBuild:$NoBuild
 try {
     $names = if ($Language -eq 'en') {
@@ -47,4 +51,5 @@ try {
     Save-TrayWindow $session (Join-Path $OutDir 'preview.png')
 } finally {
     Stop-DevTray $session
+    Remove-Item Env:ONLYCLEAN_HIDE_PROFILE -ErrorAction SilentlyContinue
 }

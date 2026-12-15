@@ -8,6 +8,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 ## Unreleased
 
+- Tray: the **Overview** and the rule editor of **Custom folders** are split into framed groups (Service, Cleaning, Automatic cleans; Rule, Which files, What to do). The progress bar moves on its own while a scan is still counting, and a spinner shows while the registry is scanned.
 - Tray: a click on a column header sorts **Preview** and **History**, a second click reverses the order. Sizes, file counts and dates sort by their value, not by their text (10 MB comes after 9 KB), and in Preview the selected category stays selected.
 - Tray: categories, **Files in use** and the **Schedule** options are on/off switches instead of check boxes. Check boxes stay where you pick items, such as registry entries.
 - Tray: a tab with unsaved settings shows • after its title, and closing the window with unsaved settings asks first: **Save**, **Discard** or **Cancel**. In **Custom folders** the button that takes a rule off the list is now **Remove rule**, so it is not confused with the **Delete** action of a rule.

@@ -358,3 +358,12 @@ msgstr "Save (administrator)"
 
 msgid "Scarta"
 msgstr "Discard"
+
+msgid "Regola"
+msgstr "Rule"
+
+msgid "Quali file"
+msgstr "Which files"
+
+msgid "Cosa fare"
+msgstr "What to do"

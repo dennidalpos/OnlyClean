@@ -1077,7 +1077,7 @@ impl App {
                 } else {
                     c.largest
                         .iter()
-                        .map(|(p, s)| format!("{:>10}   {p}", format_bytes(*s)))
+                        .map(|(p, s)| format!("{:>10}   {}", format_bytes(*s), shown_path(p)))
                         .collect()
                 }
             })
@@ -1189,6 +1189,7 @@ impl App {
         self.win.set_reg_confirm(false);
         self.win
             .set_reg_summary(pick("Analisi del registro...", "Scanning the registry...").into());
+        self.win.set_reg_scanning(true);
         spawn(
             self,
             || {
@@ -1207,6 +1208,7 @@ impl App {
                 (entries, backups)
             },
             |app, (entries, backups)| {
+                app.win.set_reg_scanning(false);
                 app.win.set_reg_summary(
                     if entries.is_empty() {
                         pick("Niente da proporre.", "Nothing to propose.").to_string()
@@ -1735,6 +1737,35 @@ fn is_low(free: u64, total: u64, percent: u8) -> bool {
     u128::from(free) * 100 < u128::from(total) * u128::from(percent)
 }
 
+/// A path as Preview lists it. Debug builds with ONLYCLEAN_HIDE_PROFILE set
+/// (screenshots for the documentation) write the user's profile folder as
+/// %USERPROFILE%, so no user name shows.
+fn shown_path(path: &str) -> std::borrow::Cow<'_, str> {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ONLYCLEAN_HIDE_PROFILE").is_some()
+        && let Ok(profile) = std::env::var("USERPROFILE")
+    {
+        return hide_profile(path, &profile);
+    }
+    std::borrow::Cow::Borrowed(path)
+}
+
+/// `path` with a leading `profile` folder (any case) written as %USERPROFILE%.
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+fn hide_profile<'a>(path: &'a str, profile: &str) -> std::borrow::Cow<'a, str> {
+    let profile = profile.trim_end_matches('\\');
+    match path.get(..profile.len()) {
+        Some(head)
+            if !profile.is_empty()
+                && head.eq_ignore_ascii_case(profile)
+                && path[profile.len()..].starts_with('\\') =>
+        {
+            std::borrow::Cow::Owned(format!("%USERPROFILE%{}", &path[profile.len()..]))
+        }
+        _ => std::borrow::Cow::Borrowed(path),
+    }
+}
+
 /// A category the run found nothing in, with nothing in use or failing.
 fn is_empty_category(c: &CategoryReport) -> bool {
     c.files == 0 && c.bytes == 0 && c.locked_files == 0 && c.error_count == 0
@@ -1839,6 +1870,24 @@ mod tests {
         assert_eq!(ids, ["big", "small", "zero-bytes", "errors", "none"]);
         assert!(is_empty_category(&list[4]));
         assert!(!is_empty_category(&list[3]));
+    }
+
+    #[test]
+    fn profile_folder_hidden_only_at_the_start() {
+        let profile = r"P:\Profiles\u1";
+        assert_eq!(
+            hide_profile(r"p:\profiles\U1\AppData\x.tmp", profile),
+            r"%USERPROFILE%\AppData\x.tmp"
+        );
+        assert_eq!(
+            hide_profile(r"P:\Profiles\u10\x", profile),
+            r"P:\Profiles\u10\x"
+        );
+        assert_eq!(
+            hide_profile(r"C:\Windows\Temp\x", profile),
+            r"C:\Windows\Temp\x"
+        );
+        assert_eq!(hide_profile(r"P:\Pro", profile), r"P:\Pro");
     }
 
     fn ids(list: &[CategoryReport]) -> Vec<&str> {

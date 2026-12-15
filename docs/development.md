@@ -56,7 +56,7 @@ cargo run -p onlyclean-tray -- --open
 
 > The console service cleans at startup with the default configuration, on your real profile. Put a `config.toml` without `on_boot` in the data folder first.
 
-`ONLYCLEAN_COLOR_SCHEME=light` or `dark` (debug builds only) draws the tray window in that theme whatever the Windows one.
+`ONLYCLEAN_COLOR_SCHEME=light` or `dark` (debug builds only) draws the tray window in that theme whatever the Windows one. `ONLYCLEAN_HIDE_PROFILE=1` (debug builds only) shows the profile folder as `%USERPROFILE%` in the largest files of Preview; `tray-capture.ps1` sets it so no user name ends up in a screenshot.
 
 ## Tray scripts
 

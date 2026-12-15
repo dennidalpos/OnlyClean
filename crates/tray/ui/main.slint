@@ -3,7 +3,7 @@
 
 import {
     AboutSlint, Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ListView, Palette,
-    ProgressIndicator, ScrollView, SpinBox, StandardListView, StandardTableView, Switch, TabWidget,
+    GroupBox, ProgressIndicator, ScrollView, SpinBox, Spinner, StandardListView, StandardTableView, Switch, TabWidget,
     VerticalBox,
 } from "std-widgets.slint";
 
@@ -155,6 +155,26 @@ component Tag inherits Rectangle {
     }
 }
 
+// A framed group with a title (GroupBox inside a thin border).
+component Card inherits Rectangle {
+    in property <string> title;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Palette.border;
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-bottom: 6px;
+        GroupBox {
+            title: root.title;
+            VerticalLayout {
+                spacing: 8px;
+                @children
+            }
+        }
+    }
+}
+
 component FactList inherits VerticalLayout {
     in property <[Fact]> facts;
     spacing: 4px;
@@ -288,6 +308,7 @@ export component MainWindow inherits Window {
     in property <string> reg-summary;
     in property <int> reg-selected-count;
     in property <bool> reg-confirm;
+    in property <bool> reg-scanning;
     in property <[StandardListViewItem]> reg-backups;
     in-out property <int> reg-backup-selected: -1;
     callback reg-scan();
@@ -326,69 +347,75 @@ export component MainWindow inherits Window {
                 ScrollView {
                 VerticalBox {
                     alignment: start;
-                    Section { text: @tr("Servizio"); }
-                    FactList { facts: root.status-facts; }
-                    Text { text: root.free-space; }
-                    if root.disk-used >= 0: DiskBar {
-                        used: root.disk-used;
-                        low: root.disk-low;
-                        accessible-label: root.free-space;
-                    }
-                    if root.reclaimable != "": Hint { text: root.reclaimable; }
-                    if !root.connected: Hint {
-                        text: @tr("Il servizio OnlyClean non risponde. Le pulizie automatiche e quelle avviate da qui passano dal servizio: controlla che sia installato e avviato.");
-                    }
-                    Section { text: @tr("Pulizia"); }
-                    Hint {
-                        text: root.is-admin
-                            ? @tr("Sei amministratore: puoi pulire anche le categorie di sistema e i profili di tutti gli utenti.")
-                            : @tr("Puoi pulire il tuo profilo. Le categorie di sistema e gli altri utenti richiedono un amministratore.");
-                    }
-                    if root.is-admin: CheckBox {
-                        text: @tr("Tutti gli utenti e categorie di sistema");
-                        checked <=> root.all-users;
-                    }
-                    HorizontalBox {
-                        alignment: start;
-                        padding: 0;
-                        Button {
-                            text: @tr("Analizza");
-                            enabled: root.connected && !root.working;
-                            clicked => { root.scan(); }
+                    Card {
+                        title: @tr("Servizio");
+                        FactList { facts: root.status-facts; }
+                        Text { text: root.free-space; }
+                        if root.disk-used >= 0: DiskBar {
+                            used: root.disk-used;
+                            low: root.disk-low;
+                            accessible-label: root.free-space;
                         }
-                        Button {
-                            text: @tr("Pulisci ora");
-                            primary: true;
-                            enabled: root.connected && !root.working && !root.busy;
-                            clicked => { root.clean(); }
-                        }
-                        if root.busy && !root.running: Button {
-                            text: root.is-admin ? @tr("Annulla la pulizia in corso") : @tr("Annulla la pulizia in corso (amministratore)");
-                            enabled: root.connected;
-                            clicked => { root.cancel-other(); }
+                        if root.reclaimable != "": Hint { text: root.reclaimable; }
+                        if !root.connected: Hint {
+                            text: @tr("Il servizio OnlyClean non risponde. Le pulizie automatiche e quelle avviate da qui passano dal servizio: controlla che sia installato e avviato.");
                         }
                     }
-                    Section { text: @tr("Pulizie automatiche"); }
-                    HorizontalBox {
-                        alignment: start;
-                        padding: 0;
-                        if !root.paused: Button {
-                            text: @tr("Pausa per 24 ore");
-                            enabled: root.connected && !root.working;
-                            clicked => { root.pause(24); }
+                    Card {
+                        title: @tr("Pulizia");
+                        Hint {
+                            text: root.is-admin
+                                ? @tr("Sei amministratore: puoi pulire anche le categorie di sistema e i profili di tutti gli utenti.")
+                                : @tr("Puoi pulire il tuo profilo. Le categorie di sistema e gli altri utenti richiedono un amministratore.");
                         }
-                        if root.paused: Button {
-                            text: @tr("Riprendi");
-                            enabled: root.connected && !root.working;
-                            clicked => { root.resume(); }
+                        if root.is-admin: CheckBox {
+                            text: @tr("Tutti gli utenti e categorie di sistema");
+                            checked <=> root.all-users;
                         }
-                        Button {
-                            text: @tr("Aggiorna");
-                            enabled: !root.working;
-                            clicked => { root.refresh(); }
+                        HorizontalBox {
+                            alignment: start;
+                            padding: 0;
+                            Button {
+                                text: @tr("Analizza");
+                                enabled: root.connected && !root.working;
+                                clicked => { root.scan(); }
+                            }
+                            Button {
+                                text: @tr("Pulisci ora");
+                                primary: true;
+                                enabled: root.connected && !root.working && !root.busy;
+                                clicked => { root.clean(); }
+                            }
+                            if root.busy && !root.running: Button {
+                                text: root.is-admin ? @tr("Annulla la pulizia in corso") : @tr("Annulla la pulizia in corso (amministratore)");
+                                enabled: root.connected;
+                                clicked => { root.cancel-other(); }
+                            }
                         }
                     }
-                    if !root.is-admin: Hint { text: @tr("Mettere in pausa o riprendere richiede un amministratore: verrà chiesta la conferma di Windows (UAC)."); }
+                    Card {
+                        title: @tr("Pulizie automatiche");
+                        HorizontalBox {
+                            alignment: start;
+                            padding: 0;
+                            if !root.paused: Button {
+                                text: @tr("Pausa per 24 ore");
+                                enabled: root.connected && !root.working;
+                                clicked => { root.pause(24); }
+                            }
+                            if root.paused: Button {
+                                text: @tr("Riprendi");
+                                enabled: root.connected && !root.working;
+                                clicked => { root.resume(); }
+                            }
+                            Button {
+                                text: @tr("Aggiorna");
+                                enabled: !root.working;
+                                clicked => { root.refresh(); }
+                            }
+                        }
+                        if !root.is-admin: Hint { text: @tr("Mettere in pausa o riprendere richiede un amministratore: verrà chiesta la conferma di Windows (UAC)."); }
+                    }
                 }
                 }
             }
@@ -565,84 +592,93 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                         VerticalBox {
                             alignment: start;
-                            Text { text: @tr("Nome"); }
-                            LineEdit {
-                                accessible-label: @tr("Nome");
-                                text <=> root.edit-name;
-                            }
-                            Text { text: @tr("Cartella (ammessi %VAR% e segmenti *)"); }
-                            HorizontalBox {
-                                padding: 0;
+                            Card {
+                                title: @tr("Regola");
+                                Text { text: @tr("Nome"); }
                                 LineEdit {
-                                    horizontal-stretch: 1;
-                                    accessible-label: @tr("Cartella");
-                                    text <=> root.edit-path;
-                                    placeholder-text: "%USERPROFILE%\\Downloads";
-                                    edited(t) => { root.path-edited(t); }
+                                    accessible-label: @tr("Nome");
+                                    text <=> root.edit-name;
                                 }
-                                Button {
-                                    text: @tr("Sfoglia...");
-                                    clicked => { root.browse-folder(); }
-                                }
-                            }
-                            if root.edit-path-note != "": Hint { text: root.edit-path-note; }
-                            Text { text: @tr("Includi (modelli separati da virgola, vuoto = tutti)"); }
-                            LineEdit {
-                                accessible-label: @tr("Includi");
-                                text <=> root.edit-include;
-                                placeholder-text: "*.zip, *.msi";
-                            }
-                            Text { text: @tr("Escludi"); }
-                            LineEdit {
-                                accessible-label: @tr("Escludi");
-                                text <=> root.edit-exclude;
-                            }
-                            HorizontalBox {
-                                padding: 0;
-                                VerticalLayout {
-                                    Text { text: @tr("Età minima (giorni)"); }
-                                    SpinBox {
-                                        accessible-label: @tr("Età minima in giorni");
-                                        minimum: 0;
-                                        maximum: 3650;
-                                        value <=> root.edit-min-age-days;
+                                Text { text: @tr("Cartella (ammessi %VAR% e segmenti *)"); }
+                                HorizontalBox {
+                                    padding: 0;
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        accessible-label: @tr("Cartella");
+                                        text <=> root.edit-path;
+                                        placeholder-text: "%USERPROFILE%\\Downloads";
+                                        edited(t) => { root.path-edited(t); }
+                                    }
+                                    Button {
+                                        text: @tr("Sfoglia...");
+                                        clicked => { root.browse-folder(); }
                                     }
                                 }
-                                VerticalLayout {
-                                    Text { text: @tr("Dimensione minima (KB)"); }
-                                    SpinBox {
-                                        accessible-label: @tr("Dimensione minima in KB");
-                                        minimum: 0;
-                                        maximum: 100000000;
-                                        value <=> root.edit-min-size-kb;
+                                if root.edit-path-note != "": Hint { text: root.edit-path-note; }
+                            }
+                            Card {
+                                title: @tr("Quali file");
+                                Text { text: @tr("Includi (modelli separati da virgola, vuoto = tutti)"); }
+                                LineEdit {
+                                    accessible-label: @tr("Includi");
+                                    text <=> root.edit-include;
+                                    placeholder-text: "*.zip, *.msi";
+                                }
+                                Text { text: @tr("Escludi"); }
+                                LineEdit {
+                                    accessible-label: @tr("Escludi");
+                                    text <=> root.edit-exclude;
+                                }
+                                HorizontalBox {
+                                    padding: 0;
+                                    VerticalLayout {
+                                        Text { text: @tr("Età minima (giorni)"); }
+                                        SpinBox {
+                                            accessible-label: @tr("Età minima in giorni");
+                                            minimum: 0;
+                                            maximum: 3650;
+                                            value <=> root.edit-min-age-days;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        Text { text: @tr("Dimensione minima (KB)"); }
+                                        SpinBox {
+                                            accessible-label: @tr("Dimensione minima in KB");
+                                            minimum: 0;
+                                            maximum: 100000000;
+                                            value <=> root.edit-min-size-kb;
+                                        }
                                     }
                                 }
                             }
-                            Text { text: @tr("Azione"); }
-                            ComboBox {
-                                accessible-label: @tr("Azione");
-                                model: [@tr("Elimina"), @tr("Sposta nel cestino"), @tr("Solo elenco (non tocca i file)")];
-                                current-index <=> root.edit-action;
-                            }
-                            if root.edit-action == 1: Hint {
-                                text: @tr("Le pulizie del servizio (automatiche e \"Pulisci ora\") non spostano nel cestino: elencano i file e li lasciano dove sono. Il cestino funziona solo con \"onlyclean clean\" da un prompt senza privilegi. Per liberare spazio scegli \"Elimina\".");
-                            }
-                            CheckBox {
-                                text: @tr("Attiva");
-                                checked <=> root.edit-enabled;
-                            }
-                            CheckBox {
-                                text: @tr("Anche le sottocartelle");
-                                checked <=> root.edit-recursive;
-                            }
-                            CheckBox {
-                                text: @tr("Rimuovi le sottocartelle rimaste vuote");
-                                checked <=> root.edit-remove-empty-dirs;
-                            }
-                            CheckBox {
-                                text: @tr("Percorso fisso: anche gli utenti standard possono pulirla");
-                                enabled: root.edit-is-system;
-                                checked <=> root.edit-allow-users;
+                            Card {
+                                title: @tr("Cosa fare");
+                                Text { text: @tr("Azione"); }
+                                ComboBox {
+                                    accessible-label: @tr("Azione");
+                                    model: [@tr("Elimina"), @tr("Sposta nel cestino"), @tr("Solo elenco (non tocca i file)")];
+                                    current-index <=> root.edit-action;
+                                }
+                                if root.edit-action == 1: Hint {
+                                    text: @tr("Le pulizie del servizio (automatiche e \"Pulisci ora\") non spostano nel cestino: elencano i file e li lasciano dove sono. Il cestino funziona solo con \"onlyclean clean\" da un prompt senza privilegi. Per liberare spazio scegli \"Elimina\".");
+                                }
+                                CheckBox {
+                                    text: @tr("Attiva");
+                                    checked <=> root.edit-enabled;
+                                }
+                                CheckBox {
+                                    text: @tr("Anche le sottocartelle");
+                                    checked <=> root.edit-recursive;
+                                }
+                                CheckBox {
+                                    text: @tr("Rimuovi le sottocartelle rimaste vuote");
+                                    checked <=> root.edit-remove-empty-dirs;
+                                }
+                                CheckBox {
+                                    text: @tr("Percorso fisso: anche gli utenti standard possono pulirla");
+                                    enabled: root.edit-is-system;
+                                    checked <=> root.edit-allow-users;
+                                }
                             }
                             HorizontalBox {
                                 padding: 0;
@@ -814,6 +850,12 @@ export component MainWindow inherits Window {
                             enabled: root.reg-selected-count > 0 && !root.reg-confirm;
                             clicked => { root.reg-select-all(false); }
                         }
+                        if root.reg-scanning: Spinner {
+                            indeterminate: true;
+                            width: 20px;
+                            height: 20px;
+                            y: (parent.height - self.height) / 2;
+                        }
                         Text {
                             text: root.reg-summary;
                             vertical-alignment: center;
@@ -923,6 +965,8 @@ export component MainWindow inherits Window {
             padding: 0;
             ProgressIndicator {
                 width: 180px;
+                // No share yet (the scan is still counting): a moving bar.
+                indeterminate: root.run-progress <= 0;
                 progress: root.run-progress;
             }
             Text {
