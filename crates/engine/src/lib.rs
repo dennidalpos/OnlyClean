@@ -289,8 +289,13 @@ fn recycle_bin(
     cat: &mut CategoryReport,
 ) {
     if *target == Target::CurrentUser {
-        cat.roots
-            .push("Cestino dell'utente corrente (tutti i dischi)".into());
+        cat.roots.push(
+            pick(
+                "Cestino dell'utente corrente (tutti i dischi)",
+                "Recycle bin of the current user (all drives)",
+            )
+            .into(),
+        );
         let Some((bytes, items)) = fsx::recycle_bin_query() else {
             return cat.error(
                 pick(
@@ -479,7 +484,11 @@ mod service_owned_tests {
             for job in jobs(&p, std::slice::from_ref(&profile), &mut cat) {
                 if let Err(reason) = guard.check_job(&job.root, Some(&profile)) {
                     // A link on this machine is refused on purpose.
-                    assert!(reason.contains("collegamento"), "{}: {reason}", p.id);
+                    assert!(
+                        reason.contains("collegamento") || reason.contains("link"),
+                        "{}: {reason}",
+                        p.id
+                    );
                 }
             }
             assert!(cat.errors.is_empty(), "{}: {:?}", p.id, cat.errors);

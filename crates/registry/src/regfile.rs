@@ -286,7 +286,7 @@ pub fn parse(text: &str) -> Result<Vec<Section>, String> {
             let value = parse_value(&line)?;
             sections
                 .last_mut()
-                .ok_or("valore fuori da una chiave")?
+                .ok_or_else(|| t!("valore fuori da una chiave", "value outside of a key"))?
                 .values
                 .push(value);
         }

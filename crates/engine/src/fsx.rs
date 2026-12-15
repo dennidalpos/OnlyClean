@@ -157,8 +157,9 @@ pub fn send_to_recycle_bin(path: &Path) -> std::io::Result<()> {
     if rc == 0 && op.fAnyOperationsAborted == 0 {
         Ok(())
     } else {
-        Err(std::io::Error::other(format!(
-            "SHFileOperation ha restituito {rc:#x}"
+        Err(std::io::Error::other(onlyclean_i18n::t!(
+            "SHFileOperation ha restituito {rc:#x}",
+            "SHFileOperation returned {rc:#x}"
         )))
     }
 }

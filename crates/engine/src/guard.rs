@@ -157,8 +157,9 @@ impl Guard {
             let home = norm(&profile.dir);
             let n = norm(&canonical);
             if n == home || !is_same_or_ancestor(&home, &n) {
-                return Err(format!(
+                return Err(t!(
                     "{}: fuori dal profilo {}",
+                    "{}: outside the profile {}",
                     canonical.display(),
                     profile.dir.display()
                 ));
@@ -329,7 +330,10 @@ mod tests {
         let g = guard();
         assert!(g.check_job(&a.join("Cache"), Some(&owner)).is_ok());
         let err = g.check_job(&b.join("Cache"), Some(&owner)).unwrap_err();
-        assert!(err.contains("fuori dal profilo"), "{err}");
+        assert!(
+            err.contains("fuori dal profilo") || err.contains("outside the profile"),
+            "{err}"
+        );
         assert!(g.check_job(&a, Some(&owner)).is_err(), "the profile itself");
     }
 

@@ -8,6 +8,8 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 ## Unreleased
 
+- Translations: the last messages that stayed in Italian with the English interface are now translated: a folder outside its user's profile, the current user's recycle bin in the report, a failed move to the recycle bin, and a value outside a key in a `.reg` file.
+
 ## 0.2.6 (2026-12-14)
 
 - Categories: new standard Windows 10/11 paths. Windows temp now includes `%WINDIR%\SystemTemp` (the SYSTEM temp folder introduced by the 2024 updates) and the temp folders of the LocalService and NetworkService accounts. Old system logs also include WindowsUpdate, waasmedic, SIH, NetSetup and DPX.
