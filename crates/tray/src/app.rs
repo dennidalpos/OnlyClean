@@ -436,6 +436,23 @@ fn split_patterns(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// A rule as `App::editor_rule` reads it back from the editor when nothing
+/// was changed: trimmed text, patterns split again, numbers capped to the
+/// editor's range, `allow_users` dropped for per-user paths.
+fn as_edited(r: &CustomRule) -> CustomRule {
+    let path = r.path.trim().to_string();
+    CustomRule {
+        name: r.name.trim().to_string(),
+        include: split_patterns(&r.include.join(", ")),
+        exclude: split_patterns(&r.exclude.join(", ")),
+        min_age_days: r.min_age_days.min(i32::MAX as u32),
+        min_size_kb: r.min_size_kb.min(i32::MAX as u64),
+        allow_users: r.allow_users && !is_per_user_template(&path),
+        path,
+        ..r.clone()
+    }
+}
+
 /// Sends a scan or clean and forwards its progress to the UI thread.
 fn call_streaming(request: &Request, dry_run: bool) -> Result<Response, IpcError> {
     onlyclean_ipc::call_with_progress(request, |p| {
@@ -613,6 +630,11 @@ impl App {
     /// saved. This window then hides; the tray icon stays unprivileged.
     fn unlock(&mut self) {
         self.read_schedule();
+        // A rule typed in the editor but not applied travels too; if it is
+        // not valid, its error shows and nothing is unlocked.
+        if self.editor_has_unapplied_rule() && !self.apply_editor_rule() {
+            return;
+        }
         let page = self.win.get_current_tab();
         let pending = (self.work != self.saved).then(|| self.work.clone());
         self.say(
@@ -1660,7 +1682,23 @@ impl App {
         }
     }
 
+    /// The editor differs from the rule it shows (or from an empty new rule).
+    fn editor_has_unapplied_rule(&self) -> bool {
+        let shown = usize::try_from(self.win.get_selected_rule())
+            .ok()
+            .and_then(|i| self.work.custom_rules.get(i))
+            .cloned()
+            .unwrap_or_default();
+        self.editor_rule() != as_edited(&shown)
+    }
+
     fn apply_rule(&mut self) {
+        self.apply_editor_rule();
+    }
+
+    /// Puts the editor's rule in the list; false, with the error shown, if
+    /// the settings would not be valid.
+    fn apply_editor_rule(&mut self) -> bool {
         let rule = self.editor_rule();
         let mut next = self.work.clone();
         let selected = usize::try_from(self.win.get_selected_rule()).ok();
@@ -1675,7 +1713,8 @@ impl App {
             }
         };
         if let Err(e) = next.validate() {
-            return self.say(&e.to_string(), true);
+            self.say(&e.to_string(), true);
+            return false;
         }
         self.work = next;
         self.push_config();
@@ -1687,6 +1726,7 @@ impl App {
             ),
             false,
         );
+        true
     }
 
     fn delete_rule(&mut self) {
@@ -1942,6 +1982,29 @@ fn sort_categories(categories: &mut [CategoryReport], sort: Option<SortBy>, clea
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rule_read_back_unchanged_is_not_pending() {
+        // An empty new rule and a stored one read back as they are.
+        let empty = CustomRule::default();
+        assert_eq!(as_edited(&empty), empty);
+        let stored = CustomRule {
+            name: "Logs".into(),
+            path: r"D:\app\logs".into(),
+            include: vec!["*.log".into(), "*.tmp".into()],
+            min_age_days: 7,
+            allow_users: true,
+            ..Default::default()
+        };
+        assert_eq!(as_edited(&stored), stored);
+        // allow_users means nothing for a per-user path: the editor drops it.
+        let per_user = CustomRule {
+            path: r"%LOCALAPPDATA%\x".into(),
+            allow_users: true,
+            ..Default::default()
+        };
+        assert!(!as_edited(&per_user).allow_users);
+    }
 
     fn category(id: &str, files: u64, bytes: u64) -> CategoryReport {
         let mut c = CategoryReport::new(id, id);

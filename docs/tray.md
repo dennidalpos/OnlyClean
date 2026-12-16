@@ -52,7 +52,8 @@ When the tray is not elevated it starts an elevated copy of itself through UAC f
 
 An administrator whose window is not elevated (the usual case with UAC on) sees **Unlock settings** (Sblocca impostazioni), with the UAC shield, under **Settings** in the left pane and on **Levels and categories**. After one UAC confirmation the window reopens elevated on the same page, with the changes not yet saved, and this window hides. In the elevated window the system categories can be changed and everything is saved without further prompts; closing it ends it. The tray icon keeps running without privileges.
 
-- The unsaved changes travel on the command line, like the requests above. If they are too many to fit, the tray asks to save or discard them first.
+- The unsaved changes travel on the command line, like the requests above. If they are too many to fit (thousands of custom folders), nothing is unlocked and the window says so: save or discard them, then press **Unlock settings** again.
+- A rule typed in the **Custom folders** editor but not yet added with **Apply** is applied first, so it travels too. If it is not valid, the window shows the error and nothing is unlocked.
 - If the UAC prompt is declined, nothing changes and the window shows why.
 - A standard user does not see the button: the system categories stay greyed out, and saving still asks for an administrator's credentials.
 

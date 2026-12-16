@@ -240,9 +240,9 @@ pub fn open_admin_window(page: i32, work: Option<&onlyclean_core::Config>) -> Re
             if json.len() > MAX_JSON_ON_COMMAND_LINE {
                 return Err(pick(
                     "le modifiche non salvate sono troppe da portare nella finestra di \
-                     amministratore: salvale o annullale, poi sblocca",
+                     amministratore: salvale o scartale, poi premi di nuovo Sblocca impostazioni",
                     "the unsaved changes are too many to carry to the administrator \
-                     window: save or discard them, then unlock",
+                     window: save or discard them, then press Unlock settings again",
                 )
                 .into());
             }
