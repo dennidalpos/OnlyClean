@@ -68,6 +68,12 @@ pub fn warn(message: &str) {
     write(EventKind::Warning, "WARN", message, true);
 }
 
+/// Warning for service.log only: details such as file paths, which may name
+/// other users and would flood the event log.
+pub fn warn_file(message: &str) {
+    write(EventKind::Warning, "WARN", message, false);
+}
+
 pub fn error(message: &str) {
     write(EventKind::Error, "ERROR", message, true);
 }

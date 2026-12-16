@@ -348,6 +348,9 @@ impl App {
                     )
                 }));
             }
+            for line in en(|| error_lines(&report)) {
+                log::warn_file(&line);
+            }
             self.append_history(&summary);
             let mut state = self.state();
             state.last_run = Some(summary);
@@ -819,6 +822,24 @@ fn keep_user_cleanable(providers: &mut Vec<ProviderDef>) -> Vec<String> {
     skipped
 }
 
+/// The service.log lines for the errors of a clean: one per message kept in
+/// the report (at most `MAX_ERRORS` per category), plus a count of those not
+/// kept, so the logs say which files failed and why.
+fn error_lines(report: &Report) -> Vec<String> {
+    let mut lines = Vec::new();
+    for c in report.categories.iter().filter(|c| c.error_count > 0) {
+        let name = onlyclean_core::category_name(&c.id, &c.name);
+        for e in &c.errors {
+            lines.push(format!("{name}: error: {e}"));
+        }
+        let more = c.error_count.saturating_sub(c.errors.len() as u64);
+        if more > 0 {
+            lines.push(format!("{name}: {more} more errors not listed"));
+        }
+    }
+    lines
+}
+
 /// Standard users see sizes for system categories, not other people's file
 /// names (e.g. in C:\Windows\Temp).
 fn hide_system_paths(report: &mut Report, providers: &[ProviderDef]) {
@@ -846,6 +867,34 @@ mod tests {
         assert!(!is_backup_name(r"C:\x\registro-hklm-x.reg"));
         assert!(!is_backup_name("registro-hklm-x/../../y.reg"));
         assert!(!is_backup_name("registro-hklm-x.txt"));
+    }
+
+    #[test]
+    fn error_lines_name_each_message_and_the_rest() {
+        let mut report = Report::default();
+        let mut cat = onlyclean_core::CategoryReport {
+            id: "custom-x".into(),
+            name: "Cartella X".into(),
+            ..Default::default()
+        };
+        for i in 0..onlyclean_core::report::MAX_ERRORS + 3 {
+            cat.error(format!(r"C:\x\{i}.tmp: access denied"));
+        }
+        report.categories.push(cat);
+        report.categories.push(onlyclean_core::CategoryReport {
+            id: "clean".into(),
+            ..Default::default()
+        });
+        let lines = error_lines(&report);
+        assert_eq!(lines.len(), onlyclean_core::report::MAX_ERRORS + 1);
+        assert!(lines[0].ends_with(r": error: C:\x\0.tmp: access denied"));
+        assert!(
+            lines
+                .last()
+                .unwrap()
+                .ends_with(": 3 more errors not listed")
+        );
+        assert!(error_lines(&Report::default()).is_empty());
     }
 
     #[test]
