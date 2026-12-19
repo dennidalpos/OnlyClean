@@ -27,7 +27,7 @@ onlyclean providers --level deep
 | `--only <ids>` | Only these categories, comma separated (ids from `onlyclean providers`, `custom:<name>` for custom rules). |
 | `--json` | Print the report as JSON. |
 | `-v`, `--verbose` | Folders, largest files and errors per category. |
-| `-y`, `--yes` | `clean` only: do not ask for confirmation. |
+| `-y`, `--yes` | `clean` only: do not ask for confirmation. Without it, `clean --json` asks on stderr too and, when the answer is no, prints the preview as JSON. |
 
 Ctrl+C stops a scan or clean between two files and the report says "cancelled"; a second Ctrl+C exits at once.
 

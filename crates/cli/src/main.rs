@@ -252,25 +252,50 @@ fn real_main() -> Result<ExitCode> {
         Command::Scan(args) => run(&load()?, &args, true),
         Command::Clean { args, yes } => {
             let config = load()?;
-            if !yes && !args.json {
+            if !yes {
                 let preview = execute(&config, &args, true)?;
-                print_report(&preview, args.verbose);
+                if args.json {
+                    if preview.total_files() == 0 {
+                        println!("{}", serde_json::to_string_pretty(&preview)?);
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    eprint!(
+                        "{}",
+                        t!(
+                            "\nProcedere con la pulizia di {} file? [s/N] ",
+                            "\nClean {} files? [y/N] ",
+                            preview.total_files()
+                        )
+                    );
+                } else {
+                    print_report(&preview, args.verbose);
+                }
                 if preview.total_files() == 0 {
                     return Ok(ExitCode::SUCCESS);
                 }
-                print!(
-                    "{}",
-                    t!(
-                        "\nProcedere con la pulizia di {} file? [s/N] ",
-                        "\nClean {} files? [y/N] ",
-                        preview.total_files()
-                    )
-                );
-                std::io::stdout().flush()?;
+                if !args.json {
+                    print!(
+                        "{}",
+                        t!(
+                            "\nProcedere con la pulizia di {} file? [s/N] ",
+                            "\nClean {} files? [y/N] ",
+                            preview.total_files()
+                        )
+                    );
+                }
+                if args.json {
+                    std::io::stderr().flush()?;
+                } else {
+                    std::io::stdout().flush()?;
+                }
                 let mut answer = String::new();
                 std::io::stdin().read_line(&mut answer)?;
                 if !is_yes(&answer) {
-                    println!("{}", pick("Annullato.", "Cancelled."));
+                    if args.json {
+                        println!("{}", serde_json::to_string_pretty(&preview)?);
+                    } else {
+                        println!("{}", pick("Annullato.", "Cancelled."));
+                    }
                     return Ok(ExitCode::SUCCESS);
                 }
             }
