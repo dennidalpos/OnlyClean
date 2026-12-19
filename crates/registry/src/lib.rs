@@ -14,7 +14,7 @@ use onlyclean_core::{Hive, RegBackup, RegCategory, RegCleanResult, RegEntry};
 use onlyclean_i18n::t;
 use regfile::{Section, Value};
 use std::collections::HashSet;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use winreg::RegKey;
 use winreg::enums::{
@@ -527,23 +527,47 @@ fn write_backup(hive: Hive, entries: &[RegEntry], dir: &Path) -> io::Result<Stri
         export_entry(e, &mut sections)?;
     }
     std::fs::create_dir_all(dir)?;
-    let mut name = backup_name(hive);
-    let mut n = 1;
-    while dir.join(&name).exists() {
-        n += 1;
-        name = format!("{}-{n}.reg", backup_name(hive).trim_end_matches(".reg"));
-    }
     let comment = format!(
         "Backup di OnlyClean prima della pulizia del registro: {} voci.\n\
          Si ripristina da OnlyClean (scheda Registro, o `onlyclean registry restore`) \
          oppure con un doppio clic.",
         entries.len()
     );
-    std::fs::write(
-        dir.join(&name),
-        regfile::encode(&regfile::write(&sections, &comment)),
-    )?;
-    Ok(name)
+    write_backup_bytes(
+        dir,
+        &backup_name(hive),
+        &regfile::encode(&regfile::write(&sections, &comment)),
+    )
+}
+
+/// Creates a unique backup without an exists-then-write race. Registry
+/// cleanup can be requested concurrently by multiple service clients.
+fn write_backup_bytes(dir: &Path, base_name: &str, bytes: &[u8]) -> io::Result<String> {
+    let stem = base_name.strip_suffix(".reg").unwrap_or(base_name);
+    for suffix in 0u64.. {
+        let name = if suffix == 0 {
+            base_name.to_owned()
+        } else {
+            format!("{stem}-{suffix}.reg")
+        };
+        let path = dir.join(&name);
+        let mut file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        };
+        if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(error);
+        }
+        return Ok(name);
+    }
+    unreachable!("backup filename suffix space exhausted")
 }
 
 /// Backups in `dir`, newest first.
@@ -722,6 +746,43 @@ pub fn user_backup_dir() -> PathBuf {
 mod tests {
     use super::*;
     use winreg::enums::KEY_ALL_ACCESS;
+
+    #[test]
+    fn concurrent_backups_never_replace_existing_files() {
+        const WRITERS: usize = 8;
+        let dir = tempfile::tempdir().unwrap();
+        let base = "registro-hklm-test.reg";
+        std::fs::write(dir.path().join(base), b"existing backup").unwrap();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(WRITERS));
+        let writers: Vec<_> = (0..WRITERS)
+            .map(|writer| {
+                let path = dir.path().to_owned();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    let bytes = vec![writer as u8; 128];
+                    barrier.wait();
+                    let name = write_backup_bytes(&path, base, &bytes).unwrap();
+                    (name, bytes)
+                })
+            })
+            .collect();
+
+        let results: Vec<_> = writers
+            .into_iter()
+            .map(|writer| writer.join().unwrap())
+            .collect();
+        let mut names: Vec<_> = results.iter().map(|(name, _)| name).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), WRITERS);
+        assert_eq!(
+            std::fs::read(dir.path().join(base)).unwrap(),
+            b"existing backup"
+        );
+        for (name, expected) in results {
+            assert_eq!(std::fs::read(dir.path().join(name)).unwrap(), expected);
+        }
+    }
 
     #[test]
     fn select_by_id_or_category() {
