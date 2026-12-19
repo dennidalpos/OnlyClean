@@ -261,6 +261,43 @@ pub fn uptime_ms() -> u64 {
     unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }
 }
 
+#[cfg(test)]
+pub(crate) fn dacl_sddl(path: &Path) -> String {
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+    let w = wide(path.as_os_str());
+    let mut sd: *mut c_void = std::ptr::null_mut();
+    let mut text: *mut u16 = std::ptr::null_mut();
+    // SAFETY: valid out-pointers; both buffers are freed with LocalFree.
+    unsafe {
+        let rc = GetNamedSecurityInfoW(
+            w.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut sd,
+        );
+        assert_eq!(rc, 0);
+        let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            sd,
+            1,
+            DACL_SECURITY_INFORMATION,
+            &mut text,
+            std::ptr::null_mut(),
+        );
+        assert_ne!(ok, 0);
+        let s = from_wide_ptr(text);
+        LocalFree(text.cast());
+        LocalFree(sd);
+        s
+    }
+}
+
 /// Replaces the folder's DACL with a protected one (no inheritance from the
 /// parent) and propagates it to existing children.
 pub fn set_protected_dacl(path: &Path, sddl: &str) -> std::io::Result<()> {
@@ -433,42 +470,28 @@ impl Drop for EventLog {
 mod tests {
     use super::*;
 
-    /// The DACL of a file as SDDL.
-    fn dacl_sddl(path: &Path) -> String {
-        use windows_sys::Win32::Security::Authorization::{
-            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
-            SE_FILE_OBJECT,
-        };
-        use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
-        let w = wide(path.as_os_str());
-        let mut sd: *mut c_void = std::ptr::null_mut();
-        let mut text: *mut u16 = std::ptr::null_mut();
-        // SAFETY: valid out-pointers; both buffers are freed with LocalFree.
-        unsafe {
-            let rc = GetNamedSecurityInfoW(
-                w.as_ptr(),
-                SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                &mut sd,
-            );
-            assert_eq!(rc, 0);
-            let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                sd,
-                1,
-                DACL_SECURITY_INFORMATION,
-                &mut text,
-                std::ptr::null_mut(),
-            );
-            assert_ne!(ok, 0);
-            let s = from_wide_ptr(text);
-            LocalFree(text.cast());
-            LocalFree(sd);
-            s
-        }
+    #[test]
+    fn config_dacl_gives_users_read_only_access() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("onlyclean-config-acl-{unique}"));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("config.toml");
+        std::fs::write(&file, "level = 'standard'\n").unwrap();
+
+        set_protected_dacl(&file, crate::app::CONFIG_FILE_SDDL).unwrap();
+        let dacl = dacl_sddl(&file);
+        assert!(dacl.starts_with("D:P"), "{dacl}");
+        assert!(dacl.contains("FR;;;BU)"), "{dacl}");
+        assert!(
+            !dacl.contains("FA;;;BU)") && !dacl.contains("FW;;;BU)"),
+            "{dacl}"
+        );
+
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

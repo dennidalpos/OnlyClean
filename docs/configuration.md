@@ -78,7 +78,7 @@ action = "recycle_bin"              # delete | recycle_bin | report_only (defaul
 
 `onlyclean config check <file>` validates a file. An unknown category id in `[providers]`, for example from another version, is ignored with a warning in the service log and in `config check`; the rest of the file still applies. Any other error makes the service fall back to the defaults and log the reason.
 
-A `config.toml` whose owner is not an administrator, SYSTEM or TrustedInstaller is ignored.
+A `config.toml` whose owner is not an administrator, SYSTEM or TrustedInstaller is ignored. On service startup, its permissions are reset so SYSTEM and Administrators can change it and Users can only read it. The service also ignores a config path that is not a regular file or whose owner cannot be verified.
 
 ## Schedule
 

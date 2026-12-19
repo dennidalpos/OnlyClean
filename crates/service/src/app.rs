@@ -27,6 +27,8 @@ fn en<R>(f: impl FnOnce() -> R) -> R {
 }
 
 pub const DATA_DIR_SDDL: &str = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
+/// config.toml: SYSTEM and Administrators may change it; Users may read it.
+pub(crate) const CONFIG_FILE_SDDL: &str = "D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)";
 /// state.json, history.jsonl and logs\: SYSTEM and Administrators only. They
 /// name the users who cleaned, which a standard user may not read.
 const PRIVATE_DIR_SDDL: &str = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
@@ -129,6 +131,14 @@ impl App {
         std::fs::create_dir_all(paths.log.parent().expect("log has a parent"))?;
         if hardened {
             win::set_protected_dacl(&paths.dir, DATA_DIR_SDDL)?;
+            match std::fs::symlink_metadata(&paths.config) {
+                Ok(metadata) if metadata.is_file() => {
+                    win::set_protected_dacl(&paths.config, CONFIG_FILE_SDDL)?;
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
             // After the folder: its DACL does not reach protected children.
             // Also fixes files written by versions before 0.2.8.
             win::set_protected_dacl(
@@ -208,17 +218,40 @@ impl App {
     /// The configuration, or the defaults when it is missing, invalid or
     /// written by someone who is not an administrator.
     pub fn load_config(&self) -> Config {
-        if self.hardened && self.paths.config.exists() {
-            match win::owner_sid(&self.paths.config) {
-                Ok(owner) if TRUSTED_OWNERS.contains(&owner.as_str()) => {}
-                Ok(owner) => {
+        if self.hardened {
+            match std::fs::symlink_metadata(&self.paths.config) {
+                Ok(metadata) if metadata.is_file() => match win::owner_sid(&self.paths.config) {
+                    Ok(owner) if TRUSTED_OWNERS.contains(&owner.as_str()) => {}
+                    Ok(owner) => {
+                        log::error(&format!(
+                            "{} belongs to {owner}, not to an administrator: ignored, using the default settings",
+                            self.paths.config.display()
+                        ));
+                        return onlyclean_engine::machine_defaults();
+                    }
+                    Err(error) => {
+                        log::error(&format!(
+                            "cannot verify the owner of {}: {error}; using the default settings",
+                            self.paths.config.display()
+                        ));
+                        return onlyclean_engine::machine_defaults();
+                    }
+                },
+                Ok(_) => {
                     log::error(&format!(
-                        "{} belongs to {owner}, not to an administrator: ignored, using the default settings",
+                        "{} is not a regular file: ignored, using the default settings",
                         self.paths.config.display()
                     ));
                     return onlyclean_engine::machine_defaults();
                 }
-                Err(e) => log::warn(&format!("owner of config.toml: {e}")),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    log::error(&format!(
+                        "cannot inspect {}: {error}; using the default settings",
+                        self.paths.config.display()
+                    ));
+                    return onlyclean_engine::machine_defaults();
+                }
             }
         }
         match onlyclean_engine::load_config(&self.paths.config) {
