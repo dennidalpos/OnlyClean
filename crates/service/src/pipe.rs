@@ -311,7 +311,6 @@ fn write_response<W: Write>(
 /// the deadline until `op` returns, so a blocked read or write fails with
 /// ERROR_OPERATION_ABORTED.
 fn with_deadline<T>(timeout: Duration, op: impl FnOnce() -> T) -> std::io::Result<T> {
-    use windows_sys::Win32::System::IO::CancelSynchronousIo;
     use windows_sys::Win32::System::Threading::{GetCurrentThreadId, OpenThread, THREAD_TERMINATE};
     // SAFETY: opens this very thread; the handle is owned by `Handle`.
     let thread = unsafe { OpenThread(THREAD_TERMINATE, 0, GetCurrentThreadId()) };
@@ -319,6 +318,17 @@ fn with_deadline<T>(timeout: Duration, op: impl FnOnce() -> T) -> std::io::Resul
         return Err(std::io::Error::last_os_error());
     }
     let thread = Handle(thread);
+    with_deadline_on(&thread, timeout, op)
+}
+
+/// Like [`with_deadline`], using a thread handle opened before the target
+/// thread starts impersonating a client.
+fn with_deadline_on<T>(
+    thread: &Handle,
+    timeout: Duration,
+    op: impl FnOnce() -> T,
+) -> std::io::Result<T> {
+    use windows_sys::Win32::System::IO::CancelSynchronousIo;
     let done = Arc::new((Mutex::new(false), Condvar::new()));
     let watch = Arc::clone(&done);
     let target = thread.0 as usize;
@@ -355,7 +365,6 @@ fn with_deadline<T>(timeout: Duration, op: impl FnOnce() -> T) -> std::io::Resul
         wake.notify_one();
     }
     let _ = watchdog.join();
-    drop(thread);
     Ok(result)
 }
 
@@ -363,10 +372,27 @@ fn wants_progress(request: &Request) -> bool {
     matches!(request, Request::Scan(r) | Request::Clean(r) if r.progress)
 }
 
-/// Writes progress frames to the client. When a write fails the client is
-/// gone (closed, crashed, Ctrl+C): `gone` is set and the run stops.
+/// Writes progress frames to the client. When a write fails or times out,
+/// `gone` is set and the run stops.
 fn progress_sink(pipe: File) -> ProgressSink {
+    progress_sink_with_timeout(pipe, RESPONSE_TIMEOUT)
+}
+
+fn progress_sink_with_timeout<W: Write + Send + 'static>(
+    pipe: W,
+    timeout: Duration,
+) -> ProgressSink {
+    use windows_sys::Win32::System::Threading::{GetCurrentThreadId, OpenThread, THREAD_TERMINATE};
+    // Open while this thread still has the service token. Progress callbacks
+    // can run while the engine impersonates a user, who may not open this
+    // service thread with THREAD_TERMINATE rights for the watchdog.
+    // SAFETY: opens the current client-handler thread; `Handle` owns it.
+    let raw = unsafe { OpenThread(THREAD_TERMINATE, 0, GetCurrentThreadId()) };
+    let thread = (!raw.is_null()).then(|| Arc::new(Mutex::new(Handle(raw))));
     let gone = Arc::new(AtomicBool::new(false));
+    if thread.is_none() {
+        gone.store(true, Ordering::SeqCst);
+    }
     let flag = Arc::clone(&gone);
     let pipe = Mutex::new(pipe);
     ProgressSink {
@@ -375,7 +401,15 @@ fn progress_sink(pipe: File) -> ProgressSink {
                 return;
             }
             let mut pipe = pipe.lock().unwrap_or_else(|e| e.into_inner());
-            if write_message(&mut *pipe, &Response::Progress(p.clone())).is_err() {
+            let Some(thread) = &thread else {
+                flag.store(true, Ordering::SeqCst);
+                return;
+            };
+            let thread = thread.lock().unwrap_or_else(|e| e.into_inner());
+            let result = with_deadline_on(&thread, timeout, || {
+                write_message(&mut *pipe, &Response::Progress(p.clone()))
+            });
+            if !matches!(result, Ok(Ok(()))) {
                 flag.store(true, Ordering::SeqCst);
             }
         }),
@@ -462,6 +496,24 @@ mod tests {
         });
         write_response(&mut writer, &large_response(), Duration::from_secs(10)).unwrap();
         assert_eq!(client.join().unwrap(), large_response());
+    }
+
+    #[test]
+    fn stalled_progress_client_is_cancelled() {
+        let (_reader, writer) = std::io::pipe().unwrap();
+        let sink = progress_sink_with_timeout(writer, Duration::from_millis(300));
+        let progress = onlyclean_core::Progress {
+            category: "x".repeat(900 * 1024),
+            ..Default::default()
+        };
+        let start = Instant::now();
+        (sink.send)(&progress);
+        assert!(sink.gone.load(Ordering::SeqCst));
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "progress write was not bounded: {:?}",
+            start.elapsed()
+        );
     }
 
     #[test]
