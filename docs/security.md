@@ -13,6 +13,7 @@ OnlyClean deletes files as LocalSystem, in folders that ordinary users can write
 - A per-user category stays inside that user's profile once links are resolved, and every profile of the PC is protected, not only the ones being cleaned.
 - Every folder is opened without following links, its real path is read back from the handle and compared with the expected one, and listing and deleting go only through that handle. A folder swapped for a junction during a clean is refused, never followed.
 - Symlinks, junctions and cloud placeholders are never followed or deleted.
+- Common OneDrive, Dropbox, Google Drive, iCloud and Box folders directly under a user profile are protected by name. Custom sync roots elsewhere are not discovered; do not configure them as cleaning targets.
 
 ## Least privilege
 

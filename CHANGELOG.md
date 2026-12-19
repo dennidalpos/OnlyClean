@@ -13,6 +13,10 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Service: after a clean, `logs\service.log` lists the files and folders that could not be cleaned and why (at most 20 per category). Until now only their number was recorded, in the Event Log and in **History**.
 - Service: `history.jsonl` always keeps the last 500 runs. It used to drop to 250 once it went over 500.
 - Installer: an upgrade now also removes OnlyClean 0.2.5 or earlier. Those versions had an Italian package, so upgrades from them to 0.2.6 or 0.2.7 left a second OnlyClean entry in **Installed apps**; installing this version removes it.
+- Command line: `onlyclean clean --json` no longer deletes without asking. It asks on stderr like `clean` does and, if the answer is no, prints the preview as JSON; scripts pass `--yes` as before.
+- Service, security: on startup the permissions of `config.toml` are reset so only SYSTEM and Administrators can change it (Users can read it). A `config.toml` whose owner cannot be verified, or that is not a regular file, is now ignored in favour of the defaults.
+- Service: a client that stops reading progress no longer holds a scan or clean: the write times out and the run stops. Two registry cleans at the same moment no longer overwrite each other's backup file.
+- Docs: synced folders are protected by name only when they sit directly under a user profile (OneDrive, Dropbox, Google Drive, iCloud, Box); sync roots moved elsewhere are not detected and must not be added as custom rules.
 - Development: `scripts\tray-uia-check.ps1` now checks sorting on History too, on three made-up runs written to the throwaway history of the test service, and that **Unlock settings** shows only for an administrator whose tray is not elevated.
 
 ## 0.2.7 (2026-12-15)

@@ -80,7 +80,7 @@ Browser history, passwords, cookies and site data are never touched. Temp files 
 
 OnlyClean deletes files as LocalSystem in folders that ordinary users can write to, so its rules are in the code and no setting can relax them:
 
-- **Protected folders are hard-coded.** Drive roots, `Windows`, `System32`, `WinSxS`, `Program Files`, user profiles, Documents, Desktop, Pictures and synced folders (OneDrive, Dropbox, Google Drive, iCloud, Box) can never be a cleaning target.
+- **Protected folders are hard-coded.** Drive roots, `Windows`, `System32`, `WinSxS`, `Program Files`, user profiles, Documents, Desktop and Pictures can never be a cleaning target. The guard also protects common OneDrive, Dropbox, Google Drive, iCloud and Box folders directly under each user profile; it cannot discover sync roots relocated elsewhere, so do not add those as custom rules.
 - **Links are never followed.** Every folder is opened through a handle, its real path is checked, and listing and deleting go only through that handle. A folder swapped for a junction during a clean is refused.
 - **Least privilege.** The tray never deletes anything itself; the service identifies each caller and cleans a user's folders with that user's own token.
 - **Files in use are skipped**, never forced.

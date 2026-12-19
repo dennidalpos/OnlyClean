@@ -124,8 +124,8 @@ impl Guard {
             ] {
                 protected.push(p.dir.join(d));
             }
-            // OneDrive, "OneDrive - Company", Dropbox, Google Drive...: synced
-            // folders where a delete would propagate to the cloud.
+            // Common synced folders directly under a profile root. Sync
+            // roots relocated elsewhere are not discoverable by this check.
             if let Ok(entries) = std::fs::read_dir(&p.dir) {
                 for e in entries.flatten() {
                     let name = e.file_name().to_string_lossy().to_lowercase();
