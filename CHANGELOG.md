@@ -23,6 +23,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Command line: an invalid configuration file is described once; its error used to be printed twice.
 - Docs: `ONLYCLEAN_LANG` does not change the messages that `onlyclean service ...` receives from the service, which follow the user's language. Docs: how the `custom:` id of a custom rule is written, and that a clean ended before the tray started (such as the startup clean) shows no notification.
 - Docs: synced folders are protected by name only when they sit directly under a user profile (OneDrive, Dropbox, Google Drive, iCloud, Box); sync roots moved elsewhere are not detected and must not be added as custom rules.
+- Docs: the startup clean empties the recycle bin before sign-in, so a file a sync client moves there afterwards stays until the next clean; **Clean now...** from the tray menu deletes nothing until **Confirm: clean now**, while **Clean now** on **Overview** cleans at once.
 - Development: `scripts\tray-uia-check.ps1` now checks sorting on History too, on three made-up runs written to the throwaway history of the test service, and that **Unlock settings** shows only for an administrator whose tray is not elevated.
 
 ## 0.2.7 (2026-12-15)

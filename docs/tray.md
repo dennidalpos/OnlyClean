@@ -9,7 +9,7 @@ The interface is in English or Italian, following the Windows display language; 
 - **Click:** opens the window.
 - **Menu:** **Open OnlyClean** (Apri OnlyClean), **Clean now...** (Pulisci ora...), **Scan** (Analizza), **Cancel** (Annulla, while something runs), **Pause for 24 hours** / **Resume automatic cleans** (Pausa per 24 ore / Riprendi le pulizie automatiche), **Exit** (Esci).
 - **Tooltip:** the last clean and the space it freed.
-- **Clean now...** does not delete straight away: it opens the window on **Preview** and scans. Check the result, then press **Confirm: clean now** (Conferma: pulisci ora) to clean, or **Cancel** (Annulla).
+- **Clean now...** does not delete straight away: it opens the window on **Preview** and scans. Check the result, then press **Confirm: clean now** (Conferma: pulisci ora) to clean, or **Cancel** (Annulla). Until you confirm nothing is deleted and no clean is recorded. The **Clean now** button on **Overview** cleans at once.
 - While a scan or clean started from the window is running, Scan and Clean now are greyed out in the menu.
 
 Starting the tray again, for example from the Start menu, opens the window of the instance already running in that session.

@@ -47,6 +47,8 @@ Each level includes the categories of the levels below it.
 
 A file's age is the newest of its creation and modification times, so an old file just extracted into a temp folder is not deleted right away. Empty subfolders are removed in most categories, never the category's own folder.
 
+The recycle bin is emptied by the clean that runs: at startup the service empties it before you sign in. A file put in the bin afterwards stays until the next clean, for example one that a sync client such as Google Drive or OneDrive moves there when it syncs after sign-in. To check what a clean did, `logs\service.log` has one line per category, such as `Recycle bin: freed ...`, and one line naming the categories that found nothing (see [Service](service.md#data)).
+
 `onlyclean providers` lists the categories and whether each is active.
 
 ## `config.toml`
