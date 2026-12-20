@@ -24,7 +24,7 @@ onlyclean providers --level deep
 |---|---|
 | `--level light\|standard\|deep` | Use this level instead of the configured one. |
 | `--users current\|all\|none` | Your profile (default), every profile (administrator), or system categories only. |
-| `--only <ids>` | Only these categories, comma separated (ids from `onlyclean providers`, `custom:<name>` for custom rules). |
+| `--only <ids>` | Only these categories, comma separated (ids from `onlyclean providers`, `custom:<name>` for custom rules, with the name in lower case and every character other than letters and digits written as `_`: "Old downloads" is `custom:old_downloads`). |
 | `--json` | Print the report as JSON. |
 | `-v`, `--verbose` | Folders, largest files and errors per category. |
 | `-y`, `--yes` | `clean` only: do not ask for confirmation. Without it, `clean --json` asks on stderr too and, when the answer is no, prints the preview as JSON. |

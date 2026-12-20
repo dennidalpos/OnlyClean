@@ -16,7 +16,7 @@ Starting the tray again, for example from the Start menu, opens the window of th
 
 ## Notifications
 
-When a clean ends, including automatic ones, a Windows notification shows the space freed, the number of files and the files skipped because they were in use.
+When a clean ends while the tray is running, including automatic ones, a Windows notification shows the space freed, the number of files and the files skipped because they were in use. A clean that ended before the tray started, such as the startup clean before you sign in, shows only in the tooltip, on the **Overview** and in **History**.
 
 ## Window
 

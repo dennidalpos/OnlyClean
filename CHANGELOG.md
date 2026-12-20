@@ -16,6 +16,9 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Command line: `onlyclean clean --json` no longer deletes without asking. It asks on stderr like `clean` does and, if the answer is no, prints the preview as JSON; scripts pass `--yes` as before.
 - Service, security: on startup the permissions of `config.toml` are reset so only SYSTEM and Administrators can change it (Users can read it). A `config.toml` whose owner cannot be verified, or that is not a regular file, is now ignored in favour of the defaults.
 - Service: a client that stops reading progress no longer holds a scan or clean: the write times out and the run stops. Two registry cleans at the same moment no longer overwrite each other's backup file.
+- Service: the **Every N hours** clean now counts from the service start, as documented. After a restart, or a power-on after a long time off, it used to run again right after the startup clean.
+- Command line: an invalid configuration file is described once; its error used to be printed twice.
+- Docs: how the `custom:` id of a custom rule is written, and that a clean ended before the tray started (such as the startup clean) shows no notification.
 - Docs: synced folders are protected by name only when they sit directly under a user profile (OneDrive, Dropbox, Google Drive, iCloud, Box); sync roots moved elsewhere are not detected and must not be added as custom rules.
 - Development: `scripts\tray-uia-check.ps1` now checks sorting on History too, on three made-up runs written to the throwaway history of the test service, and that **Unlock settings** shows only for an administrator whose tray is not elevated.
 
