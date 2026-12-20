@@ -24,6 +24,6 @@ You can expect an acknowledgement within a few days. Confirmed issues are fixed 
 
 - The protections that matter most are described in [docs/security.md](docs/security.md): hard-coded protected folders, handle-based deletion that never follows links, and per-user cleaning through the service.
 - The tray and the command line talk to the service over a named pipe owned by SYSTEM; the service identifies each caller and lets a standard user clean only their own profile.
-- `config.toml` is ignored unless its owner is an administrator, SYSTEM or TrustedInstaller.
+- `config.toml` is ignored unless its owner is an administrator, SYSTEM or TrustedInstaller (for the command line, also the user running it).
 - An administrator can configure custom rules that delete files: that is expected behavior, not a vulnerability, as long as the hard-coded protections still hold.
 - The MSI and the executables are not code-signed yet; check downloads against the `.sha256` file of each release.
