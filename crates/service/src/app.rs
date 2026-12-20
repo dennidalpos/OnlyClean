@@ -371,6 +371,9 @@ impl App {
                     summary.duration_ms as f64 / 1000.0
                 )
             }));
+            for line in en(|| category_lines(&report)) {
+                log::info(&line);
+            }
             for c in report.categories.iter().filter(|c| !c.refused.is_empty()) {
                 log::warn(&en(|| {
                     format!(
@@ -923,6 +926,33 @@ fn keep_user_cleanable(providers: &mut Vec<ProviderDef>) -> Vec<String> {
     skipped
 }
 
+/// The service.log lines of what each category of a clean did: one per
+/// category that found something, then one naming those that found nothing,
+/// so the log tells which category freed what (the Event Log has the totals).
+fn category_lines(report: &Report) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut empty = Vec::new();
+    for c in &report.categories {
+        let name = onlyclean_core::category_name(&c.id, &c.name);
+        if c.files == 0 && c.locked_files == 0 && c.error_count == 0 {
+            empty.push(name);
+            continue;
+        }
+        lines.push(format!(
+            "{name}: freed {} in {} of {} files, {} in use, {} errors",
+            format_bytes(c.deleted_bytes),
+            c.deleted_files,
+            c.files,
+            c.locked_files,
+            c.error_count
+        ));
+    }
+    if !empty.is_empty() {
+        lines.push(format!("nothing found: {}", empty.join(", ")));
+    }
+    lines
+}
+
 /// The service.log lines for the errors of a clean: one per message kept in
 /// the report (at most `MAX_ERRORS` per category), plus a count of those not
 /// kept, so the logs say which files failed and why.
@@ -996,6 +1026,39 @@ mod tests {
                 .ends_with(": 3 more errors not listed")
         );
         assert!(error_lines(&Report::default()).is_empty());
+    }
+
+    #[test]
+    fn category_lines_say_what_each_category_freed() {
+        let mut report = Report::default();
+        report.categories.push(onlyclean_core::CategoryReport {
+            id: "custom-bin".into(),
+            name: "Cestino X".into(),
+            files: 2,
+            bytes: 2048,
+            deleted_files: 2,
+            deleted_bytes: 2048,
+            ..Default::default()
+        });
+        report.categories.push(onlyclean_core::CategoryReport {
+            id: "custom-a".into(),
+            name: "A".into(),
+            ..Default::default()
+        });
+        report.categories.push(onlyclean_core::CategoryReport {
+            id: "custom-b".into(),
+            name: "B".into(),
+            ..Default::default()
+        });
+        let lines = category_lines(&report);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(
+            lines[0].starts_with("Cestino X: freed ")
+                && lines[0].ends_with(" in 2 of 2 files, 0 in use, 0 errors"),
+            "{lines:?}"
+        );
+        assert_eq!(lines[1], "nothing found: A, B");
+        assert!(category_lines(&Report::default()).is_empty());
     }
 
     #[test]

@@ -32,7 +32,7 @@ On startup the service makes the folder, `logs\` and `backups\` belong to Admini
 | `config.toml` | Configuration. Ignored if its owner is not an administrator. |
 | `state.json` | Pause, last runs, tray restarts after upgrades. |
 | `history.jsonl` | One line per run (the last 500). |
-| `logs\service.log` | Service log. After each clean it lists the files and folders that failed, with the reason (at most 20 per category, then a count of the rest). |
+| `logs\service.log` | Service log. After each clean it gives one line per category with what it freed (files, size, files in use, errors) and one line naming the categories that found nothing, then lists the files and folders that failed, with the reason (at most 20 per category, then a count of the rest). |
 | `backups\` | Backups of the system registry (HKLM). |
 
 ## Event Log
