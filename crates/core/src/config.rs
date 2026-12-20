@@ -45,15 +45,9 @@ impl std::fmt::Display for ConfigError {
     }
 }
 
-impl std::error::Error for ConfigError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            ConfigError::Read { source, .. } | ConfigError::Write { source, .. } => Some(source),
-            ConfigError::Parse(e) => Some(e),
-            ConfigError::Invalid(_) => None,
-        }
-    }
-}
+/// No `source()`: the message above already includes the cause, and error
+/// printers that walk the chain (`{:#}` of anyhow) would repeat it.
+impl std::error::Error for ConfigError {}
 
 impl From<toml::de::Error> for ConfigError {
     fn from(e: toml::de::Error) -> Self {
@@ -468,6 +462,15 @@ action = "recycle_bin"
         assert_eq!(p.scope, Scope::PerUser);
         assert_eq!(p.filter.min_age_hours, 60 * 24);
         assert_eq!(Config::from_toml(&c.to_toml()).unwrap(), c);
+    }
+
+    #[test]
+    fn config_errors_state_their_cause_once() {
+        use std::error::Error;
+        let e = Config::from_toml("level = \"max\"").unwrap_err();
+        // The cause is in the message; a source would print it twice.
+        assert!(e.to_string().contains("max"), "{e}");
+        assert!(e.source().is_none());
     }
 
     #[test]
