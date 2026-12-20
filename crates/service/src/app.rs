@@ -19,20 +19,23 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Data folder: SYSTEM and Administrators full control, Users read only.
 /// Builds a log line in English: the service log and the Event Log are
 /// English only, whatever the language of the request being served.
 fn en<R>(f: impl FnOnce() -> R) -> R {
     onlyclean_i18n::with_lang(onlyclean_i18n::Lang::En, f)
 }
 
-pub const DATA_DIR_SDDL: &str = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
+/// Data folder: owned by Administrators; SYSTEM and Administrators full
+/// control, Users read only.
+pub const DATA_DIR_SDDL: &str = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
 /// config.toml: SYSTEM and Administrators may change it; Users may read it.
+/// Its owner is left as it is: [`App::load_config`] trusts it by its owner.
 pub(crate) const CONFIG_FILE_SDDL: &str = "D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)";
-/// state.json, history.jsonl and logs\: SYSTEM and Administrators only. They
-/// name the users who cleaned, which a standard user may not read.
-const PRIVATE_DIR_SDDL: &str = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
-const PRIVATE_FILE_SDDL: &str = "D:PAI(A;;FA;;;SY)(A;;FA;;;BA)";
+/// state.json, history.jsonl and logs\: owned by Administrators, SYSTEM and
+/// Administrators only. They name the users who cleaned, which a standard
+/// user may not read.
+const PRIVATE_DIR_SDDL: &str = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+const PRIVATE_FILE_SDDL: &str = "O:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)";
 /// Owners trusted for config.toml: SYSTEM, Administrators, TrustedInstaller.
 const TRUSTED_OWNERS: [&str; 3] = [
     "S-1-5-18",
@@ -128,9 +131,10 @@ pub struct App {
 
 impl App {
     pub fn new(paths: Paths, hardened: bool, events: Sender<Event>) -> std::io::Result<App> {
-        std::fs::create_dir_all(paths.log.parent().expect("log has a parent"))?;
-        if hardened {
-            win::set_protected_dacl(&paths.dir, DATA_DIR_SDDL)?;
+        if !hardened {
+            std::fs::create_dir_all(paths.log.parent().expect("log has a parent"))?;
+        } else {
+            harden_folders(&paths)?;
             match std::fs::symlink_metadata(&paths.config) {
                 Ok(metadata) if metadata.is_file() => {
                     win::set_protected_dacl(&paths.config, CONFIG_FILE_SDDL)?;
@@ -139,12 +143,7 @@ impl App {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
             }
-            // After the folder: its DACL does not reach protected children.
             // Also fixes files written by versions before 0.2.8.
-            win::set_protected_dacl(
-                paths.log.parent().expect("log has a parent"),
-                PRIVATE_DIR_SDDL,
-            )?;
             for file in [&paths.state, &paths.history] {
                 if file.exists() {
                     win::set_protected_dacl(file, PRIVATE_FILE_SDDL)?;
@@ -680,7 +679,25 @@ impl App {
                         ),
                     };
                 }
-                match onlyclean_registry::restore(&self.paths.backups.join(&name), Hive::Hklm) {
+                let path = self.paths.backups.join(&name);
+                // The service writes its backups as SYSTEM: a file owned by
+                // anyone else was not written by it and is never restored.
+                if self.hardened
+                    && !win::owner_sid(&path)
+                        .is_ok_and(|owner| TRUSTED_OWNERS.contains(&owner.as_str()))
+                {
+                    log::error(&format!(
+                        "{}: not owned by SYSTEM or Administrators, restore refused",
+                        path.display()
+                    ));
+                    return Response::Error {
+                        message: t!(
+                            "{name}: il file non è stato scritto dal servizio, ripristino rifiutato",
+                            "{name}: the file was not written by the service, restore refused"
+                        ),
+                    };
+                }
+                match onlyclean_registry::restore(&path, Hive::Hklm) {
                     Ok(values) => {
                         log::event(&format!(
                             "HKLM registry restored from {name} ({})",
@@ -802,6 +819,55 @@ impl App {
         self.cancel.store(true, Ordering::SeqCst);
         let _ = self.events.send(Event::Stop);
     }
+}
+
+/// As the real service, before anything is read or written in the data
+/// folder. A standard user may create `C:\ProgramData\OnlyClean` before the
+/// install, and the owner of a folder can always change its permissions:
+/// such a folder could hold links that make the service, as SYSTEM, write or
+/// re-permission other files. So the data folder, logs\ and backups\ must be
+/// plain folders (a link there stops the start), they are given to
+/// Administrators with their DACLs, and a link or hard link among their
+/// files is removed (only the link: its target is left alone).
+fn harden_folders(paths: &Paths) -> std::io::Result<()> {
+    let logs = paths.log.parent().expect("log has a parent");
+    // Parent first: logs\ is created only inside a folder already checked.
+    for (dir, sddl) in [
+        (paths.dir.as_path(), DATA_DIR_SDDL),
+        (logs, PRIVATE_DIR_SDDL),
+    ] {
+        std::fs::create_dir_all(dir)?;
+        win::require_plain_dir(dir)?;
+        win::set_protected_dacl(dir, sddl)?;
+    }
+    let mut folders = vec![paths.dir.as_path(), logs];
+    match std::fs::symlink_metadata(&paths.backups) {
+        Ok(_) => {
+            win::require_plain_dir(&paths.backups)?;
+            win::set_protected_dacl(&paths.backups, DATA_DIR_SDDL)?;
+            folders.push(&paths.backups);
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    for folder in folders {
+        for entry in std::fs::read_dir(folder)? {
+            let path = entry?.path();
+            if !win::is_link(&path)? {
+                continue;
+            }
+            log::error(&format!(
+                "{}: a link or hard link in the data folder, removed",
+                path.display()
+            ));
+            if std::fs::symlink_metadata(&path)?.is_dir() {
+                std::fs::remove_dir(&path)?;
+            } else {
+                std::fs::remove_file(&path)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The last `limit` runs of history.jsonl `caller` may see, newest first:

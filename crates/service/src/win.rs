@@ -303,23 +303,35 @@ pub(crate) fn dacl_sddl(path: &Path) -> String {
 pub fn set_protected_dacl(path: &Path, sddl: &str) -> std::io::Result<()> {
     use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
     use windows_sys::Win32::Security::{
-        ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl,
-        PROTECTED_DACL_SECURITY_INFORMATION,
+        ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
+        OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSID,
     };
     let sd = SecurityDescriptor::from_sddl(sddl)?;
     let (mut present, mut defaulted) = (0, 0);
     let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut owner: PSID = std::ptr::null_mut();
     let w = wide(path.as_os_str());
-    // SAFETY: `sd` stays alive while `dacl`, which points into it, is used.
+    // SAFETY: `sd` stays alive while `dacl` and `owner`, which point into it,
+    // are used.
     unsafe {
-        if GetSecurityDescriptorDacl(sd.as_ptr(), &mut present, &mut dacl, &mut defaulted) == 0 {
+        if GetSecurityDescriptorDacl(sd.as_ptr(), &mut present, &mut dacl, &mut defaulted) == 0
+            || GetSecurityDescriptorOwner(sd.as_ptr(), &mut owner, &mut defaulted) == 0
+        {
             return Err(std::io::Error::last_os_error());
         }
+        // An owner in the SDDL (`O:BA`) is set too: the owner of an object
+        // may always change its DACL, so a folder a standard user created
+        // before the install would otherwise stay theirs.
+        let owner_info = if owner.is_null() {
+            0
+        } else {
+            OWNER_SECURITY_INFORMATION
+        };
         let rc = SetNamedSecurityInfoW(
             w.as_ptr(),
             SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            std::ptr::null_mut(),
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION | owner_info,
+            owner,
             std::ptr::null_mut(),
             dacl,
             std::ptr::null(),
@@ -329,6 +341,67 @@ pub fn set_protected_dacl(path: &Path, sddl: &str) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+
+/// Fails unless `path` is a plain folder: not a junction, symlink or mount
+/// point, which would send everything the service writes there elsewhere.
+pub fn require_plain_dir(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::fs::MetadataExt;
+    let metadata = std::fs::symlink_metadata(path)?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || !metadata.is_dir() {
+        return Err(std::io::Error::other(format!(
+            "{} is not a plain folder (a link?): refused",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// True when `path` is a link (symlink, junction) or a file with more than
+/// one name (hard link): writing to it, or changing its permissions, would
+/// reach another file.
+pub fn is_link(path: &Path) -> std::io::Result<bool> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        GetFileInformationByHandle, OPEN_EXISTING,
+    };
+    let metadata = std::fs::symlink_metadata(path)?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Ok(true);
+    }
+    if metadata.is_dir() {
+        return Ok(false);
+    }
+    let w = wide(path.as_os_str());
+    // SAFETY: NUL-terminated path; the handle is owned by `Handle`.
+    let h = unsafe {
+        CreateFileW(
+            w.as_ptr(),
+            FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT,
+            std::ptr::null_mut(),
+        )
+    };
+    if h == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error());
+    }
+    let h = Handle(h);
+    // SAFETY: valid handle and out-pointer.
+    unsafe {
+        let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        if GetFileInformationByHandle(h.0, &mut info) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(info.nNumberOfLinks > 1)
+    }
 }
 
 /// Opens `path` for writing, creating it with the DACL of `sddl` when it does
@@ -525,6 +598,42 @@ mod tests {
             .unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "c\n");
         assert_eq!(dacl_sddl(&file), dacl);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn links_in_the_data_folder_are_recognized() {
+        let dir = std::env::temp_dir().join(format!("onlyclean-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let real = dir.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        require_plain_dir(&real).unwrap();
+
+        let junction = dir.join("junction");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&real)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if made {
+            assert!(require_plain_dir(&junction).is_err());
+            assert!(is_link(&junction).unwrap());
+        }
+
+        let file = real.join("history.jsonl");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(!is_link(&file).unwrap());
+        assert!(require_plain_dir(&file).is_err(), "a file is not a folder");
+        let second = dir.join("second-name.jsonl");
+        std::fs::hard_link(&file, &second).unwrap();
+        assert!(is_link(&file).unwrap(), "two names: a hard link");
+        assert!(is_link(&second).unwrap());
+        assert!(!is_link(&real).unwrap());
+
+        if made {
+            std::fs::remove_dir(&junction).unwrap();
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

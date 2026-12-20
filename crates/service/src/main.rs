@@ -109,7 +109,6 @@ fn console(args: &[String]) -> Result<()> {
         )),
     };
     let paths = Paths::new(dir);
-    std::fs::create_dir_all(paths.log.parent().expect("log has a parent"))?;
     log::init(paths.log.clone(), true);
     let (tx, rx) = mpsc::channel();
     let app = Arc::new(App::new(paths, hardened, tx)?);
@@ -147,7 +146,6 @@ fn service_main(_arguments: Vec<OsString>) {
 
 fn run_service() -> Result<()> {
     let paths = Paths::new(Paths::default_dir());
-    std::fs::create_dir_all(paths.log.parent().expect("log has a parent"))?;
     log::init(paths.log.clone(), false);
 
     let (tx, rx) = mpsc::channel::<Event>();

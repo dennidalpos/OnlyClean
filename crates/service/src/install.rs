@@ -85,6 +85,7 @@ pub fn install() -> Result<()> {
 
     let dir = Paths::default_dir();
     std::fs::create_dir_all(&dir)?;
+    win::require_plain_dir(&dir)?;
     win::set_protected_dacl(&dir, DATA_DIR_SDDL).context(pick(
         "permessi della cartella dati",
         "permissions of the data folder",
