@@ -16,7 +16,7 @@ Set in the `[triggers]` section of the configuration or on the **Pianificazione*
 
 - **Startup:** within 15 minutes of power-on, every profile and the system categories.
 - **Sign-in:** only that user's categories, also over Remote Desktop.
-- **Interval:** every N hours.
+- **Interval:** every N hours, counted from the service start: a restart does not trigger an extra clean.
 - **Low disk space:** below a free-space percentage on `%SystemDrive%`, at most every 6 hours.
 
 The Windows Update download category is skipped while the Windows Update service is running.
