@@ -247,6 +247,40 @@ unsafe fn sid_string(sid: *mut std::ffi::c_void) -> Option<String> {
     }
 }
 
+/// The owner of a file or folder, as a SID string.
+pub fn owner_sid(path: &Path) -> std::io::Result<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
+    use windows_sys::Win32::Security::{OWNER_SECURITY_INFORMATION, PSID};
+    let w = wide(path.as_os_str());
+    let mut owner: PSID = std::ptr::null_mut();
+    let mut sd: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: valid out-pointers; `owner` points into `sd`, freed after use.
+    unsafe {
+        let rc = GetNamedSecurityInfoW(
+            w.as_ptr(),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut sd,
+        );
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc as i32));
+        }
+        let sid = sid_string(owner);
+        LocalFree(sd);
+        sid.ok_or_else(|| std::io::Error::other("ConvertSidToStringSid"))
+    }
+}
+
+/// SYSTEM, Administrators or TrustedInstaller.
+pub fn is_trusted_sid(sid: &str) -> bool {
+    TRUSTED_SIDS.contains(&sid)
+}
+
 /// Owner trusted, and no allow entry that applies to the object itself
 /// grants a replace right to anyone but the trusted accounts.
 fn protected_object(path: &Path) -> bool {
@@ -321,6 +355,23 @@ fn protected_object(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn owner_of_a_new_file_is_this_account_or_administrators() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("config.toml");
+        std::fs::write(&file, b"x").unwrap();
+        let owner = owner_sid(&file).unwrap();
+        let me = crate::impersonate::process_user_sid().unwrap();
+        assert!(me.starts_with("S-1-"), "{me}");
+        // Elevated, new files belong to Administrators.
+        assert!(owner == me || is_trusted_sid(&owner), "{owner} vs {me}");
+        let windir = std::env::var_os("WINDIR").unwrap();
+        let kernel = Path::new(&windir).join("System32").join("kernel32.dll");
+        assert!(is_trusted_sid(&owner_sid(&kernel).unwrap()));
+        let missing = owner_sid(&tmp.path().join("missing.toml")).unwrap_err();
+        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+    }
 
     #[test]
     fn user_folders_are_replaceable_system_files_are_not() {

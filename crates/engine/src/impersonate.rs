@@ -39,6 +39,18 @@ impl Drop for AsUser {
     }
 }
 
+/// SID of the account running this process.
+pub fn process_user_sid() -> Option<String> {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: the pseudo handle needs no closing; the token is owned by `Token`.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return None;
+    }
+    let token = Token(token);
+    token_sid(token.0)
+}
+
 fn token_sid(token: HANDLE) -> Option<String> {
     let mut buf = vec![0u64; 64]; // 512 bytes, aligned for TOKEN_USER
     let mut len = 0u32;

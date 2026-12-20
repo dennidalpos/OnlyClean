@@ -4,7 +4,7 @@
 
 Messages, prompts and errors follow the Windows display language (Italian or English) or the choice made in the tray; set `ONLYCLEAN_LANG=it` or `en` to force one (see [Configuration](configuration.md#language)). `ONLYCLEAN_LANG` changes only the text of the command line itself: with `onlyclean service ...` the category names, notes and errors written by the service follow your choice in the tray, otherwise your Windows display language (see [Service](service.md#event-log)). Confirmation prompts accept `y`/`yes` as well as `s`/`sì`. `--help` follows the same language, and so do the common parsing errors (an unknown option or subcommand, a missing or invalid value, a missing argument, options that cannot go together); rarer parser errors stay in English. The exit code of a parsing error is 2 in both languages. With `--json` the field names, ids and numbers never change; text values (category names, notes, errors) are in the chosen language, so scripts should match categories by `id`.
 
-All commands accept `--config <file>`; the default is `%ProgramData%\OnlyClean\config.toml`.
+All commands accept `--config <file>`; the default is `%ProgramData%\OnlyClean\config.toml`. The default file is used only if it belongs to SYSTEM, Administrators, TrustedInstaller or to you: without the service, any user can create that folder, and a configuration of theirs would choose what an administrator cleans. Otherwise the command stops with an error; a file given with `--config` is not checked.
 
 ## Clean directly
 

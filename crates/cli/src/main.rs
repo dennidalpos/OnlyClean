@@ -197,6 +197,37 @@ fn default_config_path() -> PathBuf {
     base.join("OnlyClean").join("config.toml")
 }
 
+/// Refuses a default config.toml owned by someone other than SYSTEM,
+/// Administrators, TrustedInstaller or the account running the command.
+/// Without the service, any user may create `C:\ProgramData\OnlyClean` and
+/// put a config there whose custom folders an administrator would then clean.
+fn check_config_owner(path: &std::path::Path) -> Result<()> {
+    let owner = match fsx::owner_sid(path) {
+        Ok(owner) => owner,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(e).with_context(|| {
+                t!(
+                    "proprietario di {} non verificabile",
+                    "cannot verify the owner of {}",
+                    path.display()
+                )
+            });
+        }
+    };
+    let own = onlyclean_engine::impersonate::process_user_sid();
+    if fsx::is_trusted_sid(&owner) || own.as_deref() == Some(owner.as_str()) {
+        return Ok(());
+    }
+    bail!(t!(
+        "{} appartiene a {owner}, non a un amministratore né a te: non viene usato. \
+         Eliminalo o indica un altro file con --config.",
+        "{} belongs to {owner}, not to an administrator or to you: not used. \
+         Delete it or give another file with --config.",
+        path.display()
+    ))
+}
+
 fn main() -> ExitCode {
     onlyclean_i18n::init_user();
     match real_main() {
@@ -244,6 +275,11 @@ fn real_main() -> Result<ExitCode> {
         .unwrap_or_else(|e| parse_error(e, italian));
     let config_path = cli.config.clone().unwrap_or_else(default_config_path);
     let load = || {
+        // A path given with --config is the caller's choice; the default one
+        // must not be someone else's file (see `check_config_owner`).
+        if cli.config.is_none() {
+            check_config_owner(&config_path)?;
+        }
         onlyclean_engine::load_config(&config_path)
             .with_context(|| format!("config {}", config_path.display()))
     };
