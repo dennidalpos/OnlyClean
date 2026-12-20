@@ -453,15 +453,7 @@ impl App {
         if config.triggers.on_boot && at_boot {
             self.auto_run(Trigger::Boot, &config);
         }
-        {
-            // The interval counts from now, so a restart of the service
-            // does not trigger an immediate extra run.
-            let mut state = self.state();
-            if state.last_interval_run.is_none() {
-                state.last_interval_run = Some(now_unix());
-                self.save_state(&state);
-            }
-        }
+        self.start_interval_clock();
         loop {
             match events.recv_timeout(TICK) {
                 Ok(Event::Stop) | Err(RecvTimeoutError::Disconnected) => return,
@@ -470,6 +462,15 @@ impl App {
                 Err(RecvTimeoutError::Timeout) => self.periodic(),
             }
         }
+    }
+
+    /// The interval counts from the service start, as docs/configuration.md
+    /// says: a restart (or a reboot after a long time off) must not start an
+    /// extra clean right after the startup one.
+    fn start_interval_clock(&self) {
+        let mut state = self.state();
+        state.last_interval_run = Some(now_unix());
+        self.save_state(&state);
     }
 
     /// Said once at start (the config is read every minute): categories of
@@ -594,8 +595,9 @@ impl App {
                         "Pausing automatic cleans",
                     ));
                 }
+                let hours = hours.clamp(1, 24 * 30);
                 let mut state = self.state();
-                state.paused_until = Some(now_unix() + u64::from(hours.clamp(1, 24 * 30)) * 3600);
+                state.paused_until = Some(now_unix() + u64::from(hours) * 3600);
                 self.save_state(&state);
                 log::event(&format!(
                     "automatic cleans paused for {hours} hours by {}",
@@ -1002,6 +1004,22 @@ mod tests {
         assert!(!new_app().tray_restart_due("{A}"));
         // Another package (a rebuild or a new version): due again.
         assert!(new_app().tray_restart_due("{B}"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn interval_counts_from_the_service_start() {
+        let dir =
+            std::env::temp_dir().join(format!("onlyclean-interval-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Last interval run long ago (the PC was off for days).
+        std::fs::write(dir.join("state.json"), br#"{"last_interval_run":1000}"#).unwrap();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let app = App::new(Paths::new(dir.clone()), false, tx).unwrap();
+        let before = now_unix();
+        app.start_interval_clock();
+        let last = app.state().last_interval_run.unwrap();
+        assert!(last >= before, "clock not restarted: {last}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
