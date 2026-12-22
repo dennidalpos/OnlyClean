@@ -25,7 +25,7 @@ The Windows Update download category is skipped while the Windows Update service
 
 `%ProgramData%\OnlyClean\`, writable only by SYSTEM and Administrators. Users can read `config.toml` and `backups\`; `state.json`, `history.jsonl` and `logs\` name the users who cleaned, so only SYSTEM and Administrators can read them.
 
-On startup the service makes the folder, `logs\` and `backups\` belong to Administrators and resets their permissions, so a folder that a standard user created before the install is no longer theirs. If one of them is a link (junction, symlink), the service does not start. A link or hard link among their files is removed, the link only. A registry backup that SYSTEM or Administrators do not own is not restored.
+On startup the service makes the folder, `logs\` and `backups\` belong to Administrators and resets their permissions, so a folder that a standard user created before the install is no longer theirs. If one of them is a link (junction, symlink), the service does not start. Nothing is written to `service.log` before these checks pass, so an error in them is only in the Event Log. A link or hard link among their files is removed, the link only. A registry backup that SYSTEM or Administrators do not own is not restored.
 
 | File | Content |
 |---|---|

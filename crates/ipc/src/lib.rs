@@ -77,20 +77,28 @@ pub struct RunSummary {
 }
 
 impl RunSummary {
+    /// Was it a run for every user? A run with a SID was for that user only,
+    /// even if their account is called like [`ALL_USERS_SCOPE`].
+    fn is_all_users(&self) -> bool {
+        self.sid.is_none() && self.scope == ALL_USERS_SCOPE
+    }
+
     /// May `caller` (SID, user name) see this run without being an
     /// administrator? Runs for every user, and their own: by SID, or by name
     /// in history lines older than the SID.
     pub fn is_for(&self, sid: &str, name: &str) -> bool {
-        self.scope == ALL_USERS_SCOPE
+        self.is_all_users()
             || match &self.sid {
                 Some(s) => s == sid,
                 None => self.scope == name,
             }
     }
 
-    /// [`Self::scope`] for display, in the current language.
+    /// [`Self::scope`] for display, in the current language. Clients do not
+    /// get the SID, so they cannot tell a user called like
+    /// [`ALL_USERS_SCOPE`] from a run for every user.
     pub fn scope_label(&self) -> &str {
-        if self.scope == ALL_USERS_SCOPE {
+        if self.is_all_users() {
             onlyclean_i18n::pick(ALL_USERS_SCOPE, "all users")
         } else {
             &self.scope
@@ -508,6 +516,26 @@ pub fn now_unix() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_user_called_like_the_all_users_scope_keeps_their_runs() {
+        let run = |scope: &str, sid: Option<&str>| RunSummary {
+            sid: sid.map(Into::into),
+            ..RunSummary::from_report(&Report::default(), 1, 0, Trigger::Manual, scope.into())
+        };
+        let theirs = run(ALL_USERS_SCOPE, Some("S-1-5-21-1"));
+        assert!(theirs.is_for("S-1-5-21-1", ALL_USERS_SCOPE));
+        assert!(!theirs.is_for("S-1-5-21-2", "anna"));
+        // Not translated: it is the name of an account.
+        onlyclean_i18n::with_lang(onlyclean_i18n::Lang::En, || {
+            assert_eq!(theirs.scope_label(), ALL_USERS_SCOPE);
+            assert_eq!(run(ALL_USERS_SCOPE, None).scope_label(), "all users");
+        });
+        // Runs for every user, and lines older than the SID.
+        assert!(run(ALL_USERS_SCOPE, None).is_for("S-1-5-21-2", "anna"));
+        assert!(run("anna", None).is_for("S-1-5-21-2", "anna"));
+        assert!(!run("anna", None).is_for("S-1-5-21-1", "bruno"));
+    }
 
     #[test]
     fn registry_clean_categories_are_optional() {

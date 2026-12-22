@@ -133,8 +133,11 @@ impl App {
     pub fn new(paths: Paths, hardened: bool, events: Sender<Event>) -> std::io::Result<App> {
         if !hardened {
             std::fs::create_dir_all(paths.log.parent().expect("log has a parent"))?;
+            log::enable_file();
         } else {
             harden_folders(&paths)?;
+            // Not before: a link in the data folder would lead the log away.
+            log::enable_file();
             match std::fs::symlink_metadata(&paths.config) {
                 Ok(metadata) if metadata.is_file() => {
                     win::set_protected_dacl(&paths.config, CONFIG_FILE_SDDL)?;
@@ -1094,6 +1097,7 @@ mod tests {
             line(4, "anna", Some("S-1-5-21-1")),
             line(5, "bruno", Some("S-1-5-21-2")),
             line(6, "anna", Some("S-1-5-21-9")), // another "anna"
+            line(7, ALL_USERS_SCOPE, Some("S-1-5-21-3")), // a user's name
         ]
         .concat();
         let anna = Caller {
@@ -1109,7 +1113,7 @@ mod tests {
             ..anna
         };
         let all = visible_runs(&text, 100, &admin);
-        assert_eq!(started(all.clone()), [6, 5, 4, 3, 2, 1]);
+        assert_eq!(started(all.clone()), [7, 6, 5, 4, 3, 2, 1]);
         // SIDs never leave the service.
         assert!(all.iter().all(|r| r.sid.is_none()));
         assert!(!serde_json::to_string(&all).unwrap().contains("S-1-5-21"));

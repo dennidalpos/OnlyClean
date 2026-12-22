@@ -620,7 +620,7 @@ mod tests {
         assert!(data.exists() && program.exists());
         assert!(
             fs::metadata(&read_only).unwrap().permissions().readonly(),
-            "the attribute is put back"
+            "the attribute is still there"
         );
 
         drop(views);
@@ -668,7 +668,8 @@ mod tests {
         // The folder's "delete child" right would allow the deletion too.
         let _folder = Denied::new(t.path(), "DC");
         let _file = Denied::new(&no_delete, "DE");
-        // Deletable, but its read-only attribute cannot be cleared.
+        // Deletable, but Windows ignores its read-only attribute only for
+        // who may change it.
         let _attributes = Denied::new(&no_attributes, "WA");
         let r = run(t.path(), &Filter::default(), Action::Delete, false);
         assert_eq!((r.locked_files, r.deleted_files), (0, 0));
@@ -679,6 +680,41 @@ mod tests {
             r.errors
         );
         assert!(no_delete.exists() && no_attributes.exists());
+    }
+
+    /// Being unable to change attributes only matters for a read-only file.
+    #[test]
+    fn files_without_the_attribute_right_are_deleted() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("a.tmp");
+        fs::write(&file, b"x").unwrap();
+        let _attributes = Denied::new(&file, "WA");
+        let r = run(t.path(), &Filter::default(), Action::Delete, false);
+        assert_eq!(r.error_count, 0, "{:?}", r.errors);
+        assert_eq!(r.deleted_files, 1);
+        assert!(!file.exists());
+    }
+
+    /// A hard link planted in a cleaned folder: only that name goes, the file
+    /// stays read-only under its other name.
+    #[test]
+    fn read_only_hard_links_keep_the_attribute() {
+        let outside = tempfile::tempdir().unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let (target, link) = (outside.path().join("target"), t.path().join("link.tmp"));
+        fs::write(&target, b"x").unwrap();
+        set_readonly(&target);
+        fs::hard_link(&target, &link).unwrap();
+        // Also while the file is mapped, when nothing can be deleted.
+        let view = Mapped::new(&target, 0);
+        let r = run(t.path(), &Filter::default(), Action::Delete, false);
+        assert_eq!(r.error_count, 0, "{:?}", r.errors);
+        assert_eq!(r.locked_files + r.deleted_files, 1);
+        assert!(fs::metadata(&target).unwrap().permissions().readonly());
+        drop(view);
+        run(t.path(), &Filter::default(), Action::Delete, false);
+        assert!(!link.exists());
+        assert!(fs::metadata(&target).unwrap().permissions().readonly());
     }
 
     #[test]

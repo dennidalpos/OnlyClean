@@ -14,14 +14,20 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use windows_sys::Wdk::Storage::FileSystem::{FileDispositionInformation, NtSetInformationFile};
+use windows_sys::Wdk::Storage::FileSystem::{
+    FILE_DISPOSITION_DELETE, FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE,
+    FILE_DISPOSITION_INFORMATION, FILE_DISPOSITION_INFORMATION_EX, FILE_INFORMATION_CLASS,
+    FileDispositionInformation, FileDispositionInformationEx, NtSetInformationFile,
+};
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_NO_MORE_FILES, ERROR_USER_MAPPED_FILE, GENERIC_READ, HANDLE,
     INVALID_HANDLE_VALUE, NTSTATUS, RtlNtStatusToDosError, STATUS_CANNOT_DELETE,
+    STATUS_INVALID_DEVICE_REQUEST, STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER,
+    STATUS_NOT_IMPLEMENTED, STATUS_NOT_SUPPORTED,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY,
-    FILE_ATTRIBUTE_READONLY, FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_ATTRIBUTE_READONLY, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_FULL_DIR_INFO, FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES,
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES, FileBasicInfo,
     FileFullDirectoryInfo, FileFullDirectoryRestartInfo, GetFileInformationByHandle,
@@ -85,15 +91,20 @@ fn open(path: &Path, access: u32, dir: bool) -> io::Result<Handle> {
     }
 }
 
-fn attributes(h: &Handle) -> io::Result<u32> {
+fn information(h: &Handle) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
     // SAFETY: valid handle and out-pointer.
     unsafe {
         let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
         if GetFileInformationByHandle(h.0, &mut info) == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(info.dwFileAttributes)
+        Ok(info)
     }
+}
+
+/// True also when the attributes cannot be read.
+fn is_readonly(h: &Handle) -> bool {
+    information(h).map_or(true, |i| i.dwFileAttributes & FILE_ATTRIBUTE_READONLY != 0)
 }
 
 /// The path the handle really refers to, in the usual `C:\...` form.
@@ -130,9 +141,9 @@ fn same_path(a: &str, b: &Path) -> bool {
 
 /// Opens `expected` and checks that it is not a link and that it really is
 /// there (no link anywhere on the way). `want_dir`: it must be a folder.
-fn open_verified(expected: &Path, access: u32, want_dir: bool) -> io::Result<(Handle, u32)> {
+fn open_verified(expected: &Path, access: u32, want_dir: bool) -> io::Result<Handle> {
     let h = open(expected, access, want_dir)?;
-    let attrs = attributes(&h)?;
+    let attrs = information(&h)?.dwFileAttributes;
     if attrs & LINK_LIKE != 0 {
         return Err(io::Error::other(t!(
             "{}: è un collegamento, non toccato",
@@ -151,7 +162,7 @@ fn open_verified(expected: &Path, access: u32, want_dir: bool) -> io::Result<(Ha
     if !same_path(&actual, expected) {
         return Err(moved(expected, &actual));
     }
-    Ok((h, attrs))
+    Ok(h)
 }
 
 /// One entry of a folder, as listed from the folder's handle.
@@ -188,7 +199,7 @@ fn filetime(t: i64) -> SystemTime {
 /// Lists the folder `expected` from a verified handle: the names returned
 /// are really inside it, whatever happens to the path meanwhile.
 pub fn list_dir(expected: &Path) -> io::Result<Vec<Entry>> {
-    let (h, _) = open_verified(expected, GENERIC_READ, true)?;
+    let h = open_verified(expected, GENERIC_READ, true)?;
     let mut out = Vec::new();
     let mut buf = vec![0u64; 8 * 1024]; // 64 KiB, 8-byte aligned
     let mut class = FileFullDirectoryRestartInfo;
@@ -239,42 +250,73 @@ pub fn list_dir(expected: &Path) -> io::Result<Vec<Entry>> {
     }
 }
 
-/// Deletes the file or empty folder `expected` through a verified handle.
-/// A read-only file is made writable through the same handle first. A file
-/// that a program has mapped in memory fails with `ERROR_USER_MAPPED_FILE`.
+/// Deletes the file or empty folder `expected` through a verified handle,
+/// read-only ones included. A file that a program has mapped in memory fails
+/// with `ERROR_USER_MAPPED_FILE`.
 pub fn delete(expected: &Path, dir: bool) -> io::Result<()> {
-    let opened = match open_verified(
-        expected,
-        DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
-        dir,
-    ) {
-        // Some files grant delete but not attribute changes.
-        Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED) => {
-            open_verified(expected, DELETE | FILE_READ_ATTRIBUTES, dir)
-        }
-        other => other,
+    let access = DELETE | FILE_READ_ATTRIBUTES;
+    let (h, may_ignore_readonly) =
+        match open_verified(expected, access | FILE_WRITE_ATTRIBUTES, dir) {
+            // Some files grant delete but not attribute changes.
+            Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED) => {
+                (open_verified(expected, access, dir)?, false)
+            }
+            other => (other?, true),
+        };
+    // The attribute belongs to the file, not to the name: clearing it would
+    // change a file that a user hard-linked here and that stays elsewhere.
+    let info = FILE_DISPOSITION_INFORMATION_EX {
+        Flags: FILE_DISPOSITION_DELETE | FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE,
     };
-    let (h, attrs) = opened?;
-    if attrs & FILE_ATTRIBUTE_READONLY != 0 {
-        set_attributes(&h, attrs & !FILE_ATTRIBUTE_READONLY)?;
+    match mark_for_deletion(&h, FileDispositionInformationEx, &info) {
+        // Windows before 1809 does not know the flag, Windows before 1607
+        // and some file systems (FAT) do not know the class.
+        STATUS_INVALID_INFO_CLASS
+        | STATUS_INVALID_PARAMETER
+        | STATUS_NOT_SUPPORTED
+        | STATUS_NOT_IMPLEMENTED
+        | STATUS_INVALID_DEVICE_REQUEST => delete_clearing_readonly(&h, expected, dir),
+        // The file is mapped, or it is read-only and the handle may not
+        // change attributes: Windows does not ignore the attribute then.
+        STATUS_CANNOT_DELETE if !dir && (may_ignore_readonly || !is_readonly(&h)) => Err(mapped()),
+        status => check(status),
     }
-    let status = mark_for_deletion(&h);
-    if status < 0 {
-        // Built before the attribute is put back, which may fail in turn.
-        let e = deletion_error(&h, status, dir);
-        if attrs & FILE_ATTRIBUTE_READONLY != 0 {
-            let _ = set_attributes(&h, attrs);
+}
+
+/// [`delete`] where Windows cannot ignore the read-only attribute: it is
+/// cleared first, but only on a file that has no other name.
+fn delete_clearing_readonly(h: &Handle, expected: &Path, dir: bool) -> io::Result<()> {
+    let before = information(h)?;
+    let attrs = before.dwFileAttributes;
+    let readonly = attrs & FILE_ATTRIBUTE_READONLY != 0;
+    if readonly {
+        if before.nNumberOfLinks > 1 {
+            return Err(io::Error::other(t!(
+                "{}: file di sola lettura con altri nomi (hard link), non toccato",
+                "{}: read-only file with other names (hard links), left alone",
+                expected.display()
+            )));
         }
-        return Err(e);
+        set_attributes(h, attrs & !FILE_ATTRIBUTE_READONLY)?;
     }
-    Ok(())
+    let info = FILE_DISPOSITION_INFORMATION { DeleteFile: true };
+    let result = match mark_for_deletion(h, FileDispositionInformation, &info) {
+        // Also the answer for a read-only file: someone may have set the
+        // attribute again after we cleared it.
+        STATUS_CANNOT_DELETE if !dir && !is_readonly(h) => Err(mapped()),
+        status => check(status),
+    };
+    if readonly {
+        // After a success too: a hard link may have been made meanwhile.
+        let _ = set_attributes(h, attrs);
+    }
+    result
 }
 
 /// Asks for the deletion when the handle closes. The native call, because
 /// Win32 turns both "mapped in memory" and a real denial (such as one from an
-/// antivirus) into `ERROR_ACCESS_DENIED`.
-fn mark_for_deletion(h: &Handle) -> NTSTATUS {
-    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+/// antivirus) into `ERROR_ACCESS_DENIED`. `info` is the structure of `class`.
+fn mark_for_deletion<T>(h: &Handle, class: FILE_INFORMATION_CLASS, info: &T) -> NTSTATUS {
     let mut io_status = IO_STATUS_BLOCK::default();
     // SAFETY: valid synchronous handle opened with DELETE access; `info` and
     // `io_status` outlive the call.
@@ -282,27 +324,24 @@ fn mark_for_deletion(h: &Handle) -> NTSTATUS {
         NtSetInformationFile(
             h.0,
             &mut io_status,
-            (&raw const info).cast(),
-            size_of::<FILE_DISPOSITION_INFO>() as u32,
-            FileDispositionInformation,
+            (&raw const *info).cast(),
+            size_of::<T>() as u32,
+            class,
         )
     }
 }
 
-fn deletion_error(h: &Handle, status: NTSTATUS, dir: bool) -> io::Error {
-    // Windows answers "cannot delete" for a mapped file (data or running
-    // program), but also for a read-only one: someone may have set the
-    // attribute again after we cleared it.
-    let mapped = status == STATUS_CANNOT_DELETE
-        && !dir
-        && attributes(h).is_ok_and(|a| a & FILE_ATTRIBUTE_READONLY == 0);
-    let code = if mapped {
-        ERROR_USER_MAPPED_FILE
-    } else {
-        // SAFETY: plain conversion of a status code.
-        unsafe { RtlNtStatusToDosError(status) }
-    };
-    io::Error::from_raw_os_error(code as i32)
+fn mapped() -> io::Error {
+    io::Error::from_raw_os_error(ERROR_USER_MAPPED_FILE as i32)
+}
+
+fn check(status: NTSTATUS) -> io::Result<()> {
+    if status >= 0 {
+        return Ok(());
+    }
+    // SAFETY: plain conversion of a status code.
+    let code = unsafe { RtlNtStatusToDosError(status) };
+    Err(io::Error::from_raw_os_error(code as i32))
 }
 
 fn set_attributes(h: &Handle, attrs: u32) -> io::Result<()> {
@@ -328,5 +367,66 @@ fn set_attributes(h: &Handle, attrs: u32) -> io::Result<()> {
         Err(io::Error::last_os_error())
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn readonly_file(path: &Path) {
+        fs::write(path, b"x").unwrap();
+        let mut perms = fs::metadata(path).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(path, perms).unwrap();
+    }
+
+    fn path_is_readonly(path: &Path) -> bool {
+        fs::metadata(path).unwrap().permissions().readonly()
+    }
+
+    fn open_to_delete(path: &Path) -> Handle {
+        let access = DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES;
+        open(path, access, false).unwrap()
+    }
+
+    /// The way of older Windows, called directly.
+    #[test]
+    fn without_the_flag_only_a_single_name_is_made_writable() {
+        let t = tempfile::tempdir().unwrap();
+        let (single, name, other) = (
+            t.path().join("single"),
+            t.path().join("name"),
+            t.path().join("other"),
+        );
+        readonly_file(&single);
+        delete_clearing_readonly(&open_to_delete(&single), &single, false).unwrap();
+        assert!(!single.exists());
+
+        readonly_file(&name);
+        fs::hard_link(&name, &other).unwrap();
+        let e = delete_clearing_readonly(&open_to_delete(&name), &name, false).unwrap_err();
+        assert!(e.to_string().contains("hard link"), "{e}");
+        assert!(path_is_readonly(&name) && path_is_readonly(&other));
+    }
+
+    /// The fallback puts the attribute back on a file already marked for
+    /// deletion, in case a hard link appeared in between.
+    #[test]
+    fn the_attribute_can_be_put_back_after_the_deletion() {
+        let t = tempfile::tempdir().unwrap();
+        let (name, other) = (t.path().join("name"), t.path().join("other"));
+        readonly_file(&name);
+        fs::hard_link(&name, &other).unwrap();
+        let h = open_to_delete(&name);
+        let attrs = information(&h).unwrap().dwFileAttributes;
+        set_attributes(&h, attrs & !FILE_ATTRIBUTE_READONLY).unwrap();
+        let info = FILE_DISPOSITION_INFORMATION { DeleteFile: true };
+        check(mark_for_deletion(&h, FileDispositionInformation, &info)).unwrap();
+        set_attributes(&h, attrs).unwrap();
+        drop(h);
+        assert!(!name.exists());
+        assert!(path_is_readonly(&other));
     }
 }

@@ -94,7 +94,8 @@ fn to_hex(bytes: &[u8]) -> String {
 }
 
 fn from_hex(s: &str) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(2) {
+    // Digits only: from_str_radix alone would also take a sign ("+f").
+    if !s.len().is_multiple_of(2) || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     (0..s.len())
@@ -472,6 +473,11 @@ mod tests {
         assert_eq!(back, req);
         assert!(from_hex("abc").is_none());
         assert!(from_hex("zz").is_none());
+        assert!(from_hex("+f").is_none());
+        assert!(from_hex("-0").is_none());
+        assert!(from_hex("0f+f").is_none());
+        assert!(from_hex("àa").is_none());
+        assert_eq!(from_hex("0Ff0"), Some(vec![0x0f, 0xf0]));
     }
 
     #[test]
