@@ -302,8 +302,7 @@ fn connect_window(win: &MainWindow, admin_window: bool) {
     });
     win.on_close_discard(|| {
         with_app(|app| {
-            app.work = app.saved.clone();
-            app.push_config();
+            app.drop_changes();
             app.say("", false);
             app.win.set_close_prompt(false);
             app.close_window();
@@ -311,8 +310,7 @@ fn connect_window(win: &MainWindow, admin_window: bool) {
     });
     win.on_revert(|| {
         with_app(|app| {
-            app.work = app.saved.clone();
-            app.push_config();
+            app.drop_changes();
             app.say(pick("Modifiche annullate.", "Changes discarded."), false);
         })
     });
@@ -664,8 +662,7 @@ impl App {
             |app, result| match result {
                 Ok(()) => {
                     // The changes now live in the elevated window.
-                    app.work = app.saved.clone();
-                    app.push_config();
+                    app.drop_changes();
                     app.say("", false);
                     let _ = app.win.hide();
                 }
@@ -1783,6 +1780,15 @@ impl App {
             false,
         );
         true
+    }
+
+    /// Back to the saved settings, with an empty rule editor: a rule left
+    /// there would count as not applied yet, and the next unlock would carry
+    /// it again or refuse it as a duplicate.
+    fn drop_changes(&mut self) {
+        self.work = self.saved.clone();
+        self.push_config();
+        self.select_rule(-1);
     }
 
     fn delete_rule(&mut self) {

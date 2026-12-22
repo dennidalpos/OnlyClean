@@ -17,8 +17,9 @@
         the rows go ascending, then descending; History the same, on three
         made-up runs written to the throwaway history before the start;
       - on Schedule, turns on "Every N hours" (in memory only), checks the •
-        after the tab title, closes the window and presses "Discard" in the
-        prompt;
+        after the tab title, types a rule name on Custom folders without
+        applying it, closes the window and presses "Discard" in the prompt,
+        then opens the window again and checks the rule editor is empty;
       - on Levels and categories, checks "Unlock settings" is there only for
         an administrator whose tray is not elevated (never pressed).
     Only "Scan" and "Discard" are pressed, plus column headers that only
@@ -49,6 +50,7 @@ $expected = if ($Language -eq 'en') {
         Unsaved = 'Unsaved settings'
         Discard = 'Discard'
         PickCategory = 'Select a category to see its largest files'
+        RuleName = 'Name'
         Unlock = 'Unlock settings'
     }
 } else {
@@ -63,6 +65,7 @@ $expected = if ($Language -eq 'en') {
         Unsaved = 'Impostazioni non salvate'
         Discard = 'Scarta'
         PickCategory = 'Seleziona una categoria per vedere i suoi file più grandi'
+        RuleName = 'Nome'
         Unlock = 'Sblocca impostazioni'
     }
 }
@@ -71,6 +74,14 @@ $failures = 0
 function Write-Check([string] $Name, [bool] $Ok, [string] $Detail = '') {
     $mark = if ($Ok) { 'ok  ' } else { $script:failures++; 'FAIL' }
     Write-Host "$mark $Name $Detail"
+}
+
+function Get-RuleNameBox {
+    # The name field of the rule editor on Custom folders.
+    $box = Get-TrayElements $session ([System.Windows.Automation.ControlType]::Edit) |
+        Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -eq $expected.RuleName } | Select-Object -First 1
+    if (-not $box) { throw "no '$($expected.RuleName)' field on $($expected.Tabs[4])" }
+    $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
 }
 
 $session = Start-DevTray -Language $Language -Theme windows -NoBuild:$NoBuild -SeedHistory
@@ -184,6 +195,13 @@ try {
             Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -eq $expected.EveryBox } | Select-Object -First 1
         if (-not $box) { throw "no '$($expected.EveryBox)' box on $($expected.Tabs[3])" }
         $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Start-Sleep -Milliseconds 300
+        # A rule typed but not applied: Discard must empty the editor too.
+        Select-TrayTab $session $expected.Tabs[4]
+        (Get-RuleNameBox).SetValue('left behind')
+        Start-Sleep -Milliseconds 300
+        if ((Get-RuleNameBox).Current.Value -ne 'left behind') { throw 'the rule name was not typed' }
+        Select-TrayTab $session "$($expected.Tabs[3]) •"
         Start-Sleep -Milliseconds 600
         $names = @(Get-TrayTabs $session | ForEach-Object { $_.Current.Name })
         Write-Check 'unsaved: • on the changed tab' ($names -contains "$($expected.Tabs[3]) •") "[$($names -join ', ')]"
@@ -197,6 +215,13 @@ try {
         $discard.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         Start-Sleep -Milliseconds 800
         Write-Check 'unsaved: discard hides the window' ($session.Window.Current.IsOffscreen -or -not [OnlyCleanDev.Native]::IsWindowVisible($session.Hwnd))
+
+        # Another launch asks the running tray to open its window again.
+        Start-Process -FilePath (Join-Path $PSScriptRoot '..\target\debug\onlyclean-tray.exe') -ArgumentList '--open' -Wait
+        Start-Sleep -Milliseconds 1200
+        Select-TrayTab $session $expected.Tabs[4]
+        $left = (Get-RuleNameBox).Current.Value
+        Write-Check 'unsaved: discard empties the rule editor' ($left -eq '') "'$left'"
     } catch {
         Write-Check 'unsaved settings' $false $_.Exception.Message
     }
