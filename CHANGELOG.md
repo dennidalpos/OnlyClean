@@ -8,6 +8,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 ## Unreleased
 
+- Tray: **Clean now...** in the icon menu is now **Scan and clean...**, and on **Preview** the confirmation is in a framed box above the table that says the clean has not started yet. **Clean now** on **Overview** still cleans at once.
 - English texts say "1 file", "1 error", "1 entry" instead of "1 files", "1 errors", "1 entries".
 - Custom rules: the `custom:` id is now in lower case for non-ASCII letters too ("Àrea" is `custom:àrea`, before `custom:Àrea`), as documented. Scripts that use `--only` with an id containing an upper-case non-ASCII letter must be updated. Two rules whose names differ only in the case of such letters now count as a duplicate name.
 - Tray: an administrator whose window is not elevated can press **Unlock settings** (with the UAC shield) in the left pane or on **Levels and categories**. After one UAC confirmation the window reopens elevated on the same page, keeping the unsaved changes: the system categories can be changed and saved without further prompts. A rule typed in the **Custom folders** editor but not yet applied is applied first and travels too. The tray icon stays unprivileged; standard users see no change.
@@ -29,7 +30,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Docs: `ONLYCLEAN_LANG` does not change the messages that `onlyclean service ...` receives from the service, which follow the user's language. Docs: how the `custom:` id of a custom rule is written, and that a clean ended before the tray started (such as the startup clean) shows no notification.
 - Docs: `onlyclean service clean` deletes at once, with no preview, question or `--yes`; run `onlyclean service scan` first to see what it would clean.
 - Docs: synced folders are protected by name only when they sit directly under a user profile (OneDrive, Dropbox, Google Drive, iCloud, Box); sync roots moved elsewhere are not detected and must not be added as custom rules.
-- Docs: the startup clean empties the recycle bin before sign-in, so a file a sync client moves there afterwards stays until the next clean; **Clean now...** from the tray menu deletes nothing until **Confirm: clean now**, while **Clean now** on **Overview** cleans at once.
+- Docs: the startup clean empties the recycle bin before sign-in, so a file a sync client moves there afterwards stays until the next clean; **Scan and clean...** from the tray menu deletes nothing until **Confirm: clean now**, while **Clean now** on **Overview** cleans at once.
 - Development: `scripts\tray-uia-check.ps1` now checks sorting on History too, on three made-up runs written to the throwaway history of the test service, and that **Unlock settings** shows only for an administrator whose tray is not elevated.
 
 ## 0.2.7 (2026-12-15)

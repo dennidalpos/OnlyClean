@@ -326,11 +326,23 @@ msgstr "No cleans recorded yet"
 msgid "Premi \"Analizza il registro\""
 msgstr "Press \"Scan the registry\""
 
-msgid "Pulisci ora..."
-msgstr "Clean now..."
+msgid "Analizza e pulisci..."
+msgstr "Scan and clean..."
 
 msgid "Conferma: pulisci ora"
 msgstr "Confirm: clean now"
+
+msgid "La pulizia non è ancora partita"
+msgstr "The clean has not started yet"
+
+msgid "Analisi in corso: al termine ti verrà chiesta la conferma. Fino ad allora non viene eliminato nulla."
+msgstr "Scanning: you will be asked to confirm when it ends. Nothing is deleted until then."
+
+msgid "Nessun risultato da confermare: non viene eliminato nulla. Premi Analizza per riprovare, oppure Annulla."
+msgstr "No results to confirm: nothing is deleted. Press Scan to try again, or Cancel."
+
+msgid "La pulizia non può partire ora: il servizio è occupato o non risponde. Non viene eliminato nulla."
+msgstr "The clean cannot start now: the service is busy or not responding. Nothing is deleted."
 
 msgid "Controlla cosa verrebbe pulito, poi premi \"Conferma: pulisci ora\". Fino ad allora non viene eliminato nulla."
 msgstr "Check what would be cleaned, then press \"Confirm: clean now\". Nothing is deleted until then."

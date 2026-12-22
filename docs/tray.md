@@ -7,10 +7,10 @@ The interface is in English or Italian, following the Windows display language; 
 ## Icon
 
 - **Click:** opens the window.
-- **Menu:** **Open OnlyClean** (Apri OnlyClean), **Clean now...** (Pulisci ora...), **Scan** (Analizza), **Cancel** (Annulla, while something runs), **Pause for 24 hours** / **Resume automatic cleans** (Pausa per 24 ore / Riprendi le pulizie automatiche), **Exit** (Esci).
+- **Menu:** **Open OnlyClean** (Apri OnlyClean), **Scan and clean...** (Analizza e pulisci...), **Scan** (Analizza), **Cancel** (Annulla, while something runs), **Pause for 24 hours** / **Resume automatic cleans** (Pausa per 24 ore / Riprendi le pulizie automatiche), **Exit** (Esci).
 - **Tooltip:** the last clean and the space it freed.
-- **Clean now...** does not delete straight away: it opens the window on **Preview** and scans. Check the result, then press **Confirm: clean now** (Conferma: pulisci ora) to clean, or **Cancel** (Annulla). Until you confirm nothing is deleted and no clean is recorded. The **Clean now** button on **Overview** cleans at once.
-- While a scan or clean started from the window is running, Scan and Clean now are greyed out in the menu.
+- **Scan and clean...** does not delete straight away: it opens the window on **Preview** and scans. A framed box above the table says that the clean has not started yet: check the result, then press **Confirm: clean now** (Conferma: pulisci ora) there to clean, or **Cancel** (Annulla). Until you confirm nothing is deleted and no clean is recorded. The **Clean now** button on **Overview** cleans at once.
+- While a scan or clean started from the window is running, **Scan** and **Scan and clean...** are greyed out in the menu.
 
 Starting the tray again, for example from the Start menu, opens the window of the instance already running in that session.
 
@@ -27,7 +27,7 @@ The pane on the left lists the pages in groups, as in Windows Settings: **Home**
 | Page | What it does |
 |---|---|
 | **Overview** (Panoramica) | First the cleaning: the space the last scan found, in large type ("About X can be freed"), or a hint to scan first, with **Clean now** (Pulisci ora) and **Scan** (Analizza). Administrators can include all users and system categories. Then the service state, current user, last clean and free space with a bar of the used share of the system drive (red below the low-space threshold of the schedule, or 10%), and pause or resume automatic cleaning. |
-| **Preview** (Anteprima) | Result of the last scan or clean by category, largest first, and the largest files of the selected category (the largest category is selected after each run). Categories with nothing to clean are named in one line under the table; the **Deleted** (Eliminati) column appears only after a clean. After **Clean now...** from the icon menu, the **Confirm: clean now** button starts the clean. |
+| **Preview** (Anteprima) | Result of the last scan or clean by category, largest first, and the largest files of the selected category (the largest category is selected after each run). Categories with nothing to clean are named in one line under the table; the **Deleted** (Eliminati) column appears only after a clean. After **Scan and clean...** from the icon menu, a framed box above the table holds **Confirm: clean now**, which starts the clean, and **Cancel**. |
 | **Levels and categories** (Livelli e categorie) | The level, and a switch for each built-in category with its scope and level. A category changed by hand is labelled **Custom** (Personalizzata) until you go back to the level only. For a standard user the system categories are greyed out and labelled **Needs administrator** (Richiede amministratore). |
 | **Schedule** (Pianificazione) | At startup, at each sign-in, every N hours, below a free-space threshold. |
 | **Custom folders** (Cartelle personalizzate) | Rule editor: path (typed, or chosen with **Browse...** (Sfoglia...); a folder in your profile is written with `%USERPROFILE%`, `%LOCALAPPDATA%` or `%APPDATA%` so the rule applies to every user), include and exclude patterns, minimum age and size, action, subfolders. **Test rule** (Prova regola) lists the matching files with your own rights and deletes nothing. **Remove rule** (Rimuovi regola) takes the selected rule off the list. |

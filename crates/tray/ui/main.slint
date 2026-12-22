@@ -60,7 +60,7 @@ export component TrayIcon inherits SystemTrayIcon {
         MenuItem {
             // Opens the window on Preview with a scan; the clean waits for
             // the confirmation button there.
-            title: busy ? @tr("Pulizia in corso...") : running ? @tr("Analisi in corso...") : @tr("Pulisci ora...");
+            title: busy ? @tr("Pulizia in corso...") : running ? @tr("Analisi in corso...") : @tr("Analizza e pulisci...");
             enabled: !busy && !running;
             activated => { clean-now(); }
         }
@@ -380,7 +380,7 @@ export component MainWindow inherits Window {
     in-out property <int> preview-selected: -1;
     // The rows come from a clean (with a "Deleted" column), not a scan.
     in property <bool> preview-cleaned;
-    // "Clean now..." from the icon menu: the scan result waits for a confirmation.
+    // "Scan and clean..." from the icon menu: the scan result waits for a confirmation.
     in-out property <bool> clean-confirm;
 
     // ---- history ----
@@ -626,26 +626,54 @@ export component MainWindow inherits Window {
                                     enabled: root.connected && !root.working;
                                     clicked => { root.scan(); }
                                 }
-                                if root.clean-confirm: Button {
-                                    text: @tr("Conferma: pulisci ora");
-                                    primary: true;
-                                    enabled: root.connected && !root.working && !root.busy && root.preview-rows.length > 0;
-                                    clicked => {
-                                        root.clean-confirm = false;
-                                        root.clean();
-                                    }
-                                }
-                                if root.clean-confirm: Button {
-                                    text: @tr("Annulla");
-                                    clicked => { root.clean-confirm = false; }
-                                }
                                 Text {
                                     text: root.preview-summary;
                                     vertical-alignment: center;
                                 }
                             }
-                            if root.clean-confirm: Hint {
-                                text: @tr("Controlla cosa verrebbe pulito, poi premi \"Conferma: pulisci ora\". Fino ad allora non viene eliminato nulla.");
+                            // The confirmation of "Scan and clean...", framed so it
+                            // is not mistaken for part of the toolbar.
+                            if root.clean-confirm: Rectangle {
+                                vertical-stretch: 0;
+                                border-radius: 6px;
+                                border-width: 2px;
+                                border-color: Palette.accent-background;
+                                background: Palette.foreground.with-alpha(0.07);
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 6px;
+                                    Section {
+                                        text: @tr("La pulizia non è ancora partita");
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        wrap: word-wrap;
+                                        text: root.running
+                                            ? @tr("Analisi in corso: al termine ti verrà chiesta la conferma. Fino ad allora non viene eliminato nulla.")
+                                            : root.preview-rows.length == 0
+                                            ? @tr("Nessun risultato da confermare: non viene eliminato nulla. Premi Analizza per riprovare, oppure Annulla.")
+                                            : !root.connected || root.busy
+                                            ? @tr("La pulizia non può partire ora: il servizio è occupato o non risponde. Non viene eliminato nulla.")
+                                            : @tr("Controlla cosa verrebbe pulito, poi premi \"Conferma: pulisci ora\". Fino ad allora non viene eliminato nulla.");
+                                    }
+                                    HorizontalBox {
+                                        padding: 0;
+                                        alignment: start;
+                                        Button {
+                                            text: @tr("Conferma: pulisci ora");
+                                            primary: true;
+                                            enabled: root.connected && !root.working && !root.busy && root.preview-rows.length > 0;
+                                            clicked => {
+                                                root.clean-confirm = false;
+                                                root.clean();
+                                            }
+                                        }
+                                        Button {
+                                            text: @tr("Annulla");
+                                            clicked => { root.clean-confirm = false; }
+                                        }
+                                    }
+                                }
                             }
                             EmptyState {
                                 vertical-stretch: 2;
@@ -681,6 +709,8 @@ export component MainWindow inherits Window {
                             Text { text: @tr("File più grandi della categoria selezionata"); }
                             EmptyState {
                                 vertical-stretch: 1;
+                                // Makes room for the confirmation at the minimum window size.
+                                min-height: root.clean-confirm ? 60px : 100px;
                                 show: root.largest-files.length == 0 && root.preview-rows.length > 0;
                                 text: root.preview-selected < 0
                                     ? @tr("Seleziona una categoria per vedere i suoi file più grandi")

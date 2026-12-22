@@ -45,7 +45,7 @@ OnlyClean cleans them for you, in the background, without asking anyone to remem
 ### See before you delete
 
 - **Scan** shows what would be removed, by category and by largest file, with live progress and cancel.
-- **Clean now** from the tray opens the preview first and waits for **Confirm**.
+- **Scan and clean...** from the tray menu opens the preview first and waits for **Confirm: clean now**.
 - On the command line, `onlyclean scan` never deletes and `onlyclean clean` asks before it does.
 
 ### Built for administrators

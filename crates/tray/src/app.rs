@@ -967,7 +967,7 @@ impl App {
         );
     }
 
-    /// Also greys out Scan / Clean now in the tray menu: a second run would
+    /// Also greys out Scan / Scan and clean in the tray menu: a second run would
     /// only get "busy" and hide this one's progress.
     fn start_running(&mut self, label: &str) {
         self.win.set_running(true);
