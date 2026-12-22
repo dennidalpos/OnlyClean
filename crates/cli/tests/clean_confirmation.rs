@@ -73,7 +73,7 @@ fn json_clean_still_requires_confirmation_unless_yes_is_given() {
 
     let (declined, prompt) = run_clean(&data, false);
     assert_eq!(declined["dry_run"], true);
-    assert!(prompt.contains("Clean 1 files?"), "{prompt}");
+    assert!(prompt.contains("Clean 1 file?"), "{prompt}");
 
     let (confirmed, prompt) = run_clean(&data, true);
     assert_eq!(confirmed["dry_run"], false);

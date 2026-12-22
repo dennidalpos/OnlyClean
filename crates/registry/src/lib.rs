@@ -11,7 +11,7 @@
 pub mod regfile;
 
 use onlyclean_core::{Hive, RegBackup, RegCategory, RegCleanResult, RegEntry};
-use onlyclean_i18n::t;
+use onlyclean_i18n::{plural, t};
 use regfile::{Section, Value};
 use std::collections::HashSet;
 use std::io::{self, Write};
@@ -404,13 +404,14 @@ fn scan_mru(base: &str, out: &mut Vec<RegEntry>) {
         let Ok(info) = k.query_info() else { continue };
         let items = info.values as usize + info.sub_keys as usize;
         if items > 0 {
+            let noun = plural(items, "entry", "entries");
             out.push(RegEntry {
                 category: RegCategory::Mru,
                 hive: Hive::Hkcu,
                 key,
                 value: None,
                 name: onlyclean_i18n::pick(label_it, label_en).to_string(),
-                reason: t!("{items} voci", "{items} entries"),
+                reason: t!("{items} voci", "{items} {noun}"),
             });
         }
     }
@@ -908,7 +909,7 @@ mod tests {
         let mut out = Vec::new();
         scan_mru(&format!(r"{}\Explorer", t.0), &mut out);
         assert_eq!(out.len(), 1, "empty lists are not proposed");
-        assert!(["1 voci", "1 entries"].contains(&out[0].reason.as_str()));
+        assert!(["1 voci", "1 entry"].contains(&out[0].reason.as_str()));
     }
 
     #[test]

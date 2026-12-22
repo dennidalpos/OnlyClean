@@ -1106,7 +1106,7 @@ export component MainWindow inherits Window {
                                     clicked => { root.reg-clean(); }
                                 }
                                 if root.reg-confirm: Button {
-                                    text: @tr("Conferma: backup e rimozione di {} voci", root.reg-selected-count);
+                                    text: @tr("Conferma: backup e rimozione di {n} voce" | "Conferma: backup e rimozione di {n} voci" % root.reg-selected-count);
                                     primary: true;
                                     enabled: !root.working;
                                     clicked => { root.reg-clean(); }

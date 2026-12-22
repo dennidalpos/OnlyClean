@@ -6,7 +6,7 @@ use onlyclean_core::report::format_bytes;
 use onlyclean_core::{Config, Hive, ProviderDef, Report, Scope};
 use onlyclean_engine::context::all_profiles;
 use onlyclean_engine::{Options, ProgressFn, Target, fsx};
-use onlyclean_i18n::{pick, t};
+use onlyclean_i18n::{pick, plural, t};
 use onlyclean_ipc::ALL_USERS_SCOPE;
 use onlyclean_ipc::{
     PROTOCOL_VERSION, Request, Response, RunRequest, RunSummary, Status, Trigger, now_unix,
@@ -363,14 +363,16 @@ impl App {
             };
             log::event(&en(|| {
                 format!(
-                    "Clean {} ({}){}: freed {} in {} files, {} in use, {} errors, {:.1} s",
+                    "Clean {} ({}){}: freed {} in {} {}, {} in use, {} {}, {:.1} s",
                     trigger.label(),
                     summary.scope_label(),
                     if report.cancelled { " cancelled" } else { "" },
                     format_bytes(summary.deleted_bytes),
                     summary.deleted_files,
+                    plural(summary.deleted_files, "file", "files"),
                     summary.locked_files,
                     summary.errors,
+                    plural(summary.errors, "error", "errors"),
                     summary.duration_ms as f64 / 1000.0
                 )
             }));
@@ -604,8 +606,9 @@ impl App {
                 let mut state = self.state();
                 state.paused_until = Some(now_unix() + u64::from(hours) * 3600);
                 self.save_state(&state);
+                let noun = plural(hours, "hour", "hours");
                 log::event(&format!(
-                    "automatic cleans paused for {hours} hours by {}",
+                    "automatic cleans paused for {hours} {noun} by {}",
                     caller.name
                 ));
                 Response::Ok
@@ -640,9 +643,10 @@ impl App {
                 ) {
                     Ok(result) => {
                         log::event(&format!(
-                            "HKLM registry cleaned by {}: {} entries removed, {} failed, backup {}",
+                            "HKLM registry cleaned by {}: {} {} removed, {} failed, backup {}",
                             caller.name,
                             result.removed.len(),
+                            plural(result.removed.len(), "entry", "entries"),
                             result.failed.len(),
                             result.backup.as_deref().unwrap_or("-")
                         ));
@@ -942,12 +946,14 @@ fn category_lines(report: &Report) -> Vec<String> {
             continue;
         }
         lines.push(format!(
-            "{name}: freed {} in {} of {} files, {} in use, {} errors",
+            "{name}: freed {} in {} of {} {}, {} in use, {} {}",
             format_bytes(c.deleted_bytes),
             c.deleted_files,
             c.files,
+            plural(c.files, "file", "files"),
             c.locked_files,
-            c.error_count
+            c.error_count,
+            plural(c.error_count, "error", "errors")
         ));
     }
     if !empty.is_empty() {
@@ -968,7 +974,8 @@ fn error_lines(report: &Report) -> Vec<String> {
         }
         let more = c.error_count.saturating_sub(c.errors.len() as u64);
         if more > 0 {
-            lines.push(format!("{name}: {more} more errors not listed"));
+            let noun = plural(more, "error", "errors");
+            lines.push(format!("{name}: {more} more {noun} not listed"));
         }
     }
     lines

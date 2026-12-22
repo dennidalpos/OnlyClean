@@ -9,7 +9,7 @@ use onlyclean_core::{
     builtin_providers,
 };
 use onlyclean_engine::{Options, Target, fsx};
-use onlyclean_i18n::{pick, t};
+use onlyclean_i18n::{pick, plural, t};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -295,14 +295,7 @@ fn real_main() -> Result<ExitCode> {
                         println!("{}", serde_json::to_string_pretty(&preview)?);
                         return Ok(ExitCode::SUCCESS);
                     }
-                    eprint!(
-                        "{}",
-                        t!(
-                            "\nProcedere con la pulizia di {} file? [s/N] ",
-                            "\nClean {} files? [y/N] ",
-                            preview.total_files()
-                        )
-                    );
+                    eprint!("{}", clean_prompt(preview.total_files()));
                 } else {
                     print_report(&preview, args.verbose);
                 }
@@ -310,14 +303,7 @@ fn real_main() -> Result<ExitCode> {
                     return Ok(ExitCode::SUCCESS);
                 }
                 if !args.json {
-                    print!(
-                        "{}",
-                        t!(
-                            "\nProcedere con la pulizia di {} file? [s/N] ",
-                            "\nClean {} files? [y/N] ",
-                            preview.total_files()
-                        )
-                    );
+                    print!("{}", clean_prompt(preview.total_files()));
                 }
                 if args.json {
                     std::io::stderr().flush()?;
@@ -689,11 +675,12 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
             );
             print_entries(&chosen.iter().map(|e| (*e).clone()).collect::<Vec<_>>());
             if !yes {
+                let noun = plural(chosen.len(), "entry", "entries");
                 print!(
                     "{}",
                     t!(
                         "\nProcedere con {} voci? [s/N] ",
-                        "\nGo ahead with {} entries? [y/N] ",
+                        "\nGo ahead with {} {noun}? [y/N] ",
                         chosen.len()
                     )
                 );
@@ -799,21 +786,23 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
                 let path = onlyclean_registry::user_backup_dir().join(&name);
                 let values = onlyclean_registry::restore(&path, Hive::Hkcu)
                     .with_context(|| path.display().to_string())?;
+                let noun = plural(values, "value", "values");
                 println!(
                     "{}",
                     t!(
                         "Ripristinato {name}: {values} valori.",
-                        "Restored {name}: {values} values."
+                        "Restored {name}: {values} {noun}."
                     )
                 );
             } else if name.starts_with("registro-hklm-") {
                 match call(&Request::RegistryRestore { name: name.clone() })? {
                     Response::RegistryRestored { values } => {
+                        let noun = plural(values, "value", "values");
                         println!(
                             "{}",
                             t!(
                                 "Ripristinato {name}: {values} valori.",
-                                "Restored {name}: {values} values."
+                                "Restored {name}: {values} {noun}."
                             )
                         )
                     }
@@ -838,6 +827,15 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// The question before deleting the `files` of the preview.
+fn clean_prompt(files: u64) -> String {
+    let noun = plural(files, "file", "files");
+    t!(
+        "\nProcedere con la pulizia di {files} file? [s/N] ",
+        "\nClean {files} {noun}? [y/N] "
+    )
+}
+
 /// A protocol 1 service does not know the registry requests.
 fn service_hint(message: &str) -> String {
     // Older services answer in Italian, newer ones in the caller's language.
@@ -853,11 +851,12 @@ fn service_hint(message: &str) -> String {
 
 /// Prints a clean result; true if something failed.
 fn print_reg_result(hive: &str, r: &RegCleanResult, dir: &str) -> bool {
+    let noun = plural(r.removed.len(), "entry", "entries");
     println!(
         "{}",
         t!(
             "\n{hive}: {} voci rimosse{}",
-            "\n{hive}: {} entries removed{}",
+            "\n{hive}: {} {noun} removed{}",
             r.removed.len(),
             r.backup
                 .as_ref()
@@ -888,11 +887,12 @@ fn print_backups(backups: &[RegBackup]) {
         println!("  {}", pick("nessuno", "none"));
     }
     for b in backups {
+        let noun = plural(b.entries, "entry", "entries");
         println!(
             "  {}",
             t!(
                 "{}  {}  {} voci",
-                "{}  {}  {} entries",
+                "{}  {}  {} {noun}",
                 format_utc(b.created),
                 b.name,
                 b.entries
@@ -902,18 +902,20 @@ fn print_backups(backups: &[RegBackup]) {
 }
 
 fn print_run(r: &onlyclean_ipc::RunSummary) {
+    let noun = plural(r.deleted_files, "file", "files");
     println!(
         "  {}",
         t!(
             "{}  {:<15} {:<22} liberati {:>10} ({} file){}{}",
-            "{}  {:<15} {:<22} freed {:>10} ({} files){}{}",
+            "{}  {:<15} {:<22} freed {:>10} ({} {noun}){}{}",
             format_utc(r.started),
             r.trigger.label(),
             r.scope_label(),
             format_bytes(r.deleted_bytes),
             r.deleted_files,
             if r.errors > 0 {
-                t!(", {} errori", ", {} errors", r.errors)
+                let noun = plural(r.errors, "error", "errors");
+                t!(", {} errori", ", {} {noun}", r.errors)
             } else {
                 String::new()
             },
@@ -1006,9 +1008,11 @@ fn print_report(report: &Report, verbose: bool) {
         }
     );
     for c in &report.categories {
-        let files_word = pick("file", "files");
+        // Padded to the width of the plural, so the sizes stay aligned.
+        let width = pick("file", "files").len();
+        let files_word = pick("file", plural(c.files, "file", "files"));
         let mut line = format!(
-            "  {:<34} {:>8} {files_word} {:>10}",
+            "  {:<34} {:>8} {files_word:<width$} {:>10}",
             onlyclean_core::category_name(&c.id, &c.name),
             c.files,
             format_bytes(c.bytes)
@@ -1049,29 +1053,32 @@ fn print_report(report: &Report, verbose: bool) {
                 println!("      {}: {e}", pick("errore", "error"));
             }
         } else if !c.refused.is_empty() {
+            let noun = plural(c.refused.len(), "folder", "folders");
             println!(
                 "      {}",
                 t!(
                     "{} cartelle rifiutate dalla protezione (usa -v)",
-                    "{} folders refused by the guard (use -v)",
+                    "{} {noun} refused by the guard (use -v)",
                     c.refused.len()
                 )
             );
         }
     }
+    let total_word = pick("file", plural(report.total_files(), "file", "files"));
+    let width = pick("file", "files").len();
     println!(
-        "\n  {:<34} {:>8} {} {:>10}",
+        "\n  {:<34} {:>8} {total_word:<width$} {:>10}",
         pick("Totale", "Total"),
         report.total_files(),
-        pick("file", "files"),
         format_bytes(report.total_bytes())
     );
     if !report.dry_run {
+        let noun = plural(report.deleted_files(), "file", "files");
         println!(
             "  {}",
             t!(
                 "Liberati: {} ({} file)",
-                "Freed: {} ({} files)",
+                "Freed: {} ({} {noun})",
                 format_bytes(report.deleted_bytes()),
                 report.deleted_files()
             )
@@ -1082,11 +1089,12 @@ fn print_report(report: &Report, verbose: bool) {
             .map(|c| c.scheduled_on_reboot)
             .sum();
         if scheduled > 0 {
+            let noun = plural(scheduled, "file", "files");
             println!(
                 "  {}",
                 t!(
                     "{scheduled} file in uso verranno eliminati al prossimo riavvio.",
-                    "{scheduled} files in use will be deleted at the next restart."
+                    "{scheduled} {noun} in use will be deleted at the next restart."
                 )
             );
         }

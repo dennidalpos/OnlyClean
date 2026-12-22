@@ -34,7 +34,7 @@ $env:ONLYCLEAN_HIDE_PROFILE = '1'
 $session = Start-DevTray -Language $Language -Theme $Theme -NoBuild:$NoBuild
 try {
     $names = if ($Language -eq 'en') {
-        @{ Categories = 'Levels and categories'; Preview = 'Preview'; Done = '^Scan: .+ in \d+ files$' }
+        @{ Categories = 'Levels and categories'; Preview = 'Preview'; Done = '^Scan: .+ in \d+ files?$' }
     } else {
         @{ Categories = 'Livelli e categorie'; Preview = 'Anteprima'; Done = '^Analisi: .+ in \d+ file$' }
     }

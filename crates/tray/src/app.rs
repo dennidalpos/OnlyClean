@@ -10,7 +10,7 @@ use onlyclean_core::{
     RegCategory, RegCleanResult, RegEntry, Report, Scope, builtin_providers, is_per_user_template,
 };
 use onlyclean_engine::{Options, Target, fsx};
-use onlyclean_i18n::{pick, t};
+use onlyclean_i18n::{pick, plural, t};
 use onlyclean_ipc::{
     IpcError, PROTOCOL_VERSION, Request, Response, RunRequest, RunSummary, Status,
 };
@@ -507,16 +507,17 @@ fn machine_clean_outcome(r: &RegCleanResult) -> Result<Option<String>, String> {
             r.skipped.len()
         )
     };
+    let noun = plural(r.removed.len(), "entry", "entries");
     if r.failed.is_empty() {
         return Ok(Some(t!(
             "Registro di sistema: {} voci rimosse{skipped}{backup}.",
-            "System registry: {} entries removed{skipped}{backup}.",
+            "System registry: {} {noun} removed{skipped}{backup}.",
             r.removed.len()
         )));
     }
     Err(t!(
         "registro di sistema: {} voci rimosse, {} non rimosse ({}){backup}",
-        "system registry: {} entries removed, {} not removed ({}){backup}",
+        "system registry: {} {noun} removed, {} not removed ({}){backup}",
         r.removed.len(),
         r.failed.len(),
         r.failed
@@ -534,12 +535,15 @@ fn elevated_clean_outcome(
     backup: Option<&RegBackup>,
 ) -> Result<Option<String>, String> {
     match (result, backup) {
-        (Ok(()), Some(b)) => Ok(Some(t!(
-            "Registro di sistema: {} voci rimosse, backup {}.",
-            "System registry: {} entries removed, backup {}.",
-            b.entries,
-            b.name
-        ))),
+        (Ok(()), Some(b)) => {
+            let noun = plural(b.entries, "entry", "entries");
+            Ok(Some(t!(
+                "Registro di sistema: {} voci rimosse, backup {}.",
+                "System registry: {} {noun} removed, backup {}.",
+                b.entries,
+                b.name
+            )))
+        }
         (Ok(()), None) => Ok(Some(
             pick(
                 "Registro di sistema: nessuna voce rimossa (non più proposte).",
@@ -547,12 +551,15 @@ fn elevated_clean_outcome(
             )
             .into(),
         )),
-        (Err(e), Some(b)) => Err(t!(
-            "{e}. Backup {} con {} voci: quelle non rimosse restano nell'elenco",
-            "{e}. Backup {} with {} entries: those not removed stay in the list",
-            b.name,
-            b.entries
-        )),
+        (Err(e), Some(b)) => {
+            let noun = plural(b.entries, "entry", "entries");
+            Err(t!(
+                "{e}. Backup {} con {} voci: quelle non rimosse restano nell'elenco",
+                "{e}. Backup {} with {} {noun}: those not removed stay in the list",
+                b.name,
+                b.entries
+            ))
+        }
         (Err(e), None) => Err(e),
     }
 }
@@ -866,6 +873,7 @@ impl App {
             && let Some(r) = &s.last_run
             && !r.dry_run
         {
+            let noun = plural(r.deleted_files, "file", "files");
             win::toast(
                 &t!(
                     "Pulizia completata ({})",
@@ -874,7 +882,7 @@ impl App {
                 ),
                 &t!(
                     "Liberati {} in {} file{}",
-                    "Freed {} in {} files{}",
+                    "Freed {} in {} {noun}{}",
                     format_bytes(r.deleted_bytes),
                     r.deleted_files,
                     if r.locked_files > 0 {
@@ -1023,17 +1031,23 @@ impl App {
     fn on_run_result(&mut self, result: Result<Response, IpcError>, scan: bool) {
         match result {
             Ok(Response::Report(report)) if report.cancelled => {
+                let files = if scan {
+                    report.total_files()
+                } else {
+                    report.deleted_files()
+                };
+                let noun = plural(files, "file", "files");
                 let text = if scan {
                     t!(
                         "Analisi annullata: trovati {} in {} file fino a quel momento.",
-                        "Scan cancelled: found {} in {} files up to then.",
+                        "Scan cancelled: found {} in {} {noun} up to then.",
                         format_bytes(report.total_bytes()),
                         report.total_files()
                     )
                 } else {
                     t!(
                         "Pulizia annullata: liberati {} in {} file prima dell'interruzione.",
-                        "Clean cancelled: freed {} in {} files before stopping.",
+                        "Clean cancelled: freed {} in {} {noun} before stopping.",
                         format_bytes(report.deleted_bytes()),
                         report.deleted_files()
                     )
@@ -1047,18 +1061,24 @@ impl App {
                 self.push_report(report);
             }
             Ok(Response::Report(report)) => {
+                let files = if scan {
+                    report.total_files()
+                } else {
+                    report.deleted_files()
+                };
+                let noun = plural(files, "file", "files");
                 self.say(
                     &if scan {
                         t!(
                             "Analisi completata: {} in {} file.",
-                            "Scan completed: {} in {} files.",
+                            "Scan completed: {} in {} {noun}.",
                             format_bytes(report.total_bytes()),
                             report.total_files()
                         )
                     } else {
                         t!(
                             "Pulizia completata: liberati {} in {} file.",
-                            "Clean completed: freed {} in {} files.",
+                            "Clean completed: freed {} in {} {noun}.",
                             format_bytes(report.deleted_bytes()),
                             report.deleted_files()
                         )
@@ -1110,16 +1130,17 @@ impl App {
         let total = format_bytes(report.total_bytes());
         let files = report.total_files();
         let freed = format_bytes(report.deleted_bytes());
+        let noun = plural(files, "file", "files");
         self.win.set_preview_summary(
             if report.dry_run {
                 t!(
                     "Analisi: {total} in {files} file",
-                    "Scan: {total} in {files} files"
+                    "Scan: {total} in {files} {noun}"
                 )
             } else {
                 t!(
                     "Pulizia: {total} in {files} file, liberati {freed}",
-                    "Clean: {total} in {files} files, freed {freed}"
+                    "Clean: {total} in {files} {noun}, freed {freed}"
                 )
             }
             .into(),
@@ -1234,10 +1255,13 @@ impl App {
                 if direct {
                     match onlyclean_ipc::call(&request) {
                         Ok(Response::Ok) => Ok(None),
-                        Ok(Response::RegistryRestored { values }) => Ok(Some(t!(
-                            "Registro di sistema ripristinato: {values} valori scritti.",
-                            "System registry restored: {values} values written."
-                        ))),
+                        Ok(Response::RegistryRestored { values }) => {
+                            let noun = plural(values, "value", "values");
+                            Ok(Some(t!(
+                                "Registro di sistema ripristinato: {values} valori scritti.",
+                                "System registry restored: {values} {noun} written."
+                            )))
+                        }
                         Ok(Response::RegistryCleaned(r)) => machine_clean_outcome(&r),
                         Ok(Response::Denied { message }) => {
                             Err(t!("non consentito: {message}", "not allowed: {message}"))
@@ -1331,7 +1355,8 @@ impl App {
                     if entries.is_empty() {
                         pick("Niente da proporre.", "Nothing to propose.").to_string()
                     } else {
-                        t!("{} voci proposte.", "{} entries proposed.", entries.len())
+                        let noun = plural(entries.len(), "entry", "entries");
+                        t!("{} voci proposte.", "{} {noun} proposed.", entries.len())
                     }
                     .into(),
                 );
@@ -1357,9 +1382,10 @@ impl App {
                 app.win.set_reg_rows(ModelRc::new(VecModel::from(rows)));
                 app.win.set_reg_selected_count(0);
                 app.win.set_reg_backups(items(backups.iter().map(|b| {
+                    let noun = plural(b.entries, "entry", "entries");
                     t!(
                         "{}   {}   {} voci",
-                        "{}   {}   {} entries",
+                        "{}   {}   {} {noun}",
                         win::local_time(b.created),
                         b.name,
                         b.entries
@@ -1454,23 +1480,29 @@ impl App {
             },
             move |app, result| {
                 match result {
-                    Ok(Some(r)) if r.failed.is_empty() => app.say(
-                        &t!(
-                            "Registro utente: {} voci rimosse, backup salvato.",
-                            "User registry: {} entries removed, backup saved.",
-                            r.removed.len()
-                        ),
-                        false,
-                    ),
-                    Ok(Some(r)) => app.say(
-                        &t!(
-                            "Registro utente: {} voci rimosse, {} non riuscite.",
-                            "User registry: {} entries removed, {} failed.",
-                            r.removed.len(),
-                            r.failed.len()
-                        ),
-                        true,
-                    ),
+                    Ok(Some(r)) => {
+                        let noun = plural(r.removed.len(), "entry", "entries");
+                        if r.failed.is_empty() {
+                            app.say(
+                                &t!(
+                                    "Registro utente: {} voci rimosse, backup salvato.",
+                                    "User registry: {} {noun} removed, backup saved.",
+                                    r.removed.len()
+                                ),
+                                false,
+                            );
+                        } else {
+                            app.say(
+                                &t!(
+                                    "Registro utente: {} voci rimosse, {} non riuscite.",
+                                    "User registry: {} {noun} removed, {} failed.",
+                                    r.removed.len(),
+                                    r.failed.len()
+                                ),
+                                true,
+                            );
+                        }
+                    }
                     Ok(None) => {}
                     Err(e) => app.say(&e, true),
                 }
@@ -1503,9 +1535,10 @@ impl App {
                         let path = onlyclean_registry::user_backup_dir().join(&backup.name);
                         onlyclean_registry::restore(&path, Hive::Hkcu)
                             .map(|n| {
+                                let noun = plural(n, "value", "values");
                                 t!(
                                     "Ripristinato {}: {n} valori.",
-                                    "Restored {}: {n} values.",
+                                    "Restored {}: {n} {noun}.",
                                     backup.name
                                 )
                             })
@@ -1774,9 +1807,11 @@ impl App {
                     );
                     return;
                 };
+                let file_noun = plural(c.files, "file", "files");
+                let folder_noun = plural(c.roots.len(), "folder", "folders");
                 let mut text = t!(
                     "{} file, {} in {} cartelle.",
-                    "{} files, {} in {} folders.",
+                    "{} {file_noun}, {} in {} {folder_noun}.",
                     c.files,
                     format_bytes(c.bytes),
                     c.roots.len()
@@ -1794,9 +1829,10 @@ impl App {
                     ));
                 }
                 if c.error_count > 0 {
+                    let noun = plural(c.error_count, "error", "errors");
                     text.push_str(&t!(
                         " {} errori (permessi?).",
-                        " {} errors (permissions?).",
+                        " {} {noun} (permissions?).",
                         c.error_count
                     ));
                 }
@@ -1812,16 +1848,18 @@ impl App {
 }
 
 fn run_line(r: &RunSummary) -> String {
+    let noun = plural(r.deleted_files, "file", "files");
     t!(
         "{} ({}, {}): liberati {} in {} file{}{}",
-        "{} ({}, {}): freed {} in {} files{}{}",
+        "{} ({}, {}): freed {} in {} {noun}{}{}",
         win::local_time(r.started),
         r.trigger.label(),
         r.scope_label(),
         format_bytes(r.deleted_bytes),
         r.deleted_files,
         if r.errors > 0 {
-            t!(", {} errori", ", {} errors", r.errors)
+            let noun = plural(r.errors, "error", "errors");
+            t!(", {} errori", ", {} {noun}", r.errors)
         } else {
             String::new()
         },

@@ -1,4 +1,4 @@
-use onlyclean_i18n::t;
+use onlyclean_i18n::{plural, t};
 use serde::{Deserialize, Serialize};
 
 /// Result of one category, for a scan (preview) or a clean.
@@ -125,13 +125,15 @@ impl Progress {
         let files = self.files;
         let bytes = format_bytes(self.bytes);
         let amount = if dry_run || self.deleted_files == 0 && self.deleted_bytes == 0 {
-            t!("{files} file, {bytes}", "{files} files, {bytes}")
+            let noun = plural(files, "file", "files");
+            t!("{files} file, {bytes}", "{files} {noun}, {bytes}")
         } else {
             let freed = format_bytes(self.deleted_bytes);
             let deleted = self.deleted_files;
+            let noun = plural(deleted, "file", "files");
             t!(
                 "liberati {freed} ({deleted} file)",
-                "freed {freed} ({deleted} files)"
+                "freed {freed} ({deleted} {noun})"
             )
         };
         format!(

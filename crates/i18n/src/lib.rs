@@ -165,6 +165,12 @@ pub fn pick(it: &'static str, en: &'static str) -> &'static str {
     }
 }
 
+/// The English noun that goes with the count `n`: `one` for exactly 1,
+/// else `many`. Italian strings pick their own words ("file" never changes).
+pub fn plural<'a, N: PartialEq + From<u8>>(n: N, one: &'a str, many: &'a str) -> &'a str {
+    if n == N::from(1) { one } else { many }
+}
+
 /// A translated string, by key.
 #[derive(Debug, Clone, Copy)]
 pub struct Entry {
@@ -273,6 +279,13 @@ mod tests {
         assert_eq!(resolve(Some("xx"), Pref::It, Lang::En), Lang::It);
         // An unknown stored value means "follow Windows".
         assert_eq!(resolve(None, Pref::parse("fr"), Lang::It), Lang::It);
+    }
+
+    #[test]
+    fn plurals() {
+        assert_eq!(plural(0u64, "file", "files"), "files");
+        assert_eq!(plural(1u64, "file", "files"), "file");
+        assert_eq!(plural(2u64, "file", "files"), "files");
     }
 
     static TABLE: &[Entry] = &[

@@ -273,8 +273,10 @@ msgstr "Deselect all"
 msgid "Rimuovi le voci selezionate"
 msgstr "Remove the selected entries"
 
-msgid "Conferma: backup e rimozione di {} voci"
-msgstr "Confirm: back up and remove {} entries"
+msgid "Conferma: backup e rimozione di {n} voce"
+msgid_plural "Conferma: backup e rimozione di {n} voci"
+msgstr[0] "Confirm: back up and remove {n} entry"
+msgstr[1] "Confirm: back up and remove {n} entries"
 
 msgid "Annulla"
 msgstr "Cancel"

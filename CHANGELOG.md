@@ -8,6 +8,8 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 ## Unreleased
 
+- English texts say "1 file", "1 error", "1 entry" instead of "1 files", "1 errors", "1 entries".
+- Custom rules: the `custom:` id is now in lower case for non-ASCII letters too ("Àrea" is `custom:àrea`, before `custom:Àrea`), as documented. Scripts that use `--only` with an id containing an upper-case non-ASCII letter must be updated. Two rules whose names differ only in the case of such letters now count as a duplicate name.
 - Tray: an administrator whose window is not elevated can press **Unlock settings** (with the UAC shield) in the left pane or on **Levels and categories**. After one UAC confirmation the window reopens elevated on the same page, keeping the unsaved changes: the system categories can be changed and saved without further prompts. A rule typed in the **Custom folders** editor but not yet applied is applied first and travels too. The tray icon stays unprivileged; standard users see no change.
 - Service, privacy: a standard user sees only their own cleans and those for every user in **History**, in the last clean of the **Overview** and in `onlyclean service history`; an administrator still sees all. `state.json`, `history.jsonl` and `logs\` in `%ProgramData%\OnlyClean` are now readable only by SYSTEM and Administrators, existing files included.
 - Service: after a clean, `logs\service.log` lists the files and folders that could not be cleaned and why (at most 20 per category). Until now only their number was recorded, in the Event Log and in **History**.

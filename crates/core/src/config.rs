@@ -126,17 +126,16 @@ impl Default for CustomRule {
 
 impl CustomRule {
     pub fn id(&self) -> String {
-        let slug: String = self
-            .name
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() {
-                    c.to_ascii_lowercase()
-                } else {
-                    '_'
-                }
-            })
-            .collect();
+        let mut slug = String::new();
+        for c in self.name.chars() {
+            if c.is_alphanumeric() {
+                // Lower case can add a combining mark ('İ' gives "i" and a
+                // dot above), which does not belong in an id.
+                slug.extend(c.to_lowercase().filter(|l| l.is_alphanumeric()));
+            } else {
+                slug.push('_');
+            }
+        }
         format!("custom:{slug}")
     }
 
@@ -462,6 +461,20 @@ action = "recycle_bin"
         assert_eq!(p.scope, Scope::PerUser);
         assert_eq!(p.filter.min_age_hours, 60 * 24);
         assert_eq!(Config::from_toml(&c.to_toml()).unwrap(), c);
+    }
+
+    #[test]
+    fn custom_ids_are_lower_case_in_any_alphabet() {
+        let id = |name: &str| {
+            CustomRule {
+                name: name.into(),
+                ..CustomRule::default()
+            }
+            .id()
+        };
+        assert_eq!(id("Old downloads"), "custom:old_downloads");
+        assert_eq!(id("\u{c0}rea"), "custom:\u{e0}rea");
+        assert_eq!(id("\u{130}NDEX"), "custom:index");
     }
 
     #[test]
