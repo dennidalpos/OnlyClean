@@ -45,7 +45,7 @@ onlyclean service pause --hours 24      # administrator
 onlyclean service resume                # administrator
 ```
 
-`service scan` and `service clean` accept `--level`, `--only`, `--all-users` (administrator), `--json` and `-v`.
+`service scan` and `service clean` accept `--level`, `--only`, `--all-users` (administrator), `--json` and `-v`. Unlike `onlyclean clean`, `service clean` deletes at once, with no preview, no question and no `--yes`, so run `onlyclean service scan` first to see what it would clean. Ctrl+C stops it between two files, but what was already deleted stays deleted.
 
 ## Configuration file
 
