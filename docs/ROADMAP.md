@@ -10,7 +10,8 @@
    - To verify on a real machine with the MSI: cleaning and restoring HKLM entries through UAC.
    - Outcome of HKLM operations through UAC in the tray, and whole categories by name (no command-line length limit). ✅ (0.2.1)
 6. **MSI installer (WiX):** service, tray at sign-in, ACLs on `%ProgramData%\OnlyClean`, silent install with a level property, clean uninstall. ✅ (done before phase 4)
-   - To verify on a real machine: install, upgrade, uninstall, `/qn LEVEL=...`.
+   - Silent upgrade (`/qn`) of an installed version: service and tray running again, configuration kept. ✅ (verified on a real machine)
+   - To verify on a real machine: clean install, uninstall, `/qn LEVEL=...`.
    - Tray in the MSI with start at sign-in and a Start menu shortcut. ✅
    - Tray started right at the end of the installation (`LAUNCHTRAY`). ✅ (0.1.4)
    - Streaming progress and Cancel for scans and cleans (protocol 2). ✅ (0.2.0)
@@ -22,15 +23,18 @@
    - Files in use scheduled with `schedule_locked_on_reboot` are gone after a restart; those in a folder other users can change are not scheduled. ✅ (verified on a real machine with the command line)
    - Service pipe: request time limit, at most 8 connections per user, requests up to 1 MB read in chunks. ✅ (0.2.3)
    - Data folder of the service protected at every start: owner and permissions, no links, hard links removed without touching their target. ✅ (unreleased, verified on an installed service)
+   - The installer sets permissions on the data folder only: files reached through a hard link in it keep theirs. ✅ (verified with a small test MSI that has the same rule)
+   - Read-only files where Windows cannot ignore the attribute. ✅ (unreleased, verified on an exFAT volume; still to verify on Windows 10 before 1809 or Windows Server 2016)
    - Time limit on the answer too, log of clients without a readable SID, pipe fallback only on its own instances. ✅ (0.2.4)
 9. **Audit and standard paths:** more Windows 10/11 folders (SystemTemp, service temp, Store apps, Remote Desktop, more browsers and shader caches), configuration tolerant of unknown categories, accessibility of the window, English documentation. ✅ (0.2.6)
    - To verify as administrator: the new system categories.
    - Messages in empty lists, and "Clean now..." from the tray scans first and waits for a confirmation. ✅ (0.2.6)
    - Disk usage bar and space found by the last scan on the Overview. ✅ (0.2.6)
    - Folder picker for custom rules. ✅ (0.2.6)
-   - The tray menu item is now "Scan and clean...", with the confirmation in a framed box on Preview. ✅ (unreleased)
+   - The tray menu item is now "Scan and clean...", with the confirmation in a framed box on Preview. ✅ (unreleased, verified with the MSI)
    - **Unlock settings** reopens the window elevated after one UAC confirmation; simpler pages and shorter texts. ✅ (unreleased, verified with the MSI)
    - An open browser keeps its cache, read from the lock file of its profile. ✅ (unreleased, verified with the MSI by a scan with Chrome open, and in daily use: pages display correctly after a clean, also with the browser opened during the startup clean)
    - The same with real Firefox and Opera, whose current versions keep the cache in a profile folder. ✅ (unreleased, verified by scans with each browser open and closed)
+   - On hold: Opera's caches below `%APPDATA%` (`Code Cache`, `GPUCache`, `ShaderCache`), not cleaned today.
    - Recycle bin icon updated by the tray after a clean. ✅ (unreleased, verified with the MSI)
    - `cargo audit` in CI, with the accepted advisories in `.cargo/audit.toml`. ✅

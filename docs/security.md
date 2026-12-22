@@ -13,7 +13,7 @@ OnlyClean deletes files as LocalSystem, in folders that ordinary users can write
 - A per-user category stays inside that user's profile once links are resolved, and every profile of the PC is protected, not only the ones being cleaned.
 - Every folder is opened without following links, its real path is read back from the handle and compared with the expected one, and listing and deleting go only through that handle. A folder swapped for a junction during a clean is refused, never followed.
 - Symlinks, junctions and cloud placeholders are never followed or deleted.
-- Of a hard link only the name in the cleaned folder is deleted: the file stays under its other names with its attributes unchanged. Where Windows cannot delete a read-only file without clearing its attribute (before Windows 10 1809 and Windows Server 2019), a read-only file with other names is left alone and reported as an error.
+- Of a hard link only the name in the cleaned folder is deleted: the file stays under its other names with its attributes unchanged. Where Windows cannot delete a read-only file without clearing its attribute (before Windows 10 1809 and Windows Server 2019), a read-only file with other names is left alone and reported as an error. FAT and exFAT drives have the same limit but no hard links, so read-only files there are deleted.
 - Common OneDrive, Dropbox, Google Drive, iCloud and Box folders directly under a user profile are protected by name. Custom sync roots elsewhere are not discovered; do not configure them as cleaning targets.
 
 ## Least privilege
