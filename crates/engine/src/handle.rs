@@ -20,10 +20,10 @@ use windows_sys::Wdk::Storage::FileSystem::{
     FileDispositionInformation, FileDispositionInformationEx, NtSetInformationFile,
 };
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_NO_MORE_FILES, ERROR_USER_MAPPED_FILE, GENERIC_READ, HANDLE,
-    INVALID_HANDLE_VALUE, NTSTATUS, RtlNtStatusToDosError, STATUS_CANNOT_DELETE,
-    STATUS_INVALID_DEVICE_REQUEST, STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER,
-    STATUS_NOT_IMPLEMENTED, STATUS_NOT_SUPPORTED,
+    CloseHandle, ERROR_DELETE_PENDING, ERROR_NO_MORE_FILES, ERROR_USER_MAPPED_FILE, GENERIC_READ,
+    HANDLE, INVALID_HANDLE_VALUE, NTSTATUS, RtlNtStatusToDosError, STATUS_CANNOT_DELETE,
+    STATUS_DELETE_PENDING, STATUS_INVALID_DEVICE_REQUEST, STATUS_INVALID_INFO_CLASS,
+    STATUS_INVALID_PARAMETER, STATUS_NOT_IMPLEMENTED, STATUS_NOT_SUPPORTED,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY,
@@ -45,6 +45,12 @@ const LINK_LIKE: u32 = FILE_ATTRIBUTE_REPARSE_POINT
     | FILE_ATTRIBUTE_RECALL_ON_OPEN
     | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
 const ERROR_ACCESS_DENIED: i32 = 5;
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+unsafe extern "system" {
+    /// The status behind the last error of this thread (not in windows-sys).
+    safe fn RtlGetLastNtStatus() -> NTSTATUS;
+}
 
 fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
@@ -68,7 +74,9 @@ impl Drop for Handle {
     }
 }
 
-/// Opens `path` itself (a link is opened, never followed).
+/// Opens `path` itself (a link is opened, never followed). A file already
+/// deleted that a program still holds open fails with `ERROR_DELETE_PENDING`:
+/// Win32 would call it "access denied", like a real denial.
 fn open(path: &Path, access: u32, dir: bool) -> io::Result<Handle> {
     let w = wide(path.as_os_str());
     let flags = FILE_FLAG_OPEN_REPARSE_POINT | if dir { FILE_FLAG_BACKUP_SEMANTICS } else { 0 };
@@ -85,7 +93,13 @@ fn open(path: &Path, access: u32, dir: bool) -> io::Result<Handle> {
         )
     };
     if h == INVALID_HANDLE_VALUE {
-        Err(io::Error::last_os_error())
+        // First of all: any other call may replace it.
+        let status = RtlGetLastNtStatus();
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(ERROR_ACCESS_DENIED) && status == STATUS_DELETE_PENDING {
+            return Err(io::Error::from_raw_os_error(ERROR_DELETE_PENDING as i32));
+        }
+        Err(error)
     } else {
         Ok(Handle(h))
     }
@@ -252,7 +266,8 @@ pub fn list_dir(expected: &Path) -> io::Result<Vec<Entry>> {
 
 /// Deletes the file or empty folder `expected` through a verified handle,
 /// read-only ones included. A file that a program has mapped in memory fails
-/// with `ERROR_USER_MAPPED_FILE`.
+/// with `ERROR_USER_MAPPED_FILE`, one already deleted but still open with
+/// `ERROR_DELETE_PENDING`.
 pub fn delete(expected: &Path, dir: bool) -> io::Result<()> {
     let access = DELETE | FILE_READ_ATTRIBUTES;
     let (h, may_ignore_readonly) =

@@ -196,6 +196,12 @@ fn is_locked(e: &std::io::Error) -> bool {
     matches!(e.raw_os_error(), Some(32 | 33 | 1224))
 }
 
+/// Already deleted, but a program still holds it open: it goes away when that
+/// program closes it.
+fn delete_pending(e: &std::io::Error) -> bool {
+    e.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_DELETE_PENDING as i32)
+}
+
 fn vanished(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::NotFound
 }
@@ -217,7 +223,7 @@ impl Walk<'_> {
     fn dir(&mut self, dir: &Path, rel: &str, depth: usize) {
         let entries = match handle::list_dir(dir) {
             Ok(e) => e,
-            Err(e) if vanished(&e) => return,
+            Err(e) if vanished(&e) || delete_pending(&e) => return,
             Err(e) => return self.report.error(format!("{}: {e}", dir.display())),
         };
         for entry in entries {
@@ -286,6 +292,8 @@ impl Walk<'_> {
                 self.report.deleted_bytes += size;
             }
             Err(e) if vanished(&e) => {}
+            // In use, but there is nothing left to schedule at restart.
+            Err(e) if delete_pending(&e) => self.report.locked_files += 1,
             Err(e) if is_locked(&e) => {
                 self.report.locked_files += 1;
                 if self.opts.schedule_locked_on_reboot && self.action == Action::Delete {
@@ -627,6 +635,43 @@ mod tests {
         let r = run(t.path(), &Filter::default(), Action::Delete, false);
         assert_eq!(r.error_count, 0, "{:?}", r.errors);
         assert_eq!((r.locked_files, r.deleted_files), (0, 3));
+        assert_eq!(fs::read_dir(t.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn deleted_files_still_open_are_in_use() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("thumbcache_32.db");
+        fs::write(&path, b"x").unwrap();
+        // Shares deletion, as Explorer does.
+        let open = fs::File::open(&path).unwrap();
+        let r = run(t.path(), &Filter::default(), Action::Delete, false);
+        assert_eq!((r.deleted_files, r.error_count), (1, 0), "{:?}", r.errors);
+
+        // Still listed, no longer openable. Nothing to schedule at restart:
+        // in this folder that would be an error.
+        let filter = Filter::default();
+        let mut r = CategoryReport::new("t", "t");
+        let opts = RunOptions {
+            dry_run: false,
+            schedule_locked_on_reboot: true,
+            impersonate_users: false,
+            cancel: Vec::new(),
+            ticker: None,
+        };
+        process_root(
+            &canonical(t.path()),
+            &filter,
+            &Matcher::new(&filter).unwrap(),
+            Action::Delete,
+            &opts,
+            &mut r,
+        );
+        assert_eq!(r.error_count, 0, "{:?}", r.errors);
+        assert_eq!((r.locked_files, r.deleted_files), (1, 0));
+        assert_eq!(r.scheduled_on_reboot, 0);
+
+        drop(open);
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), 0);
     }
 
