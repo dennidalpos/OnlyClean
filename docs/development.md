@@ -28,14 +28,14 @@ CI runs format, clippy, tests and a release build with the MSI on every push to 
 
 `cargo audit` (`cargo install cargo-audit --locked`), run from the repository root, fails on any vulnerability, unmaintained, unsound or yanked crate not accepted in `.cargo/audit.toml`. When it fails, update the crate; if there is no fixed version, add the advisory id there with the reason.
 
-Tests that need an elevated administrator, such as the one on the owner and permissions of the service's files, run in CI and are skipped in an ordinary prompt.
+Tests that need an elevated administrator, such as those on the owner and permissions of the service's files and on hard links planted in its data folder, run in CI. In an ordinary prompt they return at once and still show as passed.
 
 ## Translations
 
 OnlyClean speaks Italian and English. The language comes from, in order: the `ONLYCLEAN_LANG` variable (`it` or `en`), the per-user choice in `HKCU\Software\OnlyClean\Language`, the Windows display language (`it-*` gives Italian, anything else English). The service uses the system language for its own text and the user's language for the notifications it shows in a session.
 
 - **Tray window:** the strings in `crates/tray/ui/main.slint` are Italian, wrapped in `@tr("...")`. Their English translation is in `crates/tray/lang/en/LC_MESSAGES/onlyclean-tray.po` (no `msgctxt`), compiled into the executable.
-- **Rust code:** `onlyclean_i18n::t!("italiano {n}", "English {n}")` formats in the current language; `pick` chooses between two static strings; `tr` and `Entry` tables translate by key; `plural(n, "file", "files")` gives the English noun that goes with a count. In the `.slint` file use the plural form of `@tr`.
+- **Rust code:** `onlyclean_i18n::t!("italiano {n}", "English {n}")` formats in the current language; `pick` chooses between two static strings; `tr` and `Entry` tables translate by key; `plural(n, "voce", "voci")` or `plural(n, "file", "files")` gives the noun that goes with a count, in either language. In the `.slint` file use the plural form of `@tr`.
 
 `ONLYCLEAN_LANG` works in every build, which helps tests and screenshots. It changes only the process that has it: the service answers each client in the language stored for that user (tray choice or Windows), not in the client's `ONLYCLEAN_LANG`.
 
@@ -80,6 +80,8 @@ Needs the .NET SDK for WiX v5, installed as a local tool from `dotnet-tools.json
 ```powershell
 pwsh scripts\build-msi.ps1     # -> artifacts\OnlyClean-<version>-x64.msi
 ```
+
+When you test an installed build, remember that the service runs the startup clean whenever it starts within 15 minutes of the Windows start, so also after an install or a restart of the service in that time.
 
 WiX stays on v5 on purpose: from v6 its use requires accepting the "Open Source Maintenance Fee" license.
 

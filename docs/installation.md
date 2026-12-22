@@ -28,7 +28,7 @@ Replace the file name with the version you downloaded or built.
 | Property | Values | Effect |
 |---|---|---|
 | `LEVEL` | `light`, `standard` (default), `deep` | Level used until a `config.toml` exists. Saved in `HKLM\SOFTWARE\OnlyClean\DefaultLevel` and kept across upgrades. |
-| `LAUNCHTRAY` | `0`, `1` | Starts the tray at the end of the installation. Interactive installs do it unless `LAUNCHTRAY=0`; silent installs only with `LAUNCHTRAY=1`. |
+| `LAUNCHTRAY` | `0`, `1` | Starts the tray at the end of the installation. Interactive installs do it unless `LAUNCHTRAY=0`; silent installs only with `LAUNCHTRAY=1`. The tray starts without privileges, even when the installer was started from an administrator prompt. |
 
 ## What the MSI does
 

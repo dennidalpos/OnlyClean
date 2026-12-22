@@ -20,6 +20,7 @@
    - Authenticode signing of the executables and the MSI: the certificate is still to be chosen.
 8. **Security of cleaning as SYSTEM:** deletion through verified handles, no links in root paths, impersonation of the signed-in user, recycle bin and restart deletion limited when privileged. ✅ (0.2.2)
    - Service pipe: request time limit, at most 8 connections per user, requests up to 1 MB read in chunks. ✅ (0.2.3)
+   - Data folder of the service protected at every start: owner and permissions, no links, hard links removed without touching their target. ✅ (unreleased, verified on an installed service)
    - Time limit on the answer too, log of clients without a readable SID, pipe fallback only on its own instances. ✅ (0.2.4)
 9. **Audit and standard paths:** more Windows 10/11 folders (SystemTemp, service temp, Store apps, Remote Desktop, more browsers and shader caches), configuration tolerant of unknown categories, accessibility of the window, English documentation. ✅ (0.2.6)
    - To verify as administrator: the new system categories.
@@ -27,4 +28,5 @@
    - Disk usage bar and space found by the last scan on the Overview. ✅ (0.2.6)
    - Folder picker for custom rules. ✅ (0.2.6)
    - The tray menu item is now "Scan and clean...", with the confirmation in a framed box on Preview. ✅ (unreleased)
+   - **Unlock settings** reopens the window elevated after one UAC confirmation; simpler pages and shorter texts. ✅ (unreleased, verified with the MSI)
    - `cargo audit` in CI, with the accepted advisories in `.cargo/audit.toml`. ✅
