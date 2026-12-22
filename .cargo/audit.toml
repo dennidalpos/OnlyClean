@@ -1,0 +1,35 @@
+# Read by `cargo audit` when run from the repository root; CI runs the same.
+# Any advisory not listed here fails: vulnerabilities, and also unmaintained,
+# unsound and yanked crates.
+#
+# Review this list at every Slint update and drop the ids that no longer show.
+# `cargo tree -i <crate> --target all` shows who brings a crate in.
+
+[advisories]
+ignore = [
+    # bincode 2.0.1: optional dependency of typed-index-collections
+    # (i-slint-compiler), feature off. It is in Cargo.lock but not compiled
+    # for any target.
+    "RUSTSEC-2025-0141",
+    # chrono 0.4.46: i-slint-core 1.19.1, compiled into the tray. No fixed
+    # version and only Slint can replace it; the advisory reports no
+    # vulnerability, only the end of maintenance.
+    "RUSTSEC-2026-0543",
+    # pin-utils 0.1.1: spin_on, used by slint-macros and slint-build. Runs at
+    # build time on the build machine, not linked into the executables.
+    "RUSTSEC-2026-0441",
+    # ttf-parser 0.25.1: sctk-adwaita, under winit (i-slint-backend-winit).
+    # Not compiled for Windows.
+    "RUSTSEC-2026-0192",
+    # zbus_names, zvariant, zvariant_derive: D-Bus crates under
+    # i-slint-backend-winit, i-slint-core and accesskit_unix.
+    # Not compiled for Windows.
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0372",
+]
+
+[output]
+# "warnings" covers unmaintained, unsound and yanked.
+deny = ["warnings"]
+quiet = false

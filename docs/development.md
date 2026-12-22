@@ -24,7 +24,9 @@ cargo fmt --all -- --check
 cargo build --release -p onlyclean-cli
 ```
 
-CI runs format, clippy, tests and a release build with the MSI on every push to `main`.
+CI runs format, clippy, tests and a release build with the MSI on every push to `main` and on every pull request; a second job runs `cargo audit`.
+
+`cargo audit` (`cargo install cargo-audit --locked`), run from the repository root, fails on any vulnerability, unmaintained, unsound or yanked crate not accepted in `.cargo/audit.toml`. When it fails, update the crate; if there is no fixed version, add the advisory id there with the reason.
 
 ## Translations
 
