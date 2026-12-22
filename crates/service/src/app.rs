@@ -666,20 +666,14 @@ impl App {
                     },
                 }
             }
-            Request::RegistryBackups => {
-                if !caller.is_admin {
-                    return denied(pick(
-                        "Vedere i backup del registro di sistema",
-                        "Listing the system registry backups",
-                    ));
-                }
-                Response::RegistryBackups {
-                    backups: onlyclean_registry::list_backups(&self.paths.backups)
-                        .into_iter()
-                        .filter(|b| b.hive == Hive::Hklm)
-                        .collect(),
-                }
-            }
+            // For everyone: the folder is readable by every user, and the tray
+            // lists it directly.
+            Request::RegistryBackups => Response::RegistryBackups {
+                backups: onlyclean_registry::list_backups(&self.paths.backups)
+                    .into_iter()
+                    .filter(|b| b.hive == Hive::Hklm)
+                    .collect(),
+            },
             Request::RegistryRestore { name } => {
                 if !caller.is_admin {
                     return denied(pick(
@@ -1147,6 +1141,41 @@ mod tests {
         // SIDs never leave the service.
         assert!(all.iter().all(|r| r.sid.is_none()));
         assert!(!serde_json::to_string(&all).unwrap().contains("S-1-5-21"));
+    }
+
+    #[test]
+    fn everyone_lists_registry_backups_only_administrators_restore() {
+        let dir = std::env::temp_dir().join(format!("onlyclean-backups-{}", std::process::id()));
+        let paths = Paths::new(dir.clone());
+        std::fs::create_dir_all(&paths.backups).unwrap();
+        let name = "registro-hklm-20261212-101500.reg";
+        for file in [name, "registro-hkcu-20261212-101500.reg"] {
+            std::fs::write(
+                paths.backups.join(file),
+                "Windows Registry Editor Version 5.00\r\n",
+            )
+            .unwrap();
+        }
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let app = App::new(paths, false, tx).unwrap();
+        let user = Caller {
+            sid: "S-1-5-21-1".into(),
+            name: "u".into(),
+            is_admin: false,
+        };
+        match app.handle(Request::RegistryBackups, &user, None) {
+            Response::RegistryBackups { backups } => {
+                let names: Vec<&str> = backups.iter().map(|b| b.name.as_str()).collect();
+                assert_eq!(names, [name]);
+            }
+            other => panic!("{other:?}"),
+        }
+        let restore = Request::RegistryRestore { name: name.into() };
+        assert!(matches!(
+            app.handle(restore, &user, None),
+            Response::Denied { .. }
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

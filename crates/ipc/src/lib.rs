@@ -179,7 +179,8 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         categories: Vec<RegCategory>,
     },
-    /// HKLM registry backups kept by the service. Administrators only.
+    /// HKLM registry backups kept by the service. Everyone may list them
+    /// (administrators only up to 0.2.7).
     RegistryBackups,
     /// Restore one of those backups, by file name. Administrators only.
     RegistryRestore {

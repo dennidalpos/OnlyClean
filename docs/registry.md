@@ -25,6 +25,8 @@ On request only, never automatic. Every change is previewed first and backed up 
 
 Backups are ordinary `.reg` files and open in regedit too. OnlyClean's restore writes keys and values back with identical types and bytes, and accepts only keys of the categories above.
 
+Every user can list the HKLM backups, in the tray and with `onlyclean registry backups`, and read their files; only an administrator can restore them.
+
 ## From the tray
 
 The **Registro** (Registry) page scans, lets you select entries, asks for confirmation, removes them and lists the backups to restore. HKLM entries need an administrator: the tray asks for UAC.

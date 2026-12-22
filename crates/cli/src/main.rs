@@ -764,14 +764,9 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
             );
             match call(&Request::RegistryBackups) {
                 Ok(Response::RegistryBackups { backups }) => print_backups(&backups),
-                Ok(Response::Denied { .. }) => println!(
-                    "  {}",
-                    pick(
-                        "(visibili solo da amministratore)",
-                        "(visible to administrators only)",
-                    )
-                ),
-                Ok(Response::Error { message }) => println!("  {}", service_hint(&message)),
+                Ok(Response::Denied { message } | Response::Error { message }) => {
+                    println!("  {}", service_hint(&message));
+                }
                 Ok(other) => println!(
                     "  {}",
                     t!(
