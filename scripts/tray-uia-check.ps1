@@ -148,9 +148,18 @@ try {
                 Write-Host "skip $Page sort by '$Header' ($order): the header could not be clicked safely"
                 return
             }
-            $values = @(Get-TrayTableColumn $session $Header | ForEach-Object { [long]($_ -replace '[^\d]', '') })
-            $sorted = @($values | Sort-Object -Descending:($order -eq 'descending'))
-            Write-Check "$Page sort by '$Header' $order" (($values -join ',') -eq ($sorted -join ',')) "[$($values -join ', ')]"
+            # Right after a build the table can repaint late: reread (never
+            # click again, that reverses the order) until sorted or timed out.
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($true) {
+                $values = @(Get-TrayTableColumn $session $Header | ForEach-Object { [long]($_ -replace '[^\d]', '') })
+                $sorted = @($values | Sort-Object -Descending:($order -eq 'descending'))
+                # All the rows first read: an empty or partial column is not sorted.
+                $ok = $values.Count -eq $first.Count -and ($values -join ',') -eq ($sorted -join ',')
+                if ($ok -or $clock.ElapsedMilliseconds -ge 3000) { break }
+                Start-Sleep -Milliseconds 250
+            }
+            Write-Check "$Page sort by '$Header' $order" $ok "[$($values -join ', ')]"
         }
     }
     try {
