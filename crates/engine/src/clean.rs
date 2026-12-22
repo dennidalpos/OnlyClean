@@ -1,5 +1,6 @@
 //! Walks one root and counts or removes the files that match a filter.
 
+use crate::browser::BrowserLock;
 use crate::fsx;
 use crate::handle::{self, Entry};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
@@ -12,6 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 const MAX_DEPTH: usize = 64;
+
+/// How often a clean of a browser cache checks that the browser is still
+/// closed.
+pub(crate) const LOCK_CHECK_EVERY: Duration = Duration::from_millis(50);
 
 /// Compiled include/exclude patterns.
 pub struct Matcher {
@@ -182,6 +187,11 @@ struct Walk<'a> {
     report: &'a mut CategoryReport,
     /// A delete at restart was already refused in this root (said once).
     reboot_refused: bool,
+    /// The browser that owns this root, when there is one.
+    browser: Option<&'a BrowserLock>,
+    browser_checked: Instant,
+    /// That browser is running: the walk stops.
+    browser_open: bool,
 }
 
 /// Newest of creation and modification time: an old file freshly extracted
@@ -221,13 +231,19 @@ impl Walk<'_> {
     /// through one (see [`handle`]): a path swapped for a link meanwhile is
     /// refused, never followed.
     fn dir(&mut self, dir: &Path, rel: &str, depth: usize) {
-        let entries = match handle::list_dir(dir) {
+        let mut entries = match handle::list_dir(dir) {
             Ok(e) => e,
             Err(e) if vanished(&e) || delete_pending(&e) => return,
             Err(e) => return self.report.error(format!("{}: {e}", dir.display())),
         };
+        if self.browser.is_some() {
+            // The index first: if the browser starts halfway, without it the
+            // browser makes a new cache instead of using one with missing
+            // files.
+            entries.sort_by_key(|e| e.name != "index");
+        }
         for entry in entries {
-            if self.opts.cancelled() {
+            if self.opts.cancelled() || self.browser_started() {
                 return;
             }
             if entry.is_link() {
@@ -251,6 +267,18 @@ impl Walk<'_> {
                 self.file(&path, &child_rel, &entry);
             }
         }
+    }
+
+    /// True once the browser that owns this root is running.
+    fn browser_started(&mut self) -> bool {
+        if let Some(browser) = self.browser
+            && !self.browser_open
+            && self.browser_checked.elapsed() >= LOCK_CHECK_EVERY
+        {
+            self.browser_open = browser.held();
+            self.browser_checked = Instant::now();
+        }
+        self.browser_open
     }
 
     fn file(&mut self, path: &Path, rel: &str, entry: &Entry) {
@@ -354,6 +382,24 @@ pub fn process_root(
     opts: &RunOptions,
     report: &mut CategoryReport,
 ) {
+    process_browser_root(root, filter, matcher, action, opts, report, None);
+}
+
+/// [`process_root`] for a folder that may belong to a browser: nothing is
+/// touched while it runs, and the walk stops if it starts meanwhile. Returns
+/// true when the browser was running.
+pub fn process_browser_root(
+    root: &Path,
+    filter: &Filter,
+    matcher: &Matcher,
+    action: Action,
+    opts: &RunOptions,
+    report: &mut CategoryReport,
+    browser: Option<&BrowserLock>,
+) -> bool {
+    if browser.is_some_and(BrowserLock::held) {
+        return true;
+    }
     let mut walk = Walk {
         filter,
         matcher,
@@ -363,8 +409,12 @@ pub fn process_root(
         now: SystemTime::now(),
         report,
         reboot_refused: false,
+        browser,
+        browser_checked: Instant::now(),
+        browser_open: false,
     };
     walk.dir(root, "", 0);
+    walk.browser_open
 }
 
 #[cfg(test)]

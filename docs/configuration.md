@@ -30,8 +30,8 @@ Each level includes the categories of the levels below it.
 | `windows_temp` | Windows temp (Temp di Windows) | system | light | `%WINDIR%\Temp`, `%WINDIR%\SystemTemp`, `ServiceProfiles\LocalService` and `NetworkService` `\AppData\Local\Temp` | older than 24 h |
 | `thumbnails` | Thumbnails (Miniature) | per user | light | `%LOCALAPPDATA%\Microsoft\Windows\Explorer` | `thumbcache_*.db` only |
 | `inet_cache` | Windows Internet cache (Cache Internet di Windows) | per user | standard | `%LOCALAPPDATA%\Microsoft\Windows\INetCache` | older than 24 h |
-| `browser_chromium` | Edge, Chrome and similar caches (Cache Edge, Chrome e simili) | per user | standard | `Cache`, `Code Cache`, `GPUCache` and Dawn caches of every profile, plus `GrShaderCache` and `ShaderCache`, for Edge and Chrome (stable, Beta, Dev, Canary), Brave, Vivaldi and Opera | everything |
-| `browser_firefox` | Firefox cache (Cache Firefox) | per user | standard | `cache2` and `startupCache` of every profile | everything |
+| `browser_chromium` | Edge, Chrome and similar caches (Cache Edge, Chrome e simili) | per user | standard | `Cache`, `Code Cache`, `GPUCache` and Dawn caches of every profile, plus `GrShaderCache` and `ShaderCache`, for Edge and Chrome (stable, Beta, Dev, Canary), Brave, Vivaldi and Opera | everything; skipped while that browser is open |
+| `browser_firefox` | Firefox cache (Cache Firefox) | per user | standard | `cache2` and `startupCache` of every profile | everything; skipped while Firefox is open |
 | `shader_cache` | Shader cache (Cache shader) | per user | standard | `%LOCALAPPDATA%\D3DSCache`, NVIDIA `DXCache`/`GLCache`, AMD `DxCache`/`DxcCache`/`VkCache`/`GLCache`, Intel `LocalLow\Intel\ShaderCache` | everything |
 | `store_apps` | Microsoft Store app caches (Cache app di Microsoft Store) | per user | standard | `%LOCALAPPDATA%\Packages\*\AC\INetCache`, `AC\Temp`, `TempState` | older than 24 h |
 | `rdp_cache` | Remote Desktop cache (Cache Desktop remoto) | per user | standard | `%LOCALAPPDATA%\Microsoft\Terminal Server Client\Cache` | everything |
@@ -48,6 +48,8 @@ Each level includes the categories of the levels below it.
 A file's age is the newest of its creation and modification times, so an old file just extracted into a temp folder is not deleted right away. Empty subfolders are removed in most categories, never the category's own folder.
 
 The recycle bin is emptied by the clean that runs: at startup the service empties it before you sign in. A file put in the bin afterwards stays until the next clean, for example one that a sync client such as Google Drive or OneDrive moves there when it syncs after sign-in. To check what a clean did, `logs\service.log` has one line per category, such as `Recycle bin: freed ...`, and one line naming the categories that found nothing (see [Service](service.md#data)).
+
+A browser that is open keeps its cache, in scans too, and the report names it: files deleted under a running browser could leave pages without styles or images. If it starts during a clean, the clean leaves the rest of its cache alone. Whether it is open is read from the lock file in its profile, for each user and channel, so a browser that stays in the background after its windows are closed counts as open. Custom rules on browser folders do not have this check.
 
 `onlyclean providers` lists the categories and whether each is active.
 

@@ -8,6 +8,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 
 ## Unreleased
 
+- Browser caches: a browser that is open keeps its cache, and the clean stops touching it if the browser starts meanwhile. Before, files were deleted under it, which could leave pages without styles or images until they were reloaded. The report and `logs\service.log` name the browsers left alone; closed browsers are cleaned as before.
 - Tray: **Clean now...** in the icon menu is now **Scan and clean...**, and on **Preview** the confirmation is in a framed box above the table that says the clean has not started yet. **Clean now** on **Overview** still cleans at once. After a cancelled or failed scan the confirmation stays off until a scan finishes.
 - English texts say "1 file", "1 error", "1 entry" instead of "1 files", "1 errors", "1 entries". Italian texts do the same: "1 voce", "1 errore", "1 valore", "1 cartella".
 - Tray: **History** shows Freed, Files and Errors in full (they were cut to "..."), and at the minimum window size the **Preview** columns and the **Custom folders** form are no longer cut off. The largest files show their name first, then the folder. The progress bar no longer swells to the height of the Cancel button.

@@ -382,6 +382,9 @@ impl App {
             for line in en(|| category_lines(&report)) {
                 log::info(&line);
             }
+            for note in &report.notes {
+                log::info(note);
+            }
             for c in report.categories.iter().filter(|c| !c.refused.is_empty()) {
                 log::warn(&en(|| {
                     format!(

@@ -1,0 +1,230 @@
+//! Tells whether the browser that owns a cache folder is running.
+//!
+//! A browser keeps an index of its cache in memory: files deleted under it
+//! leave pages without styles or images until they are reloaded. Every
+//! browser holds a lock file open for as long as it uses a profile, so that
+//! file tells which user's browser, and which channel, is running. A process
+//! name would not: all the Chrome channels are `chrome.exe`.
+
+use crate::context::Profile;
+use std::io::ErrorKind;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+};
+
+/// The lock file of the browser that owns a cache folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserLock {
+    /// Name for the report, such as "Chrome" or "Edge Beta".
+    pub name: String,
+    file: PathBuf,
+}
+
+impl BrowserLock {
+    /// The lock for a cache folder of the built-in category `id`, `None` for
+    /// the other categories.
+    pub fn of(id: &str, root: &Path, profile: &Profile) -> Option<BrowserLock> {
+        let rel = root.strip_prefix(&profile.local_appdata).ok()?;
+        let parts: Vec<&str> = rel.iter().filter_map(|p| p.to_str()).collect();
+        let (name, file) = match (id, parts.as_slice()) {
+            ("browser_firefox", ["Mozilla", "Firefox", "Profiles", name, ..]) => (
+                "Firefox",
+                profile
+                    .roaming_appdata
+                    .join(r"Mozilla\Firefox\Profiles")
+                    .join(name)
+                    .join("parent.lock"),
+            ),
+            ("browser_chromium", ["Opera Software", name, ..]) => (
+                *name,
+                profile
+                    .roaming_appdata
+                    .join("Opera Software")
+                    .join(name)
+                    .join("lockfile"),
+            ),
+            ("browser_chromium", parts) => {
+                let data = parts.iter().position(|p| *p == "User Data")?;
+                let mut file = profile.local_appdata.clone();
+                file.extend(&parts[..=data]);
+                (*parts.get(data.checked_sub(1)?)?, file.join("lockfile"))
+            }
+            _ => return None,
+        };
+        Some(BrowserLock {
+            name: name.to_string(),
+            file,
+        })
+    }
+
+    /// True while the browser runs. A lock file left behind by a crash can be
+    /// opened, one in use cannot. Any other failure counts as running, to
+    /// stay on the safe side.
+    pub fn held(&self) -> bool {
+        // Write access, never used: Chromium lets others open it for reading.
+        let opened = std::fs::OpenOptions::new()
+            .write(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .open(&self.file);
+        match opened {
+            Ok(_) => false,
+            Err(e) => e.kind() != ErrorKind::NotFound,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Options, Target, run};
+    use onlyclean_core::ProviderDef;
+    use std::fs;
+
+    fn profile(dir: &Path) -> Profile {
+        Profile::from_dir(dir.to_path_buf(), None)
+    }
+
+    fn provider(id: &str) -> ProviderDef {
+        onlyclean_core::builtin_providers()
+            .into_iter()
+            .find(|p| p.id == id)
+            .unwrap()
+    }
+
+    fn write(path: PathBuf) -> PathBuf {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"12345").unwrap();
+        path
+    }
+
+    /// Opens the lock file as Chromium does.
+    fn hold(path: &Path) -> fs::File {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)
+            .unwrap()
+    }
+
+    #[test]
+    fn finds_the_lock_of_each_browser() {
+        let p = profile(Path::new(r"C:\Users\a"));
+        let lock = |id: &str, rel: &str| {
+            BrowserLock::of(id, &p.local_appdata.join(rel), &p)
+                .map(|l| (l.name, l.file.display().to_string()))
+        };
+        let some = |name: &str, file: &str| Some((name.into(), format!(r"C:\Users\a\{file}")));
+        assert_eq!(
+            lock("browser_chromium", r"Google\Chrome\User Data\Default\Cache"),
+            some("Chrome", r"AppData\Local\Google\Chrome\User Data\lockfile")
+        );
+        assert_eq!(
+            lock(
+                "browser_chromium",
+                r"Microsoft\Edge Beta\User Data\ShaderCache"
+            ),
+            some(
+                "Edge Beta",
+                r"AppData\Local\Microsoft\Edge Beta\User Data\lockfile"
+            )
+        );
+        assert_eq!(
+            lock("browser_chromium", r"Opera Software\Opera Stable\Cache"),
+            some(
+                "Opera Stable",
+                r"AppData\Roaming\Opera Software\Opera Stable\lockfile"
+            )
+        );
+        assert_eq!(
+            lock(
+                "browser_firefox",
+                r"Mozilla\Firefox\Profiles\x.default\cache2"
+            ),
+            some(
+                "Firefox",
+                r"AppData\Roaming\Mozilla\Firefox\Profiles\x.default\parent.lock"
+            )
+        );
+        assert_eq!(lock("user_temp", "Temp"), None);
+    }
+
+    /// Every folder of the browser categories has a lock to look at.
+    #[test]
+    fn no_browser_folder_is_left_without_a_lock() {
+        let p = profile(Path::new(r"C:\Users\a"));
+        for id in ["browser_chromium", "browser_firefox"] {
+            for root in provider(id).roots {
+                let root = crate::context::expand_template(&root, Some(&p)).unwrap();
+                assert!(
+                    BrowserLock::of(id, Path::new(&root), &p).is_some(),
+                    "{root}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_running_browser_keeps_its_cache_and_the_others_are_cleaned() {
+        let t = tempfile::tempdir().unwrap();
+        let p = profile(&dunce::canonicalize(t.path()).unwrap());
+        let chrome = p.local_appdata.join(r"Google\Chrome\User Data");
+        let edge = p.local_appdata.join(r"Microsoft\Edge\User Data");
+        let kept = write(chrome.join(r"Default\Cache\Cache_Data\f_000001"));
+        let gone = write(edge.join(r"Default\Cache\Cache_Data\f_000001"));
+        // Left behind by a crash: nobody holds it.
+        write(edge.join("lockfile"));
+        let browser = hold(&chrome.join("lockfile"));
+
+        let providers = [provider("browser_chromium")];
+        let options = Options::new(false, Target::Profiles(vec![p]));
+        let report = run(&providers, &options);
+        assert!(kept.exists() && !gone.exists(), "{report:?}");
+        assert_eq!(report.deleted_files(), 1);
+        assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
+        assert!(report.notes[0].contains("Chrome"), "{:?}", report.notes);
+
+        drop(browser);
+        let report = run(&providers, &options);
+        assert!(!kept.exists());
+        assert!(report.notes.is_empty(), "{:?}", report.notes);
+    }
+
+    #[test]
+    fn a_browser_opened_during_the_clean_stops_it() {
+        let t = tempfile::tempdir().unwrap();
+        let p = profile(&dunce::canonicalize(t.path()).unwrap());
+        let data = p.local_appdata.join(r"Google\Chrome\User Data");
+        let cache = data.join(r"Default\Cache\Cache_Data");
+        let index = write(cache.join("index"));
+        let files: Vec<PathBuf> = (0..3)
+            .map(|n| write(cache.join(format!("f_{n}"))))
+            .collect();
+        // The browser starts just before the first deletion; the pause lets
+        // the next look at the lock file come.
+        let lock = data.join("lockfile");
+        let mut browser = None;
+        crate::clean::BEFORE_DELETE.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |_: &Path| {
+                if browser.is_none() {
+                    browser = Some(hold(&lock));
+                    std::thread::sleep(crate::clean::LOCK_CHECK_EVERY * 2);
+                }
+            }));
+        });
+        let report = run(
+            &[provider("browser_chromium")],
+            &Options::new(false, Target::Profiles(vec![p])),
+        );
+        crate::clean::BEFORE_DELETE.with(|hook| *hook.borrow_mut() = None);
+        // The index went first: without it the browser starts a new cache
+        // instead of trusting one with missing files.
+        assert!(!index.exists());
+        assert!(files.iter().all(|f| f.exists()), "{report:?}");
+        assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
+    }
+}

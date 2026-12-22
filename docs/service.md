@@ -19,7 +19,7 @@ Set in the `[triggers]` section of the configuration or on the **Pianificazione*
 - **Interval:** every N hours, counted from the service start: a restart does not trigger an extra clean.
 - **Low disk space:** below a free-space percentage on `%SystemDrive%`, at most every 6 hours.
 
-The Windows Update download category is skipped while the Windows Update service is running.
+The Windows Update download category is skipped while the Windows Update service is running, and the cache of a browser while that browser is open.
 
 ## Data
 

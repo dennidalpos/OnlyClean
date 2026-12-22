@@ -1,6 +1,7 @@
 //! OnlyClean engine: turns the active providers into folders, checks them
 //! with the safety [`guard::Guard`] and scans or cleans them.
 
+pub mod browser;
 pub mod clean;
 pub mod context;
 pub mod fsx;
@@ -8,8 +9,9 @@ pub mod guard;
 pub mod handle;
 pub mod impersonate;
 
+use browser::BrowserLock;
 pub use clean::ProgressFn;
-use clean::{Matcher, RunOptions, Ticker, process_root};
+use clean::{Matcher, RunOptions, Ticker, process_browser_root, process_root};
 use context::{Profile, expand_template, resolve_wildcards};
 use guard::Guard;
 use onlyclean_core::{Action, CategoryReport, Filter, Kind, ProviderDef, Report, Scope};
@@ -191,25 +193,44 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
                 // its error and the run goes on with the next one.
                 Err(e) => cat.error(e),
                 Ok(matcher) => {
+                    let mut open_browsers: Vec<String> = Vec::new();
                     for job in jobs(provider, &profiles, &mut cat) {
                         let _as_user = job
                             .owner
                             .as_ref()
                             .and_then(|p| run_opts.as_user(p.sid.as_deref()));
+                        let browser = job
+                            .owner
+                            .as_ref()
+                            .and_then(|p| BrowserLock::of(&provider.id, &job.root, p));
                         match guard.check_job(&job.root, job.owner.as_ref()) {
                             Ok(root) => {
                                 cat.roots.push(root.display().to_string());
-                                process_root(
+                                let open = process_browser_root(
                                     &root,
                                     &job.filter,
                                     &matcher,
                                     action,
                                     &run_opts,
                                     &mut cat,
+                                    browser.as_ref(),
                                 );
+                                if let Some(b) = browser.filter(|_| open)
+                                    && !open_browsers.contains(&b.name)
+                                {
+                                    open_browsers.push(b.name);
+                                }
                             }
                             Err(reason) => cat.refused.push(reason),
                         }
+                    }
+                    if !open_browsers.is_empty() {
+                        report.notes.push(t!(
+                            "Cache lasciate perché il browser è aperto: {}. Chiudilo e riprova.",
+                            "Caches left alone because the browser is open: {}. Close it and \
+                             try again.",
+                            open_browsers.join(", ")
+                        ));
                     }
                 }
             },
