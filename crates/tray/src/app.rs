@@ -501,22 +501,25 @@ fn machine_clean_outcome(r: &RegCleanResult) -> Result<Option<String>, String> {
     let skipped = if r.skipped.is_empty() {
         String::new()
     } else {
+        let proposte = plural(r.skipped.len(), "proposta", "proposte");
         t!(
-            ", {} non più proposte",
+            ", {} non più {proposte}",
             ", {} no longer proposed",
             r.skipped.len()
         )
     };
     let noun = plural(r.removed.len(), "entry", "entries");
+    let rimosse = plural(r.removed.len(), "voce rimossa", "voci rimosse");
     if r.failed.is_empty() {
         return Ok(Some(t!(
-            "Registro di sistema: {} voci rimosse{skipped}{backup}.",
+            "Registro di sistema: {} {rimosse}{skipped}{backup}.",
             "System registry: {} {noun} removed{skipped}{backup}.",
             r.removed.len()
         )));
     }
+    let non_rimosse = plural(r.failed.len(), "non rimossa", "non rimosse");
     Err(t!(
-        "registro di sistema: {} voci rimosse, {} non rimosse ({}){backup}",
+        "registro di sistema: {} {rimosse}, {} {non_rimosse} ({}){backup}",
         "system registry: {} {noun} removed, {} not removed ({}){backup}",
         r.removed.len(),
         r.failed.len(),
@@ -537,8 +540,9 @@ fn elevated_clean_outcome(
     match (result, backup) {
         (Ok(()), Some(b)) => {
             let noun = plural(b.entries, "entry", "entries");
+            let rimosse = plural(b.entries, "voce rimossa", "voci rimosse");
             Ok(Some(t!(
-                "Registro di sistema: {} voci rimosse, backup {}.",
+                "Registro di sistema: {} {rimosse}, backup {}.",
                 "System registry: {} {noun} removed, backup {}.",
                 b.entries,
                 b.name
@@ -553,8 +557,9 @@ fn elevated_clean_outcome(
         )),
         (Err(e), Some(b)) => {
             let noun = plural(b.entries, "entry", "entries");
+            let voci = plural(b.entries, "voce", "voci");
             Err(t!(
-                "{e}. Backup {} con {} voci: quelle non rimosse restano nell'elenco",
+                "{e}. Backup {} con {} {voci}: quelle non rimosse restano nell'elenco",
                 "{e}. Backup {} with {} {noun}: those not removed stay in the list",
                 b.name,
                 b.entries
@@ -1257,8 +1262,9 @@ impl App {
                         Ok(Response::Ok) => Ok(None),
                         Ok(Response::RegistryRestored { values }) => {
                             let noun = plural(values, "value", "values");
+                            let scritti = plural(values, "valore scritto", "valori scritti");
                             Ok(Some(t!(
-                                "Registro di sistema ripristinato: {values} valori scritti.",
+                                "Registro di sistema ripristinato: {values} {scritti}.",
                                 "System registry restored: {values} {noun} written."
                             )))
                         }
@@ -1356,7 +1362,8 @@ impl App {
                         pick("Niente da proporre.", "Nothing to propose.").to_string()
                     } else {
                         let noun = plural(entries.len(), "entry", "entries");
-                        t!("{} voci proposte.", "{} {noun} proposed.", entries.len())
+                        let proposte = plural(entries.len(), "voce proposta", "voci proposte");
+                        t!("{} {proposte}.", "{} {noun} proposed.", entries.len())
                     }
                     .into(),
                 );
@@ -1383,8 +1390,9 @@ impl App {
                 app.win.set_reg_selected_count(0);
                 app.win.set_reg_backups(items(backups.iter().map(|b| {
                     let noun = plural(b.entries, "entry", "entries");
+                    let voci = plural(b.entries, "voce", "voci");
                     t!(
-                        "{}   {}   {} voci",
+                        "{}   {}   {} {voci}",
                         "{}   {}   {} {noun}",
                         win::local_time(b.created),
                         b.name,
@@ -1482,19 +1490,21 @@ impl App {
                 match result {
                     Ok(Some(r)) => {
                         let noun = plural(r.removed.len(), "entry", "entries");
+                        let rimosse = plural(r.removed.len(), "voce rimossa", "voci rimosse");
                         if r.failed.is_empty() {
                             app.say(
                                 &t!(
-                                    "Registro utente: {} voci rimosse, backup salvato.",
+                                    "Registro utente: {} {rimosse}, backup salvato.",
                                     "User registry: {} {noun} removed, backup saved.",
                                     r.removed.len()
                                 ),
                                 false,
                             );
                         } else {
+                            let riuscite = plural(r.failed.len(), "riuscita", "riuscite");
                             app.say(
                                 &t!(
-                                    "Registro utente: {} voci rimosse, {} non riuscite.",
+                                    "Registro utente: {} {rimosse}, {} non {riuscite}.",
                                     "User registry: {} {noun} removed, {} failed.",
                                     r.removed.len(),
                                     r.failed.len()
@@ -1536,8 +1546,9 @@ impl App {
                         onlyclean_registry::restore(&path, Hive::Hkcu)
                             .map(|n| {
                                 let noun = plural(n, "value", "values");
+                                let valori = plural(n, "valore", "valori");
                                 t!(
-                                    "Ripristinato {}: {n} valori.",
+                                    "Ripristinato {}: {n} {valori}.",
                                     "Restored {}: {n} {noun}.",
                                     backup.name
                                 )
@@ -1808,9 +1819,10 @@ impl App {
                     return;
                 };
                 let file_noun = plural(c.files, "file", "files");
+                let cartelle = plural(c.roots.len(), "cartella", "cartelle");
                 let folder_noun = plural(c.roots.len(), "folder", "folders");
                 let mut text = t!(
-                    "{} file, {} in {} cartelle.",
+                    "{} file, {} in {} {cartelle}.",
                     "{} {file_noun}, {} in {} {folder_noun}.",
                     c.files,
                     format_bytes(c.bytes),
@@ -1830,8 +1842,9 @@ impl App {
                 }
                 if c.error_count > 0 {
                     let noun = plural(c.error_count, "error", "errors");
+                    let errori = plural(c.error_count, "errore", "errori");
                     text.push_str(&t!(
-                        " {} errori (permessi?).",
+                        " {} {errori} (permessi?).",
                         " {} {noun} (permissions?).",
                         c.error_count
                     ));
@@ -1859,7 +1872,8 @@ fn run_line(r: &RunSummary) -> String {
         r.deleted_files,
         if r.errors > 0 {
             let noun = plural(r.errors, "error", "errors");
-            t!(", {} errori", ", {} {noun}", r.errors)
+            let errori = plural(r.errors, "errore", "errori");
+            t!(", {} {errori}", ", {} {noun}", r.errors)
         } else {
             String::new()
         },
@@ -2199,6 +2213,12 @@ mod tests {
         );
         let none = elevated_clean_outcome(Ok(()), None).unwrap().unwrap();
         assert!(none.contains("nessuna voce"), "{none}");
+        let one = RegBackup {
+            entries: 1,
+            ..b.clone()
+        };
+        let ok = elevated_clean_outcome(Ok(()), Some(&one)).unwrap().unwrap();
+        assert!(ok.contains("1 voce rimossa,"), "{ok}");
         let err = elevated_clean_outcome(Err("errore".into()), Some(&b)).unwrap_err();
         assert!(err.starts_with("errore") && err.contains(&b.name), "{err}");
         assert_eq!(
@@ -2219,12 +2239,12 @@ mod tests {
         let ok = machine_clean_outcome(&r).unwrap().unwrap();
         assert_eq!(
             ok,
-            "Registro di sistema: 2 voci rimosse, 1 non più proposte, backup registro-hklm-y.reg."
+            "Registro di sistema: 2 voci rimosse, 1 non più proposta, backup registro-hklm-y.reg."
         );
         r.failed = vec![("d".into(), "accesso negato".into())];
         let err = machine_clean_outcome(&r).unwrap_err();
         assert!(
-            err.contains("1 non rimosse") && err.contains("d: accesso negato"),
+            err.contains("1 non rimossa (") && err.contains("d: accesso negato"),
             "{err}"
         );
     }

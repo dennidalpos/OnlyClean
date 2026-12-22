@@ -676,10 +676,11 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
             print_entries(&chosen.iter().map(|e| (*e).clone()).collect::<Vec<_>>());
             if !yes {
                 let noun = plural(chosen.len(), "entry", "entries");
+                let voci = plural(chosen.len(), "voce", "voci");
                 print!(
                     "{}",
                     t!(
-                        "\nProcedere con {} voci? [s/N] ",
+                        "\nProcedere con {} {voci}? [s/N] ",
                         "\nGo ahead with {} {noun}? [y/N] ",
                         chosen.len()
                     )
@@ -787,10 +788,11 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
                 let values = onlyclean_registry::restore(&path, Hive::Hkcu)
                     .with_context(|| path.display().to_string())?;
                 let noun = plural(values, "value", "values");
+                let valori = plural(values, "valore", "valori");
                 println!(
                     "{}",
                     t!(
-                        "Ripristinato {name}: {values} valori.",
+                        "Ripristinato {name}: {values} {valori}.",
                         "Restored {name}: {values} {noun}."
                     )
                 );
@@ -798,10 +800,11 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
                 match call(&Request::RegistryRestore { name: name.clone() })? {
                     Response::RegistryRestored { values } => {
                         let noun = plural(values, "value", "values");
+                        let valori = plural(values, "valore", "valori");
                         println!(
                             "{}",
                             t!(
-                                "Ripristinato {name}: {values} valori.",
+                                "Ripristinato {name}: {values} {valori}.",
                                 "Restored {name}: {values} {noun}."
                             )
                         )
@@ -852,10 +855,11 @@ fn service_hint(message: &str) -> String {
 /// Prints a clean result; true if something failed.
 fn print_reg_result(hive: &str, r: &RegCleanResult, dir: &str) -> bool {
     let noun = plural(r.removed.len(), "entry", "entries");
+    let rimosse = plural(r.removed.len(), "voce rimossa", "voci rimosse");
     println!(
         "{}",
         t!(
-            "\n{hive}: {} voci rimosse{}",
+            "\n{hive}: {} {rimosse}{}",
             "\n{hive}: {} {noun} removed{}",
             r.removed.len(),
             r.backup
@@ -888,10 +892,11 @@ fn print_backups(backups: &[RegBackup]) {
     }
     for b in backups {
         let noun = plural(b.entries, "entry", "entries");
+        let voci = plural(b.entries, "voce", "voci");
         println!(
             "  {}",
             t!(
-                "{}  {}  {} voci",
+                "{}  {}  {} {voci}",
                 "{}  {}  {} {noun}",
                 format_utc(b.created),
                 b.name,
@@ -915,7 +920,8 @@ fn print_run(r: &onlyclean_ipc::RunSummary) {
             r.deleted_files,
             if r.errors > 0 {
                 let noun = plural(r.errors, "error", "errors");
-                t!(", {} errori", ", {} {noun}", r.errors)
+                let errori = plural(r.errors, "errore", "errori");
+                t!(", {} {errori}", ", {} {noun}", r.errors)
             } else {
                 String::new()
             },
@@ -1054,10 +1060,11 @@ fn print_report(report: &Report, verbose: bool) {
             }
         } else if !c.refused.is_empty() {
             let noun = plural(c.refused.len(), "folder", "folders");
+            let rifiutate = plural(c.refused.len(), "cartella rifiutata", "cartelle rifiutate");
             println!(
                 "      {}",
                 t!(
-                    "{} cartelle rifiutate dalla protezione (usa -v)",
+                    "{} {rifiutate} dalla protezione (usa -v)",
                     "{} {noun} refused by the guard (use -v)",
                     c.refused.len()
                 )
@@ -1090,10 +1097,11 @@ fn print_report(report: &Report, verbose: bool) {
             .sum();
         if scheduled > 0 {
             let noun = plural(scheduled, "file", "files");
+            let verranno = plural(scheduled, "verrà eliminato", "verranno eliminati");
             println!(
                 "  {}",
                 t!(
-                    "{scheduled} file in uso verranno eliminati al prossimo riavvio.",
+                    "{scheduled} file in uso {verranno} al prossimo riavvio.",
                     "{scheduled} {noun} in use will be deleted at the next restart."
                 )
             );

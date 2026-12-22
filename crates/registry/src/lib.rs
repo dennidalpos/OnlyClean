@@ -405,13 +405,14 @@ fn scan_mru(base: &str, out: &mut Vec<RegEntry>) {
         let items = info.values as usize + info.sub_keys as usize;
         if items > 0 {
             let noun = plural(items, "entry", "entries");
+            let voci = plural(items, "voce", "voci");
             out.push(RegEntry {
                 category: RegCategory::Mru,
                 hive: Hive::Hkcu,
                 key,
                 value: None,
                 name: onlyclean_i18n::pick(label_it, label_en).to_string(),
-                reason: t!("{items} voci", "{items} {noun}"),
+                reason: t!("{items} {voci}", "{items} {noun}"),
             });
         }
     }
@@ -529,10 +530,11 @@ fn write_backup(hive: Hive, entries: &[RegEntry], dir: &Path) -> io::Result<Stri
     }
     std::fs::create_dir_all(dir)?;
     let comment = format!(
-        "Backup di OnlyClean prima della pulizia del registro: {} voci.\n\
+        "Backup di OnlyClean prima della pulizia del registro: {} {}.\n\
          Si ripristina da OnlyClean (scheda Registro, o `onlyclean registry restore`) \
          oppure con un doppio clic.",
-        entries.len()
+        entries.len(),
+        plural(entries.len(), "voce", "voci")
     );
     write_backup_bytes(
         dir,
@@ -909,7 +911,7 @@ mod tests {
         let mut out = Vec::new();
         scan_mru(&format!(r"{}\Explorer", t.0), &mut out);
         assert_eq!(out.len(), 1, "empty lists are not proposed");
-        assert!(["1 voci", "1 entry"].contains(&out[0].reason.as_str()));
+        assert!(["1 voce", "1 entry"].contains(&out[0].reason.as_str()));
     }
 
     #[test]

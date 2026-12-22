@@ -165,8 +165,8 @@ pub fn pick(it: &'static str, en: &'static str) -> &'static str {
     }
 }
 
-/// The English noun that goes with the count `n`: `one` for exactly 1,
-/// else `many`. Italian strings pick their own words ("file" never changes).
+/// The word that goes with the count `n`: `one` for exactly 1, else `many`.
+/// The rule is the same in Italian ("1 voce", "2 voci") and in English.
 pub fn plural<'a, N: PartialEq + From<u8>>(n: N, one: &'a str, many: &'a str) -> &'a str {
     if n == N::from(1) { one } else { many }
 }
