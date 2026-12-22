@@ -13,7 +13,8 @@
       no interval, no low-disk trigger);
     - the only button these helpers press is "Scan" (never Clean or
       "Clean now", never anything on the Registry page); tray-uia-check.ps1
-      also presses "Discard" in the close prompt, which saves nothing;
+      also presses "Discard" in the close prompt, which saves nothing,
+      after typing a rule name that is never applied;
     - the only real mouse click is on a table column header, which sorts
       and changes nothing else; it happens only after the window is made
       topmost and WindowFromPoint confirms the point is on the tray window,

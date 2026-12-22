@@ -29,4 +29,6 @@
    - Folder picker for custom rules. ✅ (0.2.6)
    - The tray menu item is now "Scan and clean...", with the confirmation in a framed box on Preview. ✅ (unreleased)
    - **Unlock settings** reopens the window elevated after one UAC confirmation; simpler pages and shorter texts. ✅ (unreleased, verified with the MSI)
+   - An open browser keeps its cache, read from the lock file of its profile. ✅ (unreleased, verified with the MSI by a scan with Chrome open)
+   - Recycle bin icon updated by the tray after a clean. ✅ (unreleased, verified with the MSI)
    - `cargo audit` in CI, with the accepted advisories in `.cargo/audit.toml`. ✅
