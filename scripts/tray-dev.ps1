@@ -18,8 +18,9 @@
       and changes nothing else; it happens only after the window is made
       topmost and WindowFromPoint confirms the point is on the tray window,
       otherwise it is skipped;
-    - the Overview page, which shows the computer and user names, is never
-      captured.
+    - the Overview page, which shows the computer and user names, is
+      captured only when the tray was started with ONLYCLEAN_HIDE_PROFILE,
+      which writes made-up names instead.
 #>
 
 Set-StrictMode -Version Latest
@@ -106,7 +107,7 @@ on_logon = false
     if ($Theme -eq 'windows') { Remove-Item Env:ONLYCLEAN_COLOR_SCHEME -ErrorAction SilentlyContinue }
     else { $env:ONLYCLEAN_COLOR_SCHEME = $Theme }
 
-    $session = [pscustomobject]@{ DataDir = $dataDir; Service = $null; Tray = $null; Window = $null; Hwnd = [IntPtr]::Zero }
+    $session = [pscustomobject]@{ DataDir = $dataDir; NamesHidden = [bool]$env:ONLYCLEAN_HIDE_PROFILE; Service = $null; Tray = $null; Window = $null; Hwnd = [IntPtr]::Zero }
     try {
         $session.Service = Start-Process -FilePath (Join-Path $bin 'onlyclean-service.exe') -PassThru -WindowStyle Hidden `
             -ArgumentList 'console', '--data-dir', "`"$dataDir`"", '--seconds', '3600' `
@@ -328,10 +329,10 @@ function Wait-TrayText {
 }
 
 function Save-TrayWindow {
-    <# Captures the window to a PNG with PrintWindow. Refuses the Overview tab. #>
+    <# Captures the window to a PNG with PrintWindow. Refuses the Overview tab unless the names are hidden. #>
     param($Session, [string] $Path)
     $tab = Get-SelectedTrayTab $Session
-    if ($tab -in @('Overview', 'Panoramica')) { throw 'the Overview tab shows the computer and user names: not captured' }
+    if ($tab -in @('Overview', 'Panoramica') -and -not $Session.NamesHidden) { throw 'the Overview tab shows the computer and user names: not captured' }
     $rect = New-Object OnlyCleanDev.Native+RECT
     [void][OnlyCleanDev.Native]::GetWindowRect($Session.Hwnd, [ref]$rect)
     $w = $rect.Right - $rect.Left

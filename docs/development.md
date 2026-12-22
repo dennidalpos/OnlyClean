@@ -60,11 +60,11 @@ cargo run -p onlyclean-tray -- --open
 
 > The console service cleans at startup with the default configuration, on your real profile. Put a `config.toml` without `on_boot` in the data folder first.
 
-`ONLYCLEAN_COLOR_SCHEME=light` or `dark` (debug builds only) draws the tray window in that theme whatever the Windows one. `ONLYCLEAN_HIDE_PROFILE=1` (debug builds only) shows the profile folder as `%USERPROFILE%` in the largest files of Preview; `tray-capture.ps1` sets it so no user name ends up in a screenshot.
+`ONLYCLEAN_COLOR_SCHEME=light` or `dark` (debug builds only) draws the tray window in that theme whatever the Windows one. `ONLYCLEAN_HIDE_PROFILE=1` (debug builds only) shows the profile folder as `%USERPROFILE%` and the current account as `PC\user`; `tray-capture.ps1` sets it so no user or computer name ends up in a screenshot.
 
 ## Tray scripts
 
-Two scripts drive a debug tray through UI Automation. Each starts its own console service on `OnlyCleanDev` with a throwaway data folder and every automatic trigger off, and stops it at the end. They only ever press **Scan**, so nothing is deleted, and they never capture the **Overview** (it shows the computer and user names). To check sorting, `tray-uia-check.ps1` also clicks the **Files** column header of Preview and History with the real mouse (History shows three made-up runs written to the throwaway history before the start, so no clean is needed), since the table headers have no UI Automation pattern: the window is made topmost first, the click happens only if `WindowFromPoint` finds the tray window at that point, and the cursor goes back afterwards. Don't move the mouse while it runs.
+Two scripts drive a debug tray through UI Automation. Each starts its own console service on `OnlyCleanDev` with a throwaway data folder and every automatic trigger off, and stops it at the end. They only ever press **Scan**, so nothing is deleted, and they refuse to capture the **Overview**, which shows the computer and user names, unless `ONLYCLEAN_HIDE_PROFILE` was set at the start. To check sorting, `tray-uia-check.ps1` also clicks the **Files** column header of Preview and History with the real mouse (History shows three made-up runs written to the throwaway history before the start, so no clean is needed), since the table headers have no UI Automation pattern: the window is made topmost first, the click happens only if `WindowFromPoint` finds the tray window at that point, and the cursor goes back afterwards. Don't move the mouse while it runs.
 
 ```powershell
 pwsh scripts\tray-capture.ps1     # docs\images\categories.png and preview.png, English, light, 1350 x 930
