@@ -3,7 +3,7 @@
 
 use crate::win::{EventKind, EventLog};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 const MAX_LOG_BYTES: u64 = 1024 * 1024;
@@ -21,6 +21,11 @@ struct Logger {
 }
 
 static LOGGER: OnceLock<Logger> = OnceLock::new();
+
+/// Where a full log is moved: `service.log.1`.
+pub fn rotated(file: &Path) -> PathBuf {
+    file.with_extension("log.1")
+}
 
 /// Starts the log without its file: see [`enable_file`].
 pub fn init(file: PathBuf, console: bool) {
@@ -78,7 +83,7 @@ impl Logger {
     /// Only with `pending` locked and the file enabled.
     fn append(&self, line: &str) {
         if std::fs::metadata(&self.file).is_ok_and(|m| m.len() > MAX_LOG_BYTES) {
-            let _ = std::fs::rename(&self.file, self.file.with_extension("log.1"));
+            let _ = std::fs::rename(&self.file, rotated(&self.file));
         }
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)

@@ -136,6 +136,15 @@ impl App {
             log::enable_file();
         } else {
             harden_folders(&paths)?;
+            // Before the log is opened: a user who made these files before the
+            // install would stay their owner and read what is written there.
+            // Also fixes files written by versions before 0.2.8.
+            let old_log = log::rotated(&paths.log);
+            for file in [&paths.log, &old_log, &paths.state, &paths.history] {
+                if file.exists() {
+                    win::set_protected_dacl(file, PRIVATE_FILE_SDDL)?;
+                }
+            }
             // Not before: a link in the data folder would lead the log away.
             log::enable_file();
             match std::fs::symlink_metadata(&paths.config) {
@@ -145,12 +154,6 @@ impl App {
                 Ok(_) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
-            }
-            // Also fixes files written by versions before 0.2.8.
-            for file in [&paths.state, &paths.history] {
-                if file.exists() {
-                    win::set_protected_dacl(file, PRIVATE_FILE_SDDL)?;
-                }
             }
         }
         let state = std::fs::read(&paths.state)
@@ -1144,6 +1147,43 @@ mod tests {
         assert!(!new_app().tray_restart_due("{A}"));
         // Another package (a rebuild or a new version): due again.
         assert!(new_app().tray_restart_due("{B}"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Only an elevated administrator may give files to Administrators, so
+    /// this runs in CI and is skipped in an ordinary prompt.
+    #[test]
+    fn files_made_before_the_install_become_private() {
+        if !onlyclean_engine::fsx::is_elevated() {
+            assert!(std::env::var_os("CI").is_none(), "CI runs elevated");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("onlyclean-private-{}", std::process::id()));
+        let paths = Paths::new(dir.clone());
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let files = [
+            dir.join("logs").join("service.log"),
+            dir.join("logs").join("service.log.1"),
+            dir.join("state.json"),
+            dir.join("history.jsonl"),
+        ];
+        for file in &files {
+            std::fs::write(file, b"{}").unwrap();
+            win::set_protected_dacl(file, "D:PAI(A;;FA;;;WD)").unwrap();
+        }
+        let (tx, _rx) = std::sync::mpsc::channel();
+        App::new(paths, true, tx).unwrap();
+        for file in &files {
+            let dacl = win::dacl_sddl(file);
+            assert!(
+                dacl.starts_with("D:P") && dacl.ends_with("(A;;FA;;;SY)(A;;FA;;;BA)"),
+                "{}: {dacl}",
+                file.display()
+            );
+            assert_eq!(dacl.matches('(').count(), 2, "{dacl}");
+            let owner = win::owner_sid(file).unwrap();
+            assert_eq!(owner, "S-1-5-32-544", "{}", file.display());
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
