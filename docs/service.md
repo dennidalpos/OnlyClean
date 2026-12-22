@@ -25,14 +25,14 @@ The Windows Update download category is skipped while the Windows Update service
 
 `%ProgramData%\OnlyClean\`, writable only by SYSTEM and Administrators. Users can read `config.toml` and `backups\`; `state.json`, `history.jsonl` and `logs\` name the users who cleaned, so only SYSTEM and Administrators can read them.
 
-On startup the service makes the folder, `logs\` and `backups\` belong to Administrators and resets their permissions, so a folder that a standard user created before the install is no longer theirs. If one of them is a link (junction, symlink), the service does not start. Nothing is written to `service.log` before these checks pass, so an error in them is only in the Event Log. A link or hard link among their files is removed, the link only. A registry backup that SYSTEM or Administrators do not own is not restored.
+On startup the service makes the folder, `logs\` and `backups\` belong to Administrators and resets their permissions, so a folder that a standard user created before the install is no longer theirs. If one of them is a link (junction, symlink), the service does not start. Nothing is written to `service.log` before these checks pass, so an error in them is only in the Event Log. A link or hard link among their files is removed, the link only, and `state.json`, `history.jsonl` and the log files are given to Administrators in the same way before the log is opened. A registry backup that SYSTEM or Administrators do not own is not restored.
 
 | File | Content |
 |---|---|
 | `config.toml` | Configuration. Ignored if its owner is not an administrator. |
 | `state.json` | Pause, last runs, tray restarts after upgrades. |
 | `history.jsonl` | One line per run (the last 500). |
-| `logs\service.log` | Service log. After each clean it gives one line per category with what it freed (files, size, files in use, errors) and one line naming the categories that found nothing, then lists the files and folders that failed, with the reason (at most 20 per category, then a count of the rest). |
+| `logs\service.log` | Service log. After each clean it gives one line per category with what it freed (files, size, files in use, errors) and one line naming the categories that found nothing, then lists the files and folders that failed, with the reason (at most 20 per category, then a count of the rest). Over 1 MB it is moved to `service.log.1`, replacing the previous one. |
 | `backups\` | Backups of the system registry (HKLM). |
 
 ## Event Log

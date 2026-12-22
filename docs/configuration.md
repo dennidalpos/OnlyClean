@@ -95,7 +95,7 @@ Automatic cleaning can be paused, for example for 24 hours from the tray menu.
 
 ## Custom rules
 
-Each `[[custom_rule]]` adds a folder with its own filter.
+Each `[[custom_rule]]` adds a folder with its own filter. Two names that differ only in upper and lower case, spaces or punctuation count as the same ("Àrea" and "àrea" are both `custom:àrea`), and the file is then invalid.
 
 - **Path:** a folder; `%VAR%` variables and `*` wildcard segments are allowed. A path with `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%`, `%TEMP%` or `%USERSID%` applies to every user profile, and every user may clean it for themselves through the service.
 - **Fixed paths** (for example `C:\AppLogs`) are system rules: through the service only an elevated administrator cleans them, unless the rule has `allow_users = true` (default `false`). Then standard users may clean it too, but do not see the file names.

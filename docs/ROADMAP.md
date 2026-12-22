@@ -26,3 +26,5 @@
    - Messages in empty lists, and "Clean now..." from the tray scans first and waits for a confirmation. ✅ (0.2.6)
    - Disk usage bar and space found by the last scan on the Overview. ✅ (0.2.6)
    - Folder picker for custom rules. ✅ (0.2.6)
+   - The tray menu item is now "Scan and clean...", with the confirmation in a framed box on Preview. ✅ (unreleased)
+   - `cargo audit` in CI, with the accepted advisories in `.cargo/audit.toml`. ✅
