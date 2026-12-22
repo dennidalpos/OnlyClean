@@ -45,18 +45,6 @@ msgstr "Overview"
 msgid "Servizio"
 msgstr "Service"
 
-msgid "Il servizio OnlyClean non risponde. Le pulizie automatiche e quelle avviate da qui passano dal servizio: controlla che sia installato e avviato."
-msgstr "The OnlyClean service does not answer. Automatic cleans and those started here go through the service: check that it is installed and running."
-
-msgid "Pulizia"
-msgstr "Cleaning"
-
-msgid "Sei amministratore: puoi pulire anche le categorie di sistema e i profili di tutti gli utenti."
-msgstr "You are an administrator: you can also clean the system categories and every user's profile."
-
-msgid "Puoi pulire il tuo profilo. Le categorie di sistema e gli altri utenti richiedono un amministratore."
-msgstr "You can clean your own profile. The system categories and other users need an administrator."
-
 msgid "Tutti gli utenti e categorie di sistema"
 msgstr "All users and system categories"
 
@@ -68,12 +56,6 @@ msgstr "Automatic cleans"
 
 msgid "Riprendi"
 msgstr "Resume"
-
-msgid "Aggiorna"
-msgstr "Refresh"
-
-msgid "Mettere in pausa o riprendere richiede un amministratore: verrà chiesta la conferma di Windows (UAC)."
-msgstr "Pausing or resuming needs an administrator: Windows will ask for confirmation (UAC)."
 
 msgid "Livelli e categorie"
 msgstr "Levels and categories"
@@ -93,29 +75,14 @@ msgstr "Standard"
 msgid "Profondo"
 msgstr "Deep"
 
-msgid "Usa solo il livello"
-msgstr "Use the level only"
-
-msgid "Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata)."
-msgstr "Categories follow the level; a category changed by hand stays that way until you go back to the level only (marked as Custom)."
-
-msgid "Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore."
-msgstr "Categories follow the level; a category changed by hand stays that way until you go back to the level only (marked as Custom). Only an administrator can change the system categories."
-
 msgid "Personalizzata"
 msgstr "Custom"
 
 msgid "Richiede amministratore"
 msgstr "Needs administrator"
 
-msgid "File in uso: eliminali al prossimo riavvio invece di saltarli"
-msgstr "Files in use: delete them at the next restart instead of skipping them"
-
 msgid "Pianificazione"
 msgstr "Schedule"
-
-msgid "Quando pulire automaticamente"
-msgstr "When to clean automatically"
 
 msgid "All'avvio di Windows (tutti gli utenti e categorie di sistema)"
 msgstr "At Windows startup (all users and system categories)"
@@ -159,9 +126,6 @@ msgstr "Folder (%VAR% and * segments allowed)"
 msgid "Cartella"
 msgstr "Folder"
 
-msgid "Includi (modelli separati da virgola, vuoto = tutti)"
-msgstr "Include (comma-separated patterns, empty = all)"
-
 msgid "Includi"
 msgstr "Include"
 
@@ -189,20 +153,11 @@ msgstr "Move to recycle bin"
 msgid "Solo elenco (non tocca i file)"
 msgstr "List only (files untouched)"
 
-msgid "Le pulizie del servizio (automatiche e \"Pulisci ora\") non spostano nel cestino: elencano i file e li lasciano dove sono. Il cestino funziona solo con \"onlyclean clean\" da un prompt senza privilegi. Per liberare spazio scegli \"Elimina\"."
-msgstr "The service's cleans (automatic and \"Clean now\") do not move to the recycle bin: they list the files and leave them where they are. The recycle bin works only with \"onlyclean clean\" from a prompt without privileges. To free space choose \"Delete\"."
-
-msgid "Attiva"
-msgstr "Enabled"
-
 msgid "Anche le sottocartelle"
 msgstr "Subfolders too"
 
 msgid "Rimuovi le sottocartelle rimaste vuote"
 msgstr "Remove subfolders left empty"
-
-msgid "Percorso fisso: anche gli utenti standard possono pulirla"
-msgstr "Fixed path: standard users may clean it too"
 
 msgid "Aggiorna regola"
 msgstr "Update rule"
@@ -212,9 +167,6 @@ msgstr "Add rule"
 
 msgid "Prova regola"
 msgstr "Test rule"
-
-msgid "La prova elenca i file che corrispondono, con i tuoi permessi e senza eliminare nulla. Le regole valgono dopo \"Salva impostazioni\"."
-msgstr "The test lists the matching files, with your permissions and without deleting anything. Rules apply after \"Save settings\"."
 
 msgid "Anteprima"
 msgstr "Preview"
@@ -258,9 +210,6 @@ msgstr "Freed"
 msgid "Registro"
 msgstr "Registry"
 
-msgid "Solo a richiesta: voci lasciate da programmi disinstallati, collegamenti a programmi che non esistono più e cronologia dei file recenti. Prima di ogni modifica viene salvato un backup .reg, ripristinabile da qui. Le voci HKLM richiedono un amministratore (UAC)."
-msgstr "On demand only: entries left by uninstalled programs, links to programs that no longer exist and the history of recent files. A .reg backup is saved before every change and can be restored from here. HKLM entries need an administrator (UAC)."
-
 msgid "Analizza il registro"
 msgstr "Scan the registry"
 
@@ -302,9 +251,6 @@ msgstr "Cleans Windows temporary files and caches."
 msgid "Licenza MIT. Copyright (c) 2026 Danny Perondi."
 msgstr "MIT license. Copyright (c) 2026 Danny Perondi."
 
-msgid "Interfaccia realizzata con Slint (licenza royalty-free):"
-msgstr "Interface built with Slint (royalty-free license):"
-
 msgid "Annulla modifiche"
 msgstr "Discard changes"
 
@@ -314,17 +260,11 @@ msgstr "Save settings"
 msgid "Salva impostazioni (amministratore)"
 msgstr "Save settings (administrator)"
 
-msgid "Nessuna regola: premi Nuova"
-msgstr "No rules yet: press New"
-
 msgid "Premi Analizza per vedere cosa verrebbe pulito"
 msgstr "Press Scan to see what would be cleaned"
 
 msgid "Nessuna pulizia ancora registrata"
 msgstr "No cleans recorded yet"
-
-msgid "Premi \"Analizza il registro\""
-msgstr "Press \"Scan the registry\""
 
 msgid "Analizza e pulisci..."
 msgstr "Scan and clean..."
@@ -358,6 +298,7 @@ msgstr "Select a category to see its largest files"
 
 msgid "Nessun file in questa categoria"
 msgstr "No files in this category"
+
 msgid "Rimuovi regola"
 msgstr "Remove rule"
 
@@ -375,9 +316,6 @@ msgstr "Save (administrator)"
 
 msgid "Scarta"
 msgstr "Discard"
-
-msgid "Regola"
-msgstr "Rule"
 
 msgid "Quali file"
 msgstr "Which files"
@@ -400,17 +338,71 @@ msgstr "General"
 msgid "Analizza per sapere quanto spazio puoi liberare."
 msgstr "Scan to find out how much space you can free."
 
-msgid "Vale subito e solo per il tuo account: non serve \"Salva impostazioni\"."
-msgstr "Applies at once and only to your account: no need to \"Save settings\"."
-
 msgid "File in uso"
 msgstr "Files in use"
-
-msgid "Vale per tutte le pulizie, dopo \"Salva impostazioni\"."
-msgstr "Applies to every clean, after \"Save settings\"."
 
 msgid "Sblocca impostazioni"
 msgstr "Unlock settings"
 
 msgid "Riapre la finestra come amministratore (UAC) per cambiare anche le impostazioni di sistema, senza perdere le modifiche non salvate."
 msgstr "Reopens the window as administrator (UAC) to change the system settings too, keeping the changes not yet saved."
+
+msgid "Analizza il registro per vedere le voci da rimuovere e i backup da ripristinare."
+msgstr "Scan the registry to see the entries to remove and the backups to restore."
+
+msgid "Anche gli utenti standard possono pulirla"
+msgstr "Standard users may clean it too"
+
+msgid "Annulla le scelte fatte a mano sulle categorie."
+msgstr "Undoes the choices made by hand on the categories."
+
+msgid "Cambia subito, solo per il tuo account."
+msgstr "Changes at once, only for your account."
+
+msgid "Configurazione: {}"
+msgstr "Configuration: {}"
+
+msgid "Elimina i file in uso al prossimo riavvio"
+msgstr "Delete files in use at the next restart"
+
+msgid "Funziona solo con \"onlyclean clean\" da un prompt senza privilegi. Le pulizie del servizio elencano i file e li lasciano dove sono: per liberare spazio scegli \"Elimina\"."
+msgstr "Works only with \"onlyclean clean\" from a prompt without privileges. The service's cleans list the files and leave them where they are: to free space choose \"Delete\"."
+
+msgid "Il livello sceglie le categorie. Quelle cambiate a mano restano come le hai messe."
+msgstr "The level picks the categories. Those you change by hand stay as you set them."
+
+msgid "Includi (separa con virgole, vuoto = tutti)"
+msgstr "Include (separate with commas, empty = all)"
+
+msgid "La prova elenca i file trovati e non elimina nulla."
+msgstr "The test lists the files found and deletes nothing."
+
+msgid "Nessuna regola. Compila il modulo e premi \"Aggiungi regola\"."
+msgstr "No rules yet. Fill in the form and press \"Add rule\"."
+
+msgid "Pulisce solo il tuo profilo: categorie di sistema e altri utenti richiedono un amministratore."
+msgstr "Cleans only your profile: system categories and other users need an administrator."
+
+msgid "Regola attiva"
+msgstr "Rule enabled"
+
+msgid "Rimuovi"
+msgstr "Remove"
+
+msgid "Riprova"
+msgstr "Try again"
+
+msgid "Se è spento, le pulizie li saltano."
+msgstr "When off, cleans skip them."
+
+msgid "Torna al livello"
+msgstr "Back to the level"
+
+msgid "Trova voci di programmi disinstallati, collegamenti a programmi che non esistono più e la cronologia dei file recenti. Prima di rimuovere salva un backup che puoi ripristinare da qui."
+msgstr "Finds entries of uninstalled programs, links to programs that no longer exist and the history of recent files. Before removing, it saves a backup you can restore from here."
+
+msgid "Tutte le pulizie passano dal servizio: controlla che sia installato e avviato."
+msgstr "Every clean goes through the service: check that it is installed and running."
+
+msgid "Windows chiederà la conferma di un amministratore (UAC)."
+msgstr "Windows will ask for an administrator's confirmation (UAC)."

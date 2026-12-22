@@ -3,7 +3,7 @@
 
 import {
     AboutSlint, Button, CheckBox, ComboBox, HorizontalBox, LineEdit, ListView, Palette,
-    GroupBox, ProgressIndicator, ScrollView, SpinBox, Spinner, StandardListView, StandardTableView, Switch, TabWidget,
+    ProgressIndicator, ScrollView, SpinBox, Spinner, StandardListView, StandardTableView, Switch,
     VerticalBox,
 } from "std-widgets.slint";
 
@@ -11,14 +11,13 @@ export struct ProviderRow {
     id: string,
     name: string,
     description: string,
-    scope: string,
+    // The level that turns it on, when the current one does not.
     level: string,
     enabled: bool,
     overridden: bool,
     // System scope: only an administrator can change it.
     system: bool,
 }
-
 
 export struct Fact {
     label: string,
@@ -142,7 +141,7 @@ component DiskBar inherits Rectangle {
     }
 }
 
-// Small grey label next to a title, such as "Per user · from Standard".
+// Small grey label next to a title, such as "Custom".
 component Tag inherits Rectangle {
     in property <string> text;
     in property <bool> strong;
@@ -162,24 +161,13 @@ component Tag inherits Rectangle {
     }
 }
 
-// A framed group with a title (GroupBox inside a thin border).
-component Card inherits Rectangle {
+// A titled group of controls. Every page uses it, with no frame around.
+component Group inherits VerticalLayout {
     in property <string> title;
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: Palette.border;
-    VerticalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        padding-bottom: 6px;
-        GroupBox {
-            title: root.title;
-            VerticalLayout {
-                spacing: 8px;
-                @children
-            }
-        }
-    }
+    spacing: 8px;
+    alignment: start;
+    Section { text: root.title; }
+    @children
 }
 
 // Group title in the navigation pane.
@@ -314,6 +302,8 @@ export component MainWindow inherits Window {
     in property <bool> message-is-error;
     in-out property <int> current-tab;
     in property <bool> dirty;
+    // A category changed by hand that this user can put back.
+    in property <bool> can-reset;
     // Which pages hold unsaved changes (a • after their name).
     in property <bool> dirty-levels;
     in property <bool> dirty-schedule;
@@ -330,6 +320,9 @@ export component MainWindow inherits Window {
 
     // ---- overview ----
     in property <[Fact]> status-facts;
+    // Automatic cleans: on, or paused until a time.
+    in property <string> automatic-state;
+    in property <string> config-path;
     in property <string> free-space;
     // Used share of the system drive, negative when unknown.
     in property <float> disk-used: -1;
@@ -509,7 +502,7 @@ export component MainWindow inherits Window {
             }
             VerticalLayout {
                 horizontal-stretch: 1;
-                spacing: 6px;
+                spacing: 14px;
                 Text {
                     text: [@tr("Panoramica"), @tr("Anteprima"), @tr("Livelli e categorie"), @tr("Pianificazione"), @tr("Cartelle personalizzate"), @tr("Generale"), @tr("Registro"), @tr("Storico"), @tr("Informazioni")][root.current-tab];
                     font-size: 20px;
@@ -532,15 +525,16 @@ export component MainWindow inherits Window {
                         ScrollView {
                             width: 100%;
                             height: 100%;
-                            VerticalBox {
+                            VerticalLayout {
                                 alignment: start;
-                                padding: 0;
-                                Card {
-                                    title: @tr("Pulizia");
-                                    // The main action: how much can go, and the buttons.
+                                spacing: 24px;
+                                padding-right: 12px;
+                                // The main action: how much can go, and the buttons.
+                                VerticalLayout {
+                                    spacing: 10px;
                                     Text {
                                         text: root.reclaimable != "" ? root.reclaimable : @tr("Analizza per sapere quanto spazio puoi liberare.");
-                                        font-size: root.reclaimable != "" ? 20px : 14px;
+                                        font-size: root.reclaimable != "" ? 24px : 14px;
                                         font-weight: root.reclaimable != "" ? 600 : 400;
                                         wrap: word-wrap;
                                     }
@@ -568,47 +562,50 @@ export component MainWindow inherits Window {
                                             clicked => { root.cancel-other(); }
                                         }
                                     }
-                                    Hint {
-                                        text: root.is-admin
-                                            ? @tr("Sei amministratore: puoi pulire anche le categorie di sistema e i profili di tutti gli utenti.")
-                                            : @tr("Puoi pulire il tuo profilo. Le categorie di sistema e gli altri utenti richiedono un amministratore.");
+                                    if !root.is-admin: Hint {
+                                        text: @tr("Pulisce solo il tuo profilo: categorie di sistema e altri utenti richiedono un amministratore.");
                                     }
                                 }
-                                Card {
-                                    title: @tr("Servizio");
-                                    FactList { facts: root.status-facts; }
+                                if root.disk-used >= 0: VerticalLayout {
+                                    spacing: 6px;
                                     Text { text: root.free-space; }
-                                    if root.disk-used >= 0: DiskBar {
+                                    DiskBar {
                                         used: root.disk-used;
                                         low: root.disk-low;
                                         accessible-label: root.free-space;
                                     }
-                                    if !root.connected: Hint {
-                                        text: @tr("Il servizio OnlyClean non risponde. Le pulizie automatiche e quelle avviate da qui passano dal servizio: controlla che sia installato e avviato.");
-                                    }
                                 }
-                                Card {
+                                if root.connected: Group {
                                     title: @tr("Pulizie automatiche");
+                                    Text { text: root.automatic-state; }
                                     HorizontalBox {
                                         alignment: start;
                                         padding: 0;
-                                        if !root.paused: Button {
-                                            text: @tr("Pausa per 24 ore");
-                                            enabled: root.connected && !root.working;
-                                            clicked => { root.pause(24); }
-                                        }
-                                        if root.paused: Button {
-                                            text: @tr("Riprendi");
-                                            enabled: root.connected && !root.working;
-                                            clicked => { root.resume(); }
-                                        }
                                         Button {
-                                            text: @tr("Aggiorna");
+                                            text: root.paused ? @tr("Riprendi") : @tr("Pausa per 24 ore");
+                                            enabled: !root.working;
+                                            clicked => {
+                                                if root.paused { root.resume(); } else { root.pause(24); }
+                                            }
+                                        }
+                                    }
+                                    if !root.is-admin: Hint { text: @tr("Windows chiederà la conferma di un amministratore (UAC)."); }
+                                }
+                                Group {
+                                    title: @tr("Servizio");
+                                    FactList { facts: root.status-facts; }
+                                    if !root.connected: Hint {
+                                        text: @tr("Tutte le pulizie passano dal servizio: controlla che sia installato e avviato.");
+                                    }
+                                    if !root.connected: HorizontalBox {
+                                        alignment: start;
+                                        padding: 0;
+                                        Button {
+                                            text: @tr("Riprova");
                                             enabled: !root.working;
                                             clicked => { root.refresh(); }
                                         }
                                     }
-                                    if !root.is-admin: Hint { text: @tr("Mettere in pausa o riprendere richiede un amministratore: verrà chiesta la conferma di Windows (UAC)."); }
                                 }
                             }
                         }
@@ -621,6 +618,7 @@ export component MainWindow inherits Window {
                         VerticalBox {
                             width: 100%;
                             height: 100%;
+                            padding: 0;
                             HorizontalBox {
                                 padding: 0;
                                 alignment: start;
@@ -689,18 +687,18 @@ export component MainWindow inherits Window {
                                     width: 100%;
                                     height: 100%;
                                     columns: root.preview-cleaned ? [
-                                        { title: @tr("Categoria"), min-width: 260px },
-                                        { title: @tr("File") },
-                                        { title: @tr("Dimensione") },
-                                        { title: @tr("Eliminati") },
-                                        { title: @tr("In uso") },
-                                        { title: @tr("Errori") },
+                                        { title: @tr("Categoria"), min-width: 174px, horizontal-stretch: 1 },
+                                        { title: @tr("File"), min-width: 68px },
+                                        { title: @tr("Dimensione"), min-width: 104px },
+                                        { title: @tr("Eliminati"), min-width: 92px },
+                                        { title: @tr("In uso"), min-width: 72px },
+                                        { title: @tr("Errori"), min-width: 70px },
                                     ] : [
-                                        { title: @tr("Categoria"), min-width: 260px },
-                                        { title: @tr("File") },
-                                        { title: @tr("Dimensione") },
-                                        { title: @tr("In uso") },
-                                        { title: @tr("Errori") },
+                                        { title: @tr("Categoria"), min-width: 174px, horizontal-stretch: 1 },
+                                        { title: @tr("File"), min-width: 68px },
+                                        { title: @tr("Dimensione"), min-width: 104px },
+                                        { title: @tr("In uso"), min-width: 72px },
+                                        { title: @tr("Errori"), min-width: 70px },
                                     ];
                                     rows: root.preview-rows;
                                     current-row <=> root.preview-selected;
@@ -711,7 +709,7 @@ export component MainWindow inherits Window {
                                     sort-descending(c) => { root.preview-sort(c, false); }
                                 }
                             }
-                            Text { text: @tr("File più grandi della categoria selezionata"); }
+                            Section { text: @tr("File più grandi della categoria selezionata"); }
                             EmptyState {
                                 vertical-stretch: 1;
                                 // Makes room for the confirmation at the minimum window size.
@@ -737,6 +735,7 @@ export component MainWindow inherits Window {
                         VerticalBox {
                             width: 100%;
                             height: 100%;
+                            padding: 0;
                             HorizontalBox {
                                 padding: 0;
                                 alignment: start;
@@ -750,31 +749,20 @@ export component MainWindow inherits Window {
                                     current-index <=> root.level;
                                     selected => { root.level-changed(self.current-index); }
                                 }
-                                Button {
-                                    text: @tr("Usa solo il livello");
+                                if root.can-reset: Button {
+                                    text: @tr("Torna al livello");
+                                    accessible-description: @tr("Annulla le scelte fatte a mano sulle categorie.");
                                     clicked => { root.reset-providers(); }
                                 }
                             }
-                            Hint {
-                                text: root.is-admin
-                                    ? @tr("Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata).")
-                                    : @tr("Le categorie seguono il livello; una categoria cambiata a mano resta così finché non torni al solo livello (segnata come Personalizzata). Le categorie di sistema si cambiano solo da amministratore.");
-                            }
-                            if root.can-unlock: HorizontalBox {
-                                padding: 0;
-                                alignment: start;
-                                Button {
-                                    icon: root.shield;
-                                    text: @tr("Sblocca impostazioni");
-                                    accessible-description: @tr("Riapre la finestra come amministratore (UAC) per cambiare anche le impostazioni di sistema, senza perdere le modifiche non salvate.");
-                                    enabled: root.connected && !root.working;
-                                    clicked => { root.unlock(); }
-                                }
-                            }
+                            Hint { text: @tr("Il livello sceglie le categorie. Quelle cambiate a mano restano come le hai messe."); }
                             ListView {
                                 vertical-stretch: 1;
                                 for p[i] in root.providers: HorizontalLayout {
-                                    padding: 4px;
+                                    padding-top: 6px;
+                                    padding-bottom: 6px;
+                                    // Clear of the scroll bar.
+                                    padding-right: 12px;
                                     spacing: 10px;
                                     Switch {
                                         checked: p.enabled;
@@ -792,7 +780,7 @@ export component MainWindow inherits Window {
                                                 font-weight: 600;
                                                 vertical-alignment: center;
                                             }
-                                            Tag { text: p.scope + " · " + p.level; }
+                                            if p.level != "": Tag { text: p.level; }
                                             if p.overridden: Tag {
                                                 text: @tr("Personalizzata");
                                                 strong: true;
@@ -820,8 +808,8 @@ export component MainWindow inherits Window {
                         VerticalBox {
                             width: 100%;
                             height: 100%;
+                            padding: 0;
                             alignment: start;
-                            Section { text: @tr("Quando pulire automaticamente"); }
                             Switch {
                                 text: @tr("All'avvio di Windows (tutti gli utenti e categorie di sistema)");
                                 checked <=> root.on-boot;
@@ -882,16 +870,17 @@ export component MainWindow inherits Window {
                         visible: root.current-tab == 4;
                         width: 100%;
                         height: 100%;
-                        HorizontalBox {
+                        HorizontalLayout {
                             width: 100%;
                             height: 100%;
+                            spacing: 16px;
                             VerticalBox {
-                                width: 250px;
+                                width: 200px;
                                 padding: 0;
                                 EmptyState {
                                     vertical-stretch: 1;
                                     show: root.rules-items.length == 0;
-                                    text: @tr("Nessuna regola: premi Nuova");
+                                    text: @tr("Nessuna regola. Compila il modulo e premi \"Aggiungi regola\".");
                                     StandardListView {
                                         width: 100%;
                                         height: 100%;
@@ -900,14 +889,15 @@ export component MainWindow inherits Window {
                                         current-item-changed(i) => { root.select-rule(i); }
                                     }
                                 }
-                                HorizontalBox {
+                                if root.rules-items.length > 0: HorizontalBox {
                                     padding: 0;
                                     Button {
                                         text: @tr("Nuova");
                                         clicked => { root.new-rule(); }
                                     }
                                     Button {
-                                        text: @tr("Rimuovi regola");
+                                        text: @tr("Rimuovi");
+                                        accessible-label: @tr("Rimuovi regola");
                                         enabled: root.selected-rule >= 0;
                                         clicked => { root.delete-rule(); }
                                     }
@@ -915,10 +905,13 @@ export component MainWindow inherits Window {
                             }
                             ScrollView {
                                 horizontal-stretch: 1;
-                                VerticalBox {
+                                VerticalLayout {
                                     alignment: start;
-                                    Card {
-                                        title: @tr("Regola");
+                                    spacing: 20px;
+                                    // Clear of the scroll bar.
+                                    padding-right: 14px;
+                                    VerticalLayout {
+                                        spacing: 8px;
                                         Text { text: @tr("Nome"); }
                                         LineEdit {
                                             accessible-label: @tr("Nome");
@@ -941,9 +934,9 @@ export component MainWindow inherits Window {
                                         }
                                         if root.edit-path-note != "": Hint { text: root.edit-path-note; }
                                     }
-                                    Card {
+                                    Group {
                                         title: @tr("Quali file");
-                                        Text { text: @tr("Includi (modelli separati da virgola, vuoto = tutti)"); }
+                                        Text { text: @tr("Includi (separa con virgole, vuoto = tutti)"); }
                                         LineEdit {
                                             accessible-label: @tr("Includi");
                                             text <=> root.edit-include;
@@ -954,9 +947,11 @@ export component MainWindow inherits Window {
                                             accessible-label: @tr("Escludi");
                                             text <=> root.edit-exclude;
                                         }
-                                        HorizontalBox {
-                                            padding: 0;
+                                        HorizontalLayout {
+                                            spacing: 8px;
                                             VerticalLayout {
+                                                spacing: 8px;
+                                                horizontal-stretch: 1;
                                                 Text { text: @tr("Età minima (giorni)"); }
                                                 SpinBox {
                                                     accessible-label: @tr("Età minima in giorni");
@@ -966,6 +961,8 @@ export component MainWindow inherits Window {
                                                 }
                                             }
                                             VerticalLayout {
+                                                spacing: 8px;
+                                                horizontal-stretch: 1;
                                                 Text { text: @tr("Dimensione minima (KB)"); }
                                                 SpinBox {
                                                     accessible-label: @tr("Dimensione minima in KB");
@@ -975,58 +972,60 @@ export component MainWindow inherits Window {
                                                 }
                                             }
                                         }
+                                        CheckBox {
+                                            text: @tr("Anche le sottocartelle");
+                                            checked <=> root.edit-recursive;
+                                        }
                                     }
-                                    Card {
+                                    Group {
                                         title: @tr("Cosa fare");
-                                        Text { text: @tr("Azione"); }
                                         ComboBox {
                                             accessible-label: @tr("Azione");
                                             model: [@tr("Elimina"), @tr("Sposta nel cestino"), @tr("Solo elenco (non tocca i file)")];
                                             current-index <=> root.edit-action;
                                         }
                                         if root.edit-action == 1: Hint {
-                                            text: @tr("Le pulizie del servizio (automatiche e \"Pulisci ora\") non spostano nel cestino: elencano i file e li lasciano dove sono. Il cestino funziona solo con \"onlyclean clean\" da un prompt senza privilegi. Per liberare spazio scegli \"Elimina\".");
-                                        }
-                                        CheckBox {
-                                            text: @tr("Attiva");
-                                            checked <=> root.edit-enabled;
-                                        }
-                                        CheckBox {
-                                            text: @tr("Anche le sottocartelle");
-                                            checked <=> root.edit-recursive;
+                                            text: @tr("Funziona solo con \"onlyclean clean\" da un prompt senza privilegi. Le pulizie del servizio elencano i file e li lasciano dove sono: per liberare spazio scegli \"Elimina\".");
                                         }
                                         CheckBox {
                                             text: @tr("Rimuovi le sottocartelle rimaste vuote");
                                             checked <=> root.edit-remove-empty-dirs;
                                         }
                                         CheckBox {
-                                            text: @tr("Percorso fisso: anche gli utenti standard possono pulirla");
+                                            text: @tr("Anche gli utenti standard possono pulirla");
                                             enabled: root.edit-is-system;
                                             checked <=> root.edit-allow-users;
                                         }
-                                    }
-                                    HorizontalBox {
-                                        padding: 0;
-                                        alignment: start;
-                                        Button {
-                                            text: root.selected-rule >= 0 ? @tr("Aggiorna regola") : @tr("Aggiungi regola");
-                                            primary: true;
-                                            clicked => { root.apply-rule(); }
-                                        }
-                                        Button {
-                                            text: @tr("Prova regola");
-                                            enabled: !root.working;
-                                            clicked => { root.test-rule(); }
+                                        CheckBox {
+                                            text: @tr("Regola attiva");
+                                            checked <=> root.edit-enabled;
                                         }
                                     }
-                                    Hint { text: @tr("La prova elenca i file che corrispondono, con i tuoi permessi e senza eliminare nulla. Le regole valgono dopo \"Salva impostazioni\"."); }
-                                    Text {
-                                        text: root.rule-test-result;
-                                        wrap: word-wrap;
-                                    }
-                                    StandardListView {
-                                        height: 140px;
-                                        model: root.rule-test-files;
+                                    VerticalLayout {
+                                        spacing: 8px;
+                                        HorizontalBox {
+                                            padding: 0;
+                                            alignment: start;
+                                            Button {
+                                                text: root.selected-rule >= 0 ? @tr("Aggiorna regola") : @tr("Aggiungi regola");
+                                                primary: true;
+                                                clicked => { root.apply-rule(); }
+                                            }
+                                            Button {
+                                                text: @tr("Prova regola");
+                                                enabled: !root.working;
+                                                clicked => { root.test-rule(); }
+                                            }
+                                        }
+                                        Hint { text: @tr("La prova elenca i file trovati e non elimina nulla."); }
+                                        if root.rule-test-result != "": Text {
+                                            text: root.rule-test-result;
+                                            wrap: word-wrap;
+                                        }
+                                        if root.rule-test-files.length > 0: StandardListView {
+                                            height: 140px;
+                                            model: root.rule-test-files;
+                                        }
                                     }
                                 }
                             }
@@ -1037,26 +1036,34 @@ export component MainWindow inherits Window {
                         visible: root.current-tab == 5;
                         width: 100%;
                         height: 100%;
-                        VerticalBox {
+                        VerticalLayout {
                             width: 100%;
                             height: 100%;
                             alignment: start;
-                            Section { text: @tr("Lingua"); }
-                            ComboBox {
-                                accessible-label: @tr("Lingua");
-                                width: 260px;
-                                model: [@tr("Automatica (come Windows)"), "Italiano", "English"];
-                                current-index <=> root.language;
-                                selected => { root.language-changed(self.current-index); }
+                            spacing: 24px;
+                            Group {
+                                title: @tr("Lingua");
+                                HorizontalLayout {
+                                    alignment: start;
+                                    ComboBox {
+                                        accessible-label: @tr("Lingua");
+                                        width: 260px;
+                                        model: [@tr("Automatica (come Windows)"), "Italiano", "English"];
+                                        current-index <=> root.language;
+                                        selected => { root.language-changed(self.current-index); }
+                                    }
+                                }
+                                Hint { text: @tr("Cambia subito, solo per il tuo account."); }
                             }
-                            Hint { text: @tr("Vale subito e solo per il tuo account: non serve \"Salva impostazioni\"."); }
-                            Section { text: @tr("File in uso"); }
-                            Switch {
-                                text: @tr("File in uso: eliminali al prossimo riavvio invece di saltarli");
-                                checked <=> root.locked-on-reboot;
-                                toggled => { root.schedule-edited(); }
+                            Group {
+                                title: @tr("File in uso");
+                                Switch {
+                                    text: @tr("Elimina i file in uso al prossimo riavvio");
+                                    checked <=> root.locked-on-reboot;
+                                    toggled => { root.schedule-edited(); }
+                                }
+                                Hint { text: @tr("Se è spento, le pulizie li saltano."); }
                             }
-                            Hint { text: @tr("Vale per tutte le pulizie, dopo \"Salva impostazioni\"."); }
                         }
                     }
                     // ------------------------------------------------ Registro
@@ -1067,8 +1074,9 @@ export component MainWindow inherits Window {
                         VerticalBox {
                             width: 100%;
                             height: 100%;
+                            padding: 0;
                             Hint {
-                                text: @tr("Solo a richiesta: voci lasciate da programmi disinstallati, collegamenti a programmi che non esistono più e cronologia dei file recenti. Prima di ogni modifica viene salvato un backup .reg, ripristinabile da qui. Le voci HKLM richiedono un amministratore (UAC).");
+                                text: @tr("Trova voci di programmi disinstallati, collegamenti a programmi che non esistono più e la cronologia dei file recenti. Prima di rimuovere salva un backup che puoi ripristinare da qui.");
                             }
                             HorizontalBox {
                                 padding: 0;
@@ -1078,12 +1086,12 @@ export component MainWindow inherits Window {
                                     enabled: !root.working;
                                     clicked => { root.reg-scan(); }
                                 }
-                                Button {
+                                if root.reg-rows.length > 0: Button {
                                     text: @tr("Seleziona tutto");
-                                    enabled: root.reg-rows.length > 0 && !root.reg-confirm;
+                                    enabled: root.reg-selected-count < root.reg-rows.length && !root.reg-confirm;
                                     clicked => { root.reg-select-all(true); }
                                 }
-                                Button {
+                                if root.reg-rows.length > 0: Button {
                                     text: @tr("Deseleziona tutto");
                                     enabled: root.reg-selected-count > 0 && !root.reg-confirm;
                                     clicked => { root.reg-select-all(false); }
@@ -1104,12 +1112,15 @@ export component MainWindow inherits Window {
                                 // Before the first scan only: afterwards the summary
                                 // next to the buttons says what was found.
                                 show: root.reg-rows.length == 0 && root.reg-summary == "";
-                                text: @tr("Premi \"Analizza il registro\"");
+                                text: @tr("Analizza il registro per vedere le voci da rimuovere e i backup da ripristinare.");
                                 ListView {
                                     width: 100%;
                                     height: 100%;
                                     for r[i] in root.reg-rows: HorizontalLayout {
-                                        padding: 4px;
+                                        padding-top: 6px;
+                                        padding-bottom: 6px;
+                                        // Clear of the scroll bar.
+                                        padding-right: 12px;
                                         spacing: 10px;
                                         CheckBox {
                                             checked: r.selected;
@@ -1119,9 +1130,15 @@ export component MainWindow inherits Window {
                                         }
                                         VerticalLayout {
                                             horizontal-stretch: 1;
-                                            Text {
-                                                text: r.name + "   (" + r.title + ")";
-                                                font-weight: 600;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                Text {
+                                                    text: r.name;
+                                                    font-weight: 600;
+                                                    overflow: elide;
+                                                }
+                                                Tag { text: r.title; }
+                                                Rectangle { horizontal-stretch: 1; }
                                             }
                                             Text {
                                                 text: r.reason;
@@ -1132,7 +1149,7 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            HorizontalBox {
+                            if root.reg-rows.length > 0: HorizontalBox {
                                 padding: 0;
                                 alignment: start;
                                 if !root.reg-confirm: Button {
@@ -1151,13 +1168,13 @@ export component MainWindow inherits Window {
                                     clicked => { root.reg-confirm-cancel(); }
                                 }
                             }
-                            Text { text: @tr("Backup (dal più recente)"); }
-                            StandardListView {
+                            if root.reg-backups.length > 0: Section { text: @tr("Backup (dal più recente)"); }
+                            if root.reg-backups.length > 0: StandardListView {
                                 vertical-stretch: 1;
                                 model: root.reg-backups;
                                 current-item <=> root.reg-backup-selected;
                             }
-                            HorizontalBox {
+                            if root.reg-backups.length > 0: HorizontalBox {
                                 padding: 0;
                                 alignment: start;
                                 Button {
@@ -1173,37 +1190,25 @@ export component MainWindow inherits Window {
                         visible: root.current-tab == 7;
                         width: 100%;
                         height: 100%;
-                        VerticalBox {
+                        EmptyState {
                             width: 100%;
                             height: 100%;
-                            EmptyState {
-                                vertical-stretch: 1;
-                                show: root.history-rows.length == 0;
-                                text: @tr("Nessuna pulizia ancora registrata");
-                                StandardTableView {
-                                    width: 100%;
-                                    height: 100%;
-                                    columns: [
-                                        { title: @tr("Quando"), min-width: 140px },
-                                        { title: @tr("Motivo"), min-width: 130px },
-                                        { title: @tr("Per"), min-width: 160px },
-                                        { title: @tr("Liberati") },
-                                        { title: @tr("File") },
-                                        { title: @tr("Errori") },
-                                    ];
-                                    rows: root.history-rows;
-                                    sort-ascending(c) => { root.history-sort(c, true); }
-                                    sort-descending(c) => { root.history-sort(c, false); }
-                                }
-                            }
-                            HorizontalBox {
-                                padding: 0;
-                                alignment: start;
-                                Button {
-                                    text: @tr("Aggiorna");
-                                    enabled: !root.working;
-                                    clicked => { root.refresh(); }
-                                }
+                            show: root.history-rows.length == 0;
+                            text: @tr("Nessuna pulizia ancora registrata");
+                            StandardTableView {
+                                width: 100%;
+                                height: 100%;
+                                columns: [
+                                    { title: @tr("Quando"), min-width: 136px },
+                                    { title: @tr("Motivo"), min-width: 100px, horizontal-stretch: 1 },
+                                    { title: @tr("Per"), min-width: 100px, horizontal-stretch: 1 },
+                                    { title: @tr("Liberati"), min-width: 88px },
+                                    { title: @tr("File"), min-width: 72px },
+                                    { title: @tr("Errori"), min-width: 76px },
+                                ];
+                                rows: root.history-rows;
+                                sort-ascending(c) => { root.history-sort(c, true); }
+                                sort-descending(c) => { root.history-sort(c, false); }
                             }
                         }
                     }
@@ -1212,16 +1217,24 @@ export component MainWindow inherits Window {
                         visible: root.current-tab == 8;
                         width: 100%;
                         height: 100%;
-                        VerticalBox {
+                        VerticalLayout {
                             width: 100%;
                             height: 100%;
                             alignment: start;
+                            spacing: 8px;
                             Section { text: "OnlyClean " + root.version; }
                             Text { text: @tr("Pulizia di file temporanei e cache di Windows."); }
                             Text { text: @tr("Licenza MIT. Copyright (c) 2026 Danny Perondi."); }
-                            Text { text: @tr("Interfaccia realizzata con Slint (licenza royalty-free):"); }
-                            AboutSlint {
-                                max-height: 220px;
+                            if root.config-path != "": Text {
+                                text: @tr("Configurazione: {}", root.config-path);
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                AboutSlint {
+                                    width: 180px;
+                                    height: 130px;
+                                }
                             }
                         }
                     }
@@ -1232,11 +1245,16 @@ export component MainWindow inherits Window {
         // Progress of a scan or clean started here, on every tab.
         if root.running: HorizontalBox {
             padding: 0;
-            ProgressIndicator {
-                width: 180px;
-                // No share yet (the scan is still counting): a moving bar.
-                indeterminate: root.run-progress <= 0;
-                progress: root.run-progress;
+            // Centred at its own height: the row would stretch it to that of
+            // the button.
+            VerticalLayout {
+                alignment: center;
+                ProgressIndicator {
+                    width: 180px;
+                    // No share yet (the scan is still counting): a moving bar.
+                    indeterminate: root.run-progress <= 0;
+                    progress: root.run-progress;
+                }
             }
             Text {
                 text: root.run-text;
@@ -1301,6 +1319,7 @@ export component MainWindow inherits Window {
                 border-width: 1px;
                 border-color: Palette.border;
                 card := VerticalBox {
+                    padding: 20px;
                     Section { text: @tr("Impostazioni non salvate"); }
                     Text {
                         text: @tr("Alcune impostazioni sono cambiate ma non sono ancora salvate. Salvarle prima di chiudere la finestra?");

@@ -421,10 +421,10 @@ fn rows(rows: Vec<Vec<String>>) -> ModelRc<ModelRc<StandardListViewItem>> {
 
 fn level_label(level: Option<Level>) -> &'static str {
     match level {
-        Some(Level::Light) => pick("da Leggero", "from Light"),
-        Some(Level::Standard) => pick("da Standard", "from Standard"),
-        Some(Level::Deep) => pick("da Profondo", "from Deep"),
-        None => pick("solo a mano", "by hand only"),
+        Some(Level::Light) => pick("Dal livello Leggero", "From Light"),
+        Some(Level::Standard) => pick("Dal livello Standard", "From Standard"),
+        Some(Level::Deep) => pick("Dal livello Profondo", "From Deep"),
+        None => pick("Solo a mano", "By hand only"),
     }
 }
 
@@ -626,6 +626,8 @@ impl App {
     fn open(&mut self) {
         let _ = self.win.show();
         self.win.window().set_minimized(false);
+        // The pages have no Refresh button: what they show is read again now.
+        self.refresh();
     }
 
     /// Hides the window; the elevated window ends instead, the tray icon
@@ -798,7 +800,7 @@ impl App {
                 pick("Utente", "User"),
                 format!(
                     "{}{}",
-                    s.caller,
+                    shown_name(&s.caller),
                     if s.caller_is_admin {
                         pick(" (amministratore)", " (administrator)")
                     } else {
@@ -807,27 +809,27 @@ impl App {
                 ),
             ),
             fact(
-                pick("Pulizia in corso", "Clean running"),
-                if s.busy { pick("sì", "yes") } else { "no" }.to_string(),
-            ),
-            fact(
-                pick("Pulizie automatiche", "Automatic cleans"),
-                match s.paused_until {
-                    Some(t) => t!("in pausa fino al {}", "paused until {}", win::local_time(t)),
-                    None => pick("attive", "on").into(),
-                },
+                pick("Ultima pulizia", "Last clean"),
+                s.last_run
+                    .as_ref()
+                    .map_or_else(|| pick("nessuna", "none").into(), run_line),
             ),
         ];
-        let last = s.last_run.as_ref().map(run_line);
-        facts.push(fact(
-            pick("Ultima pulizia", "Last clean"),
-            last.clone()
-                .unwrap_or_else(|| pick("nessuna", "none").into()),
-        ));
-        facts.push(fact(
-            pick("Configurazione", "Configuration"),
-            s.config_path.clone(),
-        ));
+        if s.busy {
+            facts.push(fact(
+                pick("Adesso", "Now"),
+                pick("pulizia in corso", "cleaning").into(),
+            ));
+        }
+        self.win.set_automatic_state(
+            match s.paused_until {
+                Some(t) => t!("In pausa fino al {}", "Paused until {}", win::local_time(t)),
+                None => pick("Attive", "On").to_string(),
+            }
+            .into(),
+        );
+        self.win
+            .set_config_path(shown_path(&s.config_path).as_ref().into());
         if s.protocol != PROTOCOL_VERSION {
             facts.push(fact(
                 pick("Attenzione", "Warning"),
@@ -920,7 +922,7 @@ impl App {
                         } else {
                             r.trigger.label().to_string()
                         },
-                        r.scope_label().to_string(),
+                        shown_name(r.scope_label()).into_owned(),
                         format_bytes(r.deleted_bytes),
                         r.deleted_files.to_string(),
                         r.errors.to_string(),
@@ -943,7 +945,8 @@ impl App {
 
     fn run_scan(&mut self) {
         let request = Request::Scan(self.run_request());
-        self.say(pick("Analisi in corso...", "Scanning..."), false);
+        // The progress row says it is running.
+        self.say("", false);
         self.start_running(pick("Analisi in corso...", "Scanning..."));
         spawn(
             self,
@@ -958,7 +961,7 @@ impl App {
     fn run_clean(&mut self) {
         self.win.set_clean_confirm(false);
         let request = Request::Clean(self.run_request());
-        self.say(pick("Pulizia in corso...", "Cleaning..."), false);
+        self.say("", false);
         self.tray.set_busy(true);
         self.start_running(pick("Pulizia in corso...", "Cleaning..."));
         spawn(
@@ -1224,7 +1227,7 @@ impl App {
                 } else {
                     c.largest
                         .iter()
-                        .map(|(p, s)| format!("{:>10}   {}", format_bytes(*s), shown_path(p)))
+                        .map(|(p, s)| file_line(&shown_path(p), *s))
                         .collect()
                 }
             })
@@ -1614,20 +1617,22 @@ impl App {
         let c = &self.work;
         let w = &self.win;
         w.set_level(Level::ALL.iter().position(|l| *l == c.level).unwrap_or(1) as i32);
+        // As `on_reset_providers`: a standard user keeps the system ones.
+        w.set_can_reset(builtin_providers().iter().any(|p| {
+            c.providers.contains_key(&p.id) && (self.is_admin() || p.scope != Scope::System)
+        }));
         let providers: Vec<ProviderRow> = builtin_providers()
             .iter()
             .map(|p| ProviderRow {
                 id: p.id.clone().into(),
                 name: p.name.clone().into(),
                 description: p.description.clone().into(),
-                scope: if p.scope == Scope::System {
-                    pick("Sistema", "System")
-                } else {
-                    pick("Per utente", "Per user")
-                }
-                .into(),
                 system: p.scope == Scope::System,
-                level: level_label(p.min_level).into(),
+                level: if p.min_level.is_some_and(|l| l <= c.level) {
+                    SharedString::new()
+                } else {
+                    level_label(p.min_level).into()
+                },
                 enabled: c.is_enabled(p),
                 overridden: c.providers.contains_key(&p.id),
             })
@@ -1853,11 +1858,8 @@ impl App {
                     ));
                 }
                 app.win.set_rule_test_result(text.into());
-                app.win.set_rule_test_files(items(
-                    c.largest
-                        .iter()
-                        .map(|(p, s)| format!("{:>10}   {p}", format_bytes(*s))),
-                ));
+                app.win
+                    .set_rule_test_files(items(c.largest.iter().map(|(p, s)| file_line(p, *s))));
             },
         );
     }
@@ -1870,7 +1872,7 @@ fn run_line(r: &RunSummary) -> String {
         "{} ({}, {}): freed {} in {} {noun}{}{}",
         win::local_time(r.started),
         r.trigger.label(),
-        r.scope_label(),
+        shown_name(r.scope_label()),
         format_bytes(r.deleted_bytes),
         r.deleted_files,
         if r.errors > 0 {
@@ -1931,6 +1933,43 @@ fn is_complete(result: &Result<Response, IpcError>) -> bool {
 /// Free space below `percent` of the drive.
 fn is_low(free: u64, total: u64, percent: u8) -> bool {
     u128::from(free) * 100 < u128::from(total) * u128::from(percent)
+}
+
+/// A line of a file list: size, file name, then its folder. The name comes
+/// first because a long line is cut at the end.
+fn file_line(path: &str, size: u64) -> String {
+    let size = format_bytes(size);
+    // Figure spaces are as wide as a digit, so the sizes line up.
+    let pad = "\u{2007}".repeat(9usize.saturating_sub(size.len()));
+    let size = format!("{pad}{size}");
+    match path.rsplit_once('\\') {
+        Some((folder, name)) if !name.is_empty() => format!("{size}   {name}  ·  {folder}"),
+        _ => format!("{size}   {path}"),
+    }
+}
+
+/// An account as the window shows it. Debug builds with
+/// ONLYCLEAN_HIDE_PROFILE set (screenshots) write made-up names instead of
+/// those of the computer and the user.
+fn shown_name(name: &str) -> std::borrow::Cow<'_, str> {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ONLYCLEAN_HIDE_PROFILE").is_some()
+        && let Ok(user) = std::env::var("USERNAME")
+    {
+        return hide_name(name, &user);
+    }
+    std::borrow::Cow::Borrowed(name)
+}
+
+/// `PC\user` or `user`, when it is `user` (any case), with made-up names.
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+fn hide_name<'a>(name: &'a str, user: &str) -> std::borrow::Cow<'a, str> {
+    let made_up = match name.rsplit_once('\\') {
+        Some((_, n)) if n.eq_ignore_ascii_case(user) => r"PC\user",
+        None if name.eq_ignore_ascii_case(user) => "user",
+        _ => return std::borrow::Cow::Borrowed(name),
+    };
+    std::borrow::Cow::Borrowed(made_up)
 }
 
 /// A path as Preview lists it. Debug builds with ONLYCLEAN_HIDE_PROFILE set
@@ -2107,6 +2146,20 @@ mod tests {
             r"C:\Windows\Temp\x"
         );
         assert_eq!(hide_profile(r"P:\Pro", profile), r"P:\Pro");
+    }
+
+    #[test]
+    fn account_names_hidden() {
+        assert_eq!(hide_name(r"DESK\Anna", "anna"), r"PC\user");
+        assert_eq!(hide_name("Anna", "anna"), "user");
+        assert_eq!(hide_name("tutti gli utenti", "anna"), "tutti gli utenti");
+    }
+
+    #[test]
+    fn file_lines_start_with_the_name() {
+        let line = file_line(r"C:\Temp\a.log", 512);
+        assert!(line.ends_with(r"a.log  ·  C:\Temp"), "{line}");
+        assert!(!line.starts_with(' '), "{line}");
     }
 
     fn ids(list: &[CategoryReport]) -> Vec<&str> {
