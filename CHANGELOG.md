@@ -6,7 +6,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 (Get-FileHash .\OnlyClean-<version>-x64.msi -Algorithm SHA256).Hash
 ```
 
-## Unreleased
+## 0.2.8 (2026-12-23)
 
 - Browser caches: a browser that is open keeps its cache, and the clean stops touching it if the browser starts meanwhile. Before, files were deleted under it, which could leave pages without styles or images until they were reloaded. The report and `logs\service.log` name the browsers left alone; closed browsers are cleaned as before.
 - Browser caches: the cache of current Opera versions, now inside a profile folder, is found and cleaned again. Before, it was skipped.

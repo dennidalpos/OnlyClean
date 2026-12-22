@@ -15,10 +15,10 @@ The MSI is not signed yet, so Windows SmartScreen may ask for confirmation when 
 ## Install
 
 ```powershell
-msiexec /i OnlyClean-0.2.7-x64.msi                       # interactive (asks for UAC)
-msiexec /i OnlyClean-0.2.7-x64.msi /qn LEVEL=light       # silent, for GPO / Intune / SCCM
-msiexec /i OnlyClean-0.2.7-x64.msi /qn LAUNCHTRAY=1      # silent, and start the tray right away
-msiexec /x OnlyClean-0.2.7-x64.msi /qn                   # uninstall
+msiexec /i OnlyClean-0.2.8-x64.msi                       # interactive (asks for UAC)
+msiexec /i OnlyClean-0.2.8-x64.msi /qn LEVEL=light       # silent, for GPO / Intune / SCCM
+msiexec /i OnlyClean-0.2.8-x64.msi /qn LAUNCHTRAY=1      # silent, and start the tray right away
+msiexec /x OnlyClean-0.2.8-x64.msi /qn                   # uninstall
 ```
 
 Replace the file name with the version you downloaded or built.

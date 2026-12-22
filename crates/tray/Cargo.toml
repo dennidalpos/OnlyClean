@@ -6,11 +6,11 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-onlyclean-core = { version = "0.2.7", path = "../core" }
-onlyclean-engine = { version = "0.2.7", path = "../engine" }
-onlyclean-i18n = { version = "0.2.7", path = "../i18n" }
-onlyclean-ipc = { version = "0.2.7", path = "../ipc" }
-onlyclean-registry = { version = "0.2.7", path = "../registry" }
+onlyclean-core = { version = "0.2.8", path = "../core" }
+onlyclean-engine = { version = "0.2.8", path = "../engine" }
+onlyclean-i18n = { version = "0.2.8", path = "../i18n" }
+onlyclean-ipc = { version = "0.2.8", path = "../ipc" }
+onlyclean-registry = { version = "0.2.8", path = "../registry" }
 serde_json = "1.0.157"
 # Software renderer only: works without a GPU driver (RDP, VMs, Server).
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-software", "software-renderer-systemfonts", "system-tray"] }
