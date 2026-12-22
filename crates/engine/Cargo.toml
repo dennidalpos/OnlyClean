@@ -14,8 +14,9 @@ dunce = "1.0.5"
 globset = "0.4.22"
 onlyclean-core = { version = "0.2.7", path = "../core" }
 onlyclean-i18n = { version = "0.2.7", path = "../i18n" }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_System_Services"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_System_Services", "Win32_System_IO", "Wdk_Storage_FileSystem"] }
 winreg = "0.56.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+windows-sys = { version = "0.61", features = ["Win32_System_Memory"] }

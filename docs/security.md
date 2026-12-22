@@ -25,7 +25,7 @@ OnlyClean deletes files as LocalSystem, in folders that ordinary users can write
 
 ## Files in use
 
-Files in use are skipped. With `schedule_locked_on_reboot` they are deleted at the next restart, but only where no non-administrator can change any folder of their path, because a delete at restart goes by path.
+Files in use are skipped, including those only mapped in memory, such as Explorer's thumbnail caches or the file of a running program. With `schedule_locked_on_reboot` they are deleted at the next restart, but only where no non-administrator can change any folder of their path, because a delete at restart goes by path.
 
 With privileges (the service or an elevated prompt), the `recycle_bin` action only lists files, because the move goes through the shell by path.
 

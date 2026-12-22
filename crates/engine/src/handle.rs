@@ -14,18 +14,21 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use windows_sys::Wdk::Storage::FileSystem::{FileDispositionInformation, NtSetInformationFile};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_NO_MORE_FILES, GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, ERROR_NO_MORE_FILES, ERROR_USER_MAPPED_FILE, GENERIC_READ, HANDLE,
+    INVALID_HANDLE_VALUE, NTSTATUS, RtlNtStatusToDosError, STATUS_CANNOT_DELETE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_READONLY, FILE_BASIC_INFO, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_FULL_DIR_INFO, FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES,
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES, FileBasicInfo,
-    FileDispositionInfo, FileFullDirectoryInfo, FileFullDirectoryRestartInfo,
-    GetFileInformationByHandle, GetFileInformationByHandleEx, GetFinalPathNameByHandleW,
-    OPEN_EXISTING, SetFileInformationByHandle, VOLUME_NAME_DOS,
+    FileFullDirectoryInfo, FileFullDirectoryRestartInfo, GetFileInformationByHandle,
+    GetFileInformationByHandleEx, GetFinalPathNameByHandleW, OPEN_EXISTING,
+    SetFileInformationByHandle, VOLUME_NAME_DOS,
 };
+use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 const FILE_ATTRIBUTE_OFFLINE: u32 = 0x1000;
@@ -237,7 +240,8 @@ pub fn list_dir(expected: &Path) -> io::Result<Vec<Entry>> {
 }
 
 /// Deletes the file or empty folder `expected` through a verified handle.
-/// A read-only file is made writable through the same handle first.
+/// A read-only file is made writable through the same handle first. A file
+/// that a program has mapped in memory fails with `ERROR_USER_MAPPED_FILE`.
 pub fn delete(expected: &Path, dir: bool) -> io::Result<()> {
     let opened = match open_verified(
         expected,
@@ -254,24 +258,51 @@ pub fn delete(expected: &Path, dir: bool) -> io::Result<()> {
     if attrs & FILE_ATTRIBUTE_READONLY != 0 {
         set_attributes(&h, attrs & !FILE_ATTRIBUTE_READONLY)?;
     }
-    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
-    // SAFETY: valid handle opened with DELETE access; `info` outlives the call.
-    let ok = unsafe {
-        SetFileInformationByHandle(
-            h.0,
-            FileDispositionInfo,
-            (&raw const info).cast(),
-            size_of::<FILE_DISPOSITION_INFO>() as u32,
-        )
-    };
-    if ok == 0 {
-        let e = io::Error::last_os_error();
+    let status = mark_for_deletion(&h);
+    if status < 0 {
+        // Built before the attribute is put back, which may fail in turn.
+        let e = deletion_error(&h, status, dir);
         if attrs & FILE_ATTRIBUTE_READONLY != 0 {
             let _ = set_attributes(&h, attrs);
         }
         return Err(e);
     }
     Ok(())
+}
+
+/// Asks for the deletion when the handle closes. The native call, because
+/// Win32 turns both "mapped in memory" and a real denial (such as one from an
+/// antivirus) into `ERROR_ACCESS_DENIED`.
+fn mark_for_deletion(h: &Handle) -> NTSTATUS {
+    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let mut io_status = IO_STATUS_BLOCK::default();
+    // SAFETY: valid synchronous handle opened with DELETE access; `info` and
+    // `io_status` outlive the call.
+    unsafe {
+        NtSetInformationFile(
+            h.0,
+            &mut io_status,
+            (&raw const info).cast(),
+            size_of::<FILE_DISPOSITION_INFO>() as u32,
+            FileDispositionInformation,
+        )
+    }
+}
+
+fn deletion_error(h: &Handle, status: NTSTATUS, dir: bool) -> io::Error {
+    // Windows answers "cannot delete" for a mapped file (data or running
+    // program), but also for a read-only one: someone may have set the
+    // attribute again after we cleared it.
+    let mapped = status == STATUS_CANNOT_DELETE
+        && !dir
+        && attributes(h).is_ok_and(|a| a & FILE_ATTRIBUTE_READONLY == 0);
+    let code = if mapped {
+        ERROR_USER_MAPPED_FILE
+    } else {
+        // SAFETY: plain conversion of a status code.
+        unsafe { RtlNtStatusToDosError(status) }
+    };
+    io::Error::from_raw_os_error(code as i32)
 }
 
 fn set_attributes(h: &Handle, attrs: u32) -> io::Result<()> {

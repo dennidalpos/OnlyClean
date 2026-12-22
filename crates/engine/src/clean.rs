@@ -549,6 +549,138 @@ mod tests {
         assert!(t.path().join("a.tmp").exists());
     }
 
+    /// A view of a file, kept after its handles are closed, as Explorer does
+    /// with its thumbnail caches.
+    struct Mapped(windows_sys::Win32::System::Memory::MEMORY_MAPPED_VIEW_ADDRESS);
+
+    impl Mapped {
+        /// `kind`: 0 for plain data, `SEC_IMAGE` as for a running program.
+        fn new(path: &Path, kind: u32) -> Mapped {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Foundation::CloseHandle;
+            use windows_sys::Win32::System::Memory::{
+                CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READONLY,
+            };
+            let file = fs::File::open(path).unwrap();
+            // SAFETY: valid file handle; the mapping handle is closed once,
+            // the view stays valid until `UnmapViewOfFile`.
+            unsafe {
+                let mapping = CreateFileMappingW(
+                    file.as_raw_handle(),
+                    std::ptr::null(),
+                    PAGE_READONLY | kind,
+                    0,
+                    0,
+                    std::ptr::null(),
+                );
+                assert!(!mapping.is_null(), "{}", std::io::Error::last_os_error());
+                let view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+                let error = std::io::Error::last_os_error();
+                CloseHandle(mapping);
+                assert!(!view.Value.is_null(), "{error}");
+                Mapped(view)
+            }
+        }
+    }
+
+    impl Drop for Mapped {
+        fn drop(&mut self) {
+            // SAFETY: a view from MapViewOfFile, unmapped once.
+            unsafe { windows_sys::Win32::System::Memory::UnmapViewOfFile(self.0) };
+        }
+    }
+
+    fn set_readonly(path: &Path) {
+        let mut perms = fs::metadata(path).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(path, perms).unwrap();
+    }
+
+    #[test]
+    fn mapped_files_are_in_use_until_unmapped() {
+        use windows_sys::Win32::System::Memory::SEC_IMAGE;
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("thumbcache.db");
+        let read_only = t.path().join("readonly.db");
+        let program = t.path().join("program.exe");
+        fs::write(&data, vec![1u8; 5000]).unwrap();
+        fs::write(&read_only, vec![1u8; 5000]).unwrap();
+        set_readonly(&read_only);
+        let windir = std::env::var_os("WINDIR").unwrap();
+        fs::copy(Path::new(&windir).join(r"System32\cmd.exe"), &program).unwrap();
+
+        let views = [
+            Mapped::new(&data, 0),
+            Mapped::new(&read_only, 0),
+            Mapped::new(&program, SEC_IMAGE),
+        ];
+        let r = run(t.path(), &Filter::default(), Action::Delete, false);
+        assert_eq!(r.error_count, 0, "{:?}", r.errors);
+        assert_eq!((r.locked_files, r.deleted_files), (3, 0));
+        assert!(data.exists() && program.exists());
+        assert!(
+            fs::metadata(&read_only).unwrap().permissions().readonly(),
+            "the attribute is put back"
+        );
+
+        drop(views);
+        let r = run(t.path(), &Filter::default(), Action::Delete, false);
+        assert_eq!(r.error_count, 0, "{:?}", r.errors);
+        assert_eq!((r.locked_files, r.deleted_files), (0, 3));
+        assert_eq!(fs::read_dir(t.path()).unwrap().count(), 0);
+    }
+
+    /// Rights denied to everyone on a path, given back on drop so the temp
+    /// folder can be removed even when the test fails.
+    struct Denied<'a>(&'a Path);
+
+    impl Denied<'_> {
+        fn new<'a>(path: &'a Path, rights: &str) -> Denied<'a> {
+            let denied = Denied(path);
+            assert!(denied.icacls(&["/deny", &format!("*S-1-1-0:({rights})")]));
+            denied
+        }
+
+        fn icacls(&self, args: &[&str]) -> bool {
+            let windir = std::env::var_os("WINDIR").unwrap();
+            std::process::Command::new(Path::new(&windir).join(r"System32\icacls.exe"))
+                .arg(self.0)
+                .args(args)
+                .output()
+                .is_ok_and(|o| o.status.success())
+        }
+    }
+
+    impl Drop for Denied<'_> {
+        fn drop(&mut self) {
+            self.icacls(&["/remove:d", "*S-1-1-0"]);
+        }
+    }
+
+    #[test]
+    fn denied_files_are_errors_not_in_use() {
+        let t = tempfile::tempdir().unwrap();
+        let no_delete = t.path().join("no-delete.tmp");
+        let no_attributes = t.path().join("no-attributes.tmp");
+        fs::write(&no_delete, b"x").unwrap();
+        fs::write(&no_attributes, b"x").unwrap();
+        set_readonly(&no_attributes);
+        // The folder's "delete child" right would allow the deletion too.
+        let _folder = Denied::new(t.path(), "DC");
+        let _file = Denied::new(&no_delete, "DE");
+        // Deletable, but its read-only attribute cannot be cleared.
+        let _attributes = Denied::new(&no_attributes, "WA");
+        let r = run(t.path(), &Filter::default(), Action::Delete, false);
+        assert_eq!((r.locked_files, r.deleted_files), (0, 0));
+        assert_eq!(r.error_count, 2, "{:?}", r.errors);
+        assert!(
+            r.errors.iter().all(|e| e.contains("os error 5")),
+            "{:?}",
+            r.errors
+        );
+        assert!(no_delete.exists() && no_attributes.exists());
+    }
+
     #[test]
     fn does_not_follow_junctions() {
         let outside = tree();
@@ -581,9 +713,7 @@ mod tests {
     fn read_only_files_are_deleted() {
         let t = tree();
         let file = t.path().join("a.tmp");
-        let mut perms = fs::metadata(&file).unwrap().permissions();
-        perms.set_readonly(true);
-        fs::set_permissions(&file, perms).unwrap();
+        set_readonly(&file);
         let r = run(t.path(), &Filter::default(), Action::Delete, false);
         assert_eq!(r.deleted_files, 5);
         assert!(!file.exists());
