@@ -19,6 +19,7 @@
    - Silent upgrades as SYSTEM: tray and command line closed in every session, tray restarted by the service. ✅ (0.2.5)
    - Authenticode signing of the executables and the MSI: the certificate is still to be chosen.
 8. **Security of cleaning as SYSTEM:** deletion through verified handles, no links in root paths, impersonation of the signed-in user, recycle bin and restart deletion limited when privileged. ✅ (0.2.2)
+   - To verify on a real machine: files in use scheduled with `schedule_locked_on_reboot` are gone after a restart.
    - Service pipe: request time limit, at most 8 connections per user, requests up to 1 MB read in chunks. ✅ (0.2.3)
    - Data folder of the service protected at every start: owner and permissions, no links, hard links removed without touching their target. ✅ (unreleased, verified on an installed service)
    - Time limit on the answer too, log of clients without a readable SID, pipe fallback only on its own instances. ✅ (0.2.4)
@@ -29,6 +30,7 @@
    - Folder picker for custom rules. ✅ (0.2.6)
    - The tray menu item is now "Scan and clean...", with the confirmation in a framed box on Preview. ✅ (unreleased)
    - **Unlock settings** reopens the window elevated after one UAC confirmation; simpler pages and shorter texts. ✅ (unreleased, verified with the MSI)
-   - An open browser keeps its cache, read from the lock file of its profile. ✅ (unreleased, verified with the MSI by a scan with Chrome open)
+   - An open browser keeps its cache, read from the lock file of its profile. ✅ (unreleased, verified with the MSI by a scan with Chrome open, and in daily use: pages display correctly after a clean)
+   - To verify on a real machine: a browser opened during the startup clean; Firefox and Opera, whose lock files are covered by tests only.
    - Recycle bin icon updated by the tray after a clean. ✅ (unreleased, verified with the MSI)
    - `cargo audit` in CI, with the accepted advisories in `.cargo/audit.toml`. ✅
