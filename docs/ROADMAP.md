@@ -3,15 +3,17 @@
 1. **Foundations:** Cargo workspace, CI, `onlyclean-core` (configuration, levels, rules). ✅
 2. **Engine and command line:** built-in categories, path guard, preview and clean, `onlyclean`. ✅
 3. **Windows service** (`onlyclean-service`, LocalSystem, automatic start): triggers at startup, at sign-in (`SERVICE_CONTROL_SESSIONCHANGE`), on an interval and on low disk space; Event Log; named-pipe IPC with ACLs (machine settings for administrators only). ✅
-   - To verify on a real machine as administrator: `install`, startup and sign-in triggers as LocalSystem, Event Log.
+   - Startup and sign-in triggers as LocalSystem, Event Log. ✅ (verified on a real machine with the MSI)
+   - To verify on a real machine as administrator: `onlyclean-service install` and `uninstall` by hand, without the MSI.
 4. **Tray and Slint interface** (`onlyclean-tray`, without privileges): Overview, Levels and categories, Schedule, Custom folders, Preview, Registry, History. Saving settings needs an elevated administrator: the tray restarts itself through UAC for that action only. ✅ (tray with Slint's SystemTrayIcon element; the Registry tab came with phase 5)
-   - To verify on a real machine with the MSI: start at sign-in, notifications, UAC.
+   - Start at sign-in, notifications, UAC. ✅ (verified on a real machine with the MSI)
 5. **Registry (on request only):** conservative categories (orphaned uninstall entries, missing App Paths, MRU, missing SharedDLLs, associations to missing executables), mandatory preview, `.reg` backup, restore. Never `HKLM\SYSTEM`, drivers, services, COM. ✅ (0.2.0: `onlyclean-registry` crate, Registry tab in the tray, `onlyclean registry`, HKLM requests to the service for administrators only)
-   - To verify on a real machine with the MSI: cleaning and restoring HKLM entries through UAC.
+   - Cleaning and restoring HKLM entries through the service, from an administrator command line. ✅ (verified on a real machine)
+   - To verify on a real machine with the MSI: the same from the tray, through UAC.
    - Outcome of HKLM operations through UAC in the tray, and whole categories by name (no command-line length limit). ✅ (0.2.1)
 6. **MSI installer (WiX):** service, tray at sign-in, ACLs on `%ProgramData%\OnlyClean`, silent install with a level property, clean uninstall. ✅ (done before phase 4)
    - Silent upgrade (`/qn`) of an installed version: service and tray running again, configuration kept. ✅ (verified on a real machine)
-   - To verify on a real machine: clean install, uninstall, `/qn LEVEL=...`.
+   - To verify on a real machine with the current package: clean install, uninstall, `/qn LEVEL=...` (install and uninstall were last done with 0.1.0).
    - Tray in the MSI with start at sign-in and a Start menu shortcut. ✅
    - Tray started right at the end of the installation (`LAUNCHTRAY`). ✅ (0.1.4)
    - Streaming progress and Cancel for scans and cleans (protocol 2). ✅ (0.2.0)
@@ -27,7 +29,7 @@
    - Read-only files where Windows cannot ignore the attribute. ✅ (unreleased, verified on an exFAT volume; still to verify on Windows 10 before 1809 or Windows Server 2016)
    - Time limit on the answer too, log of clients without a readable SID, pipe fallback only on its own instances. ✅ (0.2.4)
 9. **Audit and standard paths:** more Windows 10/11 folders (SystemTemp, service temp, Store apps, Remote Desktop, more browsers and shader caches), configuration tolerant of unknown categories, accessibility of the window, English documentation. ✅ (0.2.6)
-   - To verify as administrator: the new system categories.
+   - The new system categories, cleaned by the service at startup without errors. ✅ (verified on a real machine)
    - Messages in empty lists, and "Clean now..." from the tray scans first and waits for a confirmation. ✅ (0.2.6)
    - Disk usage bar and space found by the last scan on the Overview. ✅ (0.2.6)
    - Folder picker for custom rules. ✅ (0.2.6)
