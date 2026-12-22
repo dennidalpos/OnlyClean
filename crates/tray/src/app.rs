@@ -1034,6 +1034,9 @@ impl App {
     }
 
     fn on_run_result(&mut self, result: Result<Response, IpcError>, scan: bool) {
+        if scan {
+            self.win.set_scan_incomplete(!is_complete(&result));
+        }
         match result {
             Ok(Response::Report(report)) if report.cancelled => {
                 let files = if scan {
@@ -1919,6 +1922,12 @@ fn machine_selection(
     (ids, categories)
 }
 
+/// The run got to the end: only such a scan can be confirmed into a clean,
+/// because a partial or older table does not show all it would delete.
+fn is_complete(result: &Result<Response, IpcError>) -> bool {
+    matches!(result, Ok(Response::Report(r)) if !r.cancelled)
+}
+
 /// Free space below `percent` of the drive.
 fn is_low(free: u64, total: u64, percent: u8) -> bool {
     u128::from(free) * 100 < u128::from(total) * u128::from(percent)
@@ -2156,6 +2165,16 @@ mod tests {
         assert_eq!(runs.each_ref().map(|r| r.started), [100, 200, 300]);
         runs.sort_by_key(|r| history_key(r, 0));
         assert_eq!(runs.each_ref().map(|r| r.started), [100, 200, 300]);
+    }
+
+    #[test]
+    fn only_a_finished_scan_is_complete() {
+        let mut report = Report::default();
+        assert!(is_complete(&Ok(Response::Report(report.clone()))));
+        report.cancelled = true;
+        assert!(!is_complete(&Ok(Response::Report(report))));
+        assert!(!is_complete(&Ok(Response::Busy)));
+        assert!(!is_complete(&Err(IpcError::NotRunning)));
     }
 
     #[test]

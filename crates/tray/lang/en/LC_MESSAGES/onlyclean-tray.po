@@ -338,8 +338,11 @@ msgstr "The clean has not started yet"
 msgid "Analisi in corso: al termine ti verrà chiesta la conferma. Fino ad allora non viene eliminato nulla."
 msgstr "Scanning: you will be asked to confirm when it ends. Nothing is deleted until then."
 
-msgid "Nessun risultato da confermare: non viene eliminato nulla. Premi Analizza per riprovare, oppure Annulla."
-msgstr "No results to confirm: nothing is deleted. Press Scan to try again, or Cancel."
+msgid "L'analisi non è arrivata in fondo, quindi non si può confermare. Premi Analizza per rifarla."
+msgstr "The scan did not finish, so it cannot be confirmed. Press Scan to run it again."
+
+msgid "Non c'è niente da pulire."
+msgstr "There is nothing to clean."
 
 msgid "La pulizia non può partire ora: il servizio è occupato o non risponde. Non viene eliminato nulla."
 msgstr "The clean cannot start now: the service is busy or not responding. Nothing is deleted."

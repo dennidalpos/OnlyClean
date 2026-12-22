@@ -382,6 +382,9 @@ export component MainWindow inherits Window {
     in property <bool> preview-cleaned;
     // "Scan and clean..." from the icon menu: the scan result waits for a confirmation.
     in-out property <bool> clean-confirm;
+    // The last scan was cancelled or failed: the table is partial or old, so
+    // it cannot be confirmed.
+    in property <bool> scan-incomplete;
 
     // ---- history ----
     in property <[[StandardListViewItem]]> history-rows;
@@ -650,8 +653,10 @@ export component MainWindow inherits Window {
                                         wrap: word-wrap;
                                         text: root.running
                                             ? @tr("Analisi in corso: al termine ti verrà chiesta la conferma. Fino ad allora non viene eliminato nulla.")
+                                            : root.scan-incomplete
+                                            ? @tr("L'analisi non è arrivata in fondo, quindi non si può confermare. Premi Analizza per rifarla.")
                                             : root.preview-rows.length == 0
-                                            ? @tr("Nessun risultato da confermare: non viene eliminato nulla. Premi Analizza per riprovare, oppure Annulla.")
+                                            ? @tr("Non c'è niente da pulire.")
                                             : !root.connected || root.busy
                                             ? @tr("La pulizia non può partire ora: il servizio è occupato o non risponde. Non viene eliminato nulla.")
                                             : @tr("Controlla cosa verrebbe pulito, poi premi \"Conferma: pulisci ora\". Fino ad allora non viene eliminato nulla.");
@@ -662,7 +667,7 @@ export component MainWindow inherits Window {
                                         Button {
                                             text: @tr("Conferma: pulisci ora");
                                             primary: true;
-                                            enabled: root.connected && !root.working && !root.busy && root.preview-rows.length > 0;
+                                            enabled: root.connected && !root.working && !root.busy && !root.scan-incomplete && root.preview-rows.length > 0;
                                             clicked => {
                                                 root.clean-confirm = false;
                                                 root.clean();
