@@ -19,7 +19,7 @@
    - Silent upgrades as SYSTEM: tray and command line closed in every session, tray restarted by the service. ✅ (0.2.5)
    - Authenticode signing of the executables and the MSI: the certificate is still to be chosen.
 8. **Security of cleaning as SYSTEM:** deletion through verified handles, no links in root paths, impersonation of the signed-in user, recycle bin and restart deletion limited when privileged. ✅ (0.2.2)
-   - To verify on a real machine: files in use scheduled with `schedule_locked_on_reboot` are gone after a restart.
+   - Files in use scheduled with `schedule_locked_on_reboot` are gone after a restart; those in a folder other users can change are not scheduled. ✅ (verified on a real machine with the command line)
    - Service pipe: request time limit, at most 8 connections per user, requests up to 1 MB read in chunks. ✅ (0.2.3)
    - Data folder of the service protected at every start: owner and permissions, no links, hard links removed without touching their target. ✅ (unreleased, verified on an installed service)
    - Time limit on the answer too, log of clients without a readable SID, pipe fallback only on its own instances. ✅ (0.2.4)
