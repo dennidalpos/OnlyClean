@@ -154,26 +154,25 @@
                            Condition="NOT Installed OR REMOVE~=&quot;ALL&quot;" />
 
     <!-- Tray started when the install ends, so the icon shows up without a
-         new logon. It must run unelevated, as the user who installed.
-         Interactive: from the Finish button of the last page, in the
-         unelevated UI process. Never on uninstall (Installed is set) or
-         after a failure (that ends on another page). -->
-    <Property Id="WixShellExecTarget" Value="[#TrayExe]" />
-    <CustomAction Id="LaunchTrayUI" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec"
-                  Impersonate="yes" Return="ignore" />
-    <UI>
-      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchTrayUI"
-               Condition="NOT Installed AND LAUNCHTRAY&lt;&gt;&quot;0&quot;" />
-    </UI>
-    <!-- /qn and /qb: only with LAUNCHTRAY=1. The installer runs elevated
-         here, so explorer.exe starts the tray: it hands the launch to the
-         running shell, which starts it unelevated. Skipped as LocalSystem
+         new logon. It must run unelevated, as the user who installed, but
+         the installer may be elevated: always with /qn and /qb, and also in
+         its pages when it was started from an administrator prompt. So
+         explorer.exe starts the tray: it hands the launch to the running
+         shell, which starts it unelevated.
+         Interactive: from the Finish button of the last page. Never on
+         uninstall (Installed is set) or after a failure (that ends on
+         another page).
+         /qn and /qb: only with LAUNCHTRAY=1. Skipped as LocalSystem
          (deployment tools), whose session has no desktop user. -->
-    <CustomAction Id="LaunchTraySilent" Directory="INSTALLFOLDER"
+    <CustomAction Id="LaunchTray" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[WindowsFolder]explorer.exe&quot; &quot;[#TrayExe]&quot;"
                   Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchTray"
+               Condition="NOT Installed AND LAUNCHTRAY&lt;&gt;&quot;0&quot;" />
+    </UI>
     <InstallExecuteSequence>
-      <Custom Action="LaunchTraySilent" After="InstallFinalize"
+      <Custom Action="LaunchTray" After="InstallFinalize"
               Condition="LAUNCHTRAY=&quot;1&quot; AND UILevel&lt;5 AND NOT (REMOVE~=&quot;ALL&quot;) AND UserSID&lt;&gt;&quot;S-1-5-18&quot;" />
     </InstallExecuteSequence>
 
