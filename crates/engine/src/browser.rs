@@ -142,6 +142,16 @@ mod tests {
         );
         assert_eq!(
             lock(
+                "browser_chromium",
+                r"Opera Software\Opera Stable\Default\Cache"
+            ),
+            some(
+                "Opera Stable",
+                r"AppData\Roaming\Opera Software\Opera Stable\lockfile"
+            )
+        );
+        assert_eq!(
+            lock(
                 "browser_firefox",
                 r"Mozilla\Firefox\Profiles\x.default\cache2"
             ),
@@ -191,6 +201,34 @@ mod tests {
         drop(browser);
         let report = run(&providers, &options);
         assert!(!kept.exists());
+        assert!(report.notes.is_empty(), "{:?}", report.notes);
+    }
+
+    /// Opera keeps the cache in a profile folder of %LOCALAPPDATA% and the
+    /// lock file in %APPDATA%.
+    #[test]
+    fn a_running_opera_keeps_the_cache_of_its_profile_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let p = profile(&dunce::canonicalize(t.path()).unwrap());
+        let opera = r"Opera Software\Opera Stable";
+        let cache = p.local_appdata.join(opera).join(r"Default\Cache");
+        let file = write(cache.join(r"Cache_Data\f_000001"));
+        let browser = hold(&p.roaming_appdata.join(opera).join("lockfile"));
+
+        let providers = [provider("browser_chromium")];
+        let options = Options::new(false, Target::Profiles(vec![p]));
+        let report = run(&providers, &options);
+        assert!(file.exists(), "{report:?}");
+        assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
+        assert!(
+            report.notes[0].contains("Opera Stable"),
+            "{:?}",
+            report.notes
+        );
+
+        drop(browser);
+        let report = run(&providers, &options);
+        assert!(!file.exists(), "{report:?}");
         assert!(report.notes.is_empty(), "{:?}", report.notes);
     }
 

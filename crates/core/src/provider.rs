@@ -448,9 +448,12 @@ fn chromium_roots() -> Vec<String> {
         }
     }
     // Opera keeps only caches below %LOCALAPPDATA% ("Opera Stable",
-    // "Opera GX Stable"...); its profile is in %APPDATA%.
+    // "Opera GX Stable"...); its profile is in %APPDATA%. Current versions
+    // have a profile folder such as "Default" below the channel, like the
+    // other browsers; older ones keep the caches in the channel folder.
     for cache in CHROMIUM_PROFILE_CACHES {
         out.push(format!(r"%LOCALAPPDATA%\Opera Software\*\{cache}"));
+        out.push(format!(r"%LOCALAPPDATA%\Opera Software\*\*\{cache}"));
     }
     out
 }
@@ -632,7 +635,13 @@ mod tests {
         for browser in CHROMIUM_BROWSERS {
             assert!(p.roots.iter().any(|r| r.contains(browser)), "{browser}");
         }
-        assert!(p.roots.iter().any(|r| r.contains("Opera Software")));
+        // Opera, with and without a profile folder below the channel.
+        for cache in CHROMIUM_PROFILE_CACHES {
+            for folders in ["*", r"*\*"] {
+                let root = format!(r"%LOCALAPPDATA%\Opera Software\{folders}\{cache}");
+                assert!(p.roots.contains(&root), "{root}");
+            }
+        }
         let unique: HashSet<_> = p.roots.iter().collect();
         assert_eq!(unique.len(), p.roots.len(), "no duplicate roots");
         // Every root ends in a cache folder, never a profile or User Data.

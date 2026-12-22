@@ -31,6 +31,6 @@
    - The tray menu item is now "Scan and clean...", with the confirmation in a framed box on Preview. ✅ (unreleased)
    - **Unlock settings** reopens the window elevated after one UAC confirmation; simpler pages and shorter texts. ✅ (unreleased, verified with the MSI)
    - An open browser keeps its cache, read from the lock file of its profile. ✅ (unreleased, verified with the MSI by a scan with Chrome open, and in daily use: pages display correctly after a clean, also with the browser opened during the startup clean)
-   - To verify on a real machine: Firefox and Opera, whose lock files are covered by tests only.
+   - The same with real Firefox and Opera, whose current versions keep the cache in a profile folder. ✅ (unreleased, verified by scans with each browser open and closed)
    - Recycle bin icon updated by the tray after a clean. ✅ (unreleased, verified with the MSI)
    - `cargo audit` in CI, with the accepted advisories in `.cargo/audit.toml`. ✅
