@@ -298,46 +298,40 @@ pub(crate) fn dacl_sddl(path: &Path) -> String {
     }
 }
 
-/// Replaces the folder's DACL with a protected one (no inheritance from the
-/// parent) and propagates it to existing children.
+/// Replaces the DACL of a file or folder with a protected one (no inheritance
+/// from the parent), and its owner when `sddl` has one (`O:BA`): the owner of
+/// an object may always change its DACL, so a folder a standard user created
+/// before the install would otherwise stay theirs.
+///
+/// Only `path` itself changes. `SetNamedSecurityInfoW` would also rewrite the
+/// inherited permissions of what a folder already holds, and through a hard
+/// link planted there those of a file elsewhere.
 pub fn set_protected_dacl(path: &Path, sddl: &str) -> std::io::Result<()> {
-    use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
     use windows_sys::Win32::Security::{
-        ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
-        OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSID,
+        DACL_SECURITY_INFORMATION, GetSecurityDescriptorOwner, OWNER_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSID, SetFileSecurityW,
     };
     let sd = SecurityDescriptor::from_sddl(sddl)?;
-    let (mut present, mut defaulted) = (0, 0);
-    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut defaulted = 0;
     let mut owner: PSID = std::ptr::null_mut();
     let w = wide(path.as_os_str());
-    // SAFETY: `sd` stays alive while `dacl` and `owner`, which point into it,
-    // are used.
+    // SAFETY: NUL-terminated path; `sd` outlives both calls.
     unsafe {
-        if GetSecurityDescriptorDacl(sd.as_ptr(), &mut present, &mut dacl, &mut defaulted) == 0
-            || GetSecurityDescriptorOwner(sd.as_ptr(), &mut owner, &mut defaulted) == 0
-        {
+        if GetSecurityDescriptorOwner(sd.as_ptr(), &mut owner, &mut defaulted) == 0 {
             return Err(std::io::Error::last_os_error());
         }
-        // An owner in the SDDL (`O:BA`) is set too: the owner of an object
-        // may always change its DACL, so a folder a standard user created
-        // before the install would otherwise stay theirs.
         let owner_info = if owner.is_null() {
             0
         } else {
             OWNER_SECURITY_INFORMATION
         };
-        let rc = SetNamedSecurityInfoW(
+        if SetFileSecurityW(
             w.as_ptr(),
-            SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION | owner_info,
-            owner,
-            std::ptr::null_mut(),
-            dacl,
-            std::ptr::null(),
-        );
-        if rc != 0 {
-            return Err(std::io::Error::from_raw_os_error(rc as i32));
+            sd.as_ptr(),
+        ) == 0
+        {
+            return Err(std::io::Error::last_os_error());
         }
     }
     Ok(())
@@ -565,6 +559,31 @@ mod tests {
 
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_dacl_does_not_reach_the_files_inside() {
+        let dir = std::env::temp_dir().join(format!("onlyclean-dacl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let data = dir.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let target = dir.join("target.txt");
+        std::fs::write(&target, b"x").unwrap();
+        std::fs::hard_link(&target, data.join("link.txt")).unwrap();
+        let before = dacl_sddl(&target);
+
+        set_protected_dacl(&data, "D:PAI(A;OICI;FA;;;WD)").unwrap();
+        let dacl = dacl_sddl(&data);
+        assert!(
+            dacl.starts_with("D:P") && dacl.ends_with("(A;OICI;FA;;;WD)"),
+            "{dacl}"
+        );
+        assert_eq!(dacl_sddl(&target), before);
+        // Files made later do inherit it.
+        let new = data.join("new.txt");
+        std::fs::write(&new, b"x").unwrap();
+        assert!(dacl_sddl(&new).contains("FA;;;WD)"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

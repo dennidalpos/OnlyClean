@@ -841,7 +841,10 @@ impl App {
 /// re-permission other files. So the data folder, logs\ and backups\ must be
 /// plain folders (a link there stops the start), they are given to
 /// Administrators with their DACLs, and a link or hard link among their
-/// files is removed (only the link: its target is left alone).
+/// files is removed (only the link: its target is left alone, permissions
+/// included). The folders are closed to users first, so no new link can come
+/// in; then the files that were already there get their own permissions, as
+/// those of a folder reach only the files made later.
 fn harden_folders(paths: &Paths) -> std::io::Result<()> {
     let logs = paths.log.parent().expect("log has a parent");
     // Parent first: logs\ is created only inside a folder already checked.
@@ -853,20 +856,34 @@ fn harden_folders(paths: &Paths) -> std::io::Result<()> {
         win::require_plain_dir(dir)?;
         win::set_protected_dacl(dir, sddl)?;
     }
-    let mut folders = vec![paths.dir.as_path(), logs];
+    let mut folders = vec![
+        (paths.dir.as_path(), PRIVATE_FILE_SDDL),
+        (logs, PRIVATE_FILE_SDDL),
+    ];
     match std::fs::symlink_metadata(&paths.backups) {
         Ok(_) => {
             win::require_plain_dir(&paths.backups)?;
             win::set_protected_dacl(&paths.backups, DATA_DIR_SDDL)?;
-            folders.push(&paths.backups);
+            // No owner here: a restore trusts a backup by its owner.
+            folders.push((&paths.backups, CONFIG_FILE_SDDL));
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
-    for folder in folders {
+    for (folder, file_sddl) in folders {
         for entry in std::fs::read_dir(folder)? {
             let path = entry?.path();
             if !win::is_link(&path)? {
+                // config.toml keeps its owner: see `App::new`.
+                if path != paths.config
+                    && path.is_file()
+                    && let Err(error) = win::set_protected_dacl(&path, file_sddl)
+                {
+                    log::warn(&format!(
+                        "{}: cannot reset its permissions: {error}",
+                        path.display()
+                    ));
+                }
                 continue;
             }
             log::error(&format!(
@@ -1185,6 +1202,49 @@ mod tests {
             assert_eq!(owner, "S-1-5-32-544", "{}", file.display());
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Elevated only, like the test above.
+    #[test]
+    fn a_planted_hard_link_goes_and_its_target_stays_as_it_was() {
+        if !onlyclean_engine::fsx::is_elevated() {
+            assert!(std::env::var_os("CI").is_none(), "CI runs elevated");
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("onlyclean-planted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let paths = Paths::new(base.join("data"));
+        std::fs::create_dir_all(paths.dir.join("logs")).unwrap();
+        std::fs::create_dir_all(&paths.backups).unwrap();
+        let target = base.join("target.txt");
+        std::fs::write(&target, b"untouched").unwrap();
+        let links = [
+            paths.dir.join("link.txt"),
+            paths.dir.join("logs").join("link.txt"),
+            paths.backups.join("link.txt"),
+        ];
+        for link in &links {
+            std::fs::hard_link(&target, link).unwrap();
+        }
+        let backup = paths.backups.join("registro-hklm-1.reg");
+        std::fs::write(&backup, b"x").unwrap();
+        win::set_protected_dacl(&backup, "D:PAI(A;;FA;;;WD)").unwrap();
+        let before = (win::dacl_sddl(&target), win::owner_sid(&target).unwrap());
+
+        let (tx, _rx) = std::sync::mpsc::channel();
+        App::new(paths, true, tx).unwrap();
+        for link in &links {
+            assert!(!link.exists(), "{}", link.display());
+        }
+        assert_eq!(std::fs::read(&target).unwrap(), b"untouched");
+        let after = (win::dacl_sddl(&target), win::owner_sid(&target).unwrap());
+        assert_eq!(after, before);
+        let dacl = win::dacl_sddl(&backup);
+        assert!(
+            !dacl.contains(";WD)") && dacl.contains("FR;;;BU)"),
+            "{dacl}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
