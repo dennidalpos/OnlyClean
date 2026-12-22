@@ -431,6 +431,35 @@ pub fn toast(title: &str, text: &str) {
     let _ = Toast::new(app_id).title(title).text1(text).show();
 }
 
+// ---------------------------------------------------------------- recycle bin
+
+/// Makes the desktop's recycle bin icon match its content. The service
+/// empties the bin file by file from its own session, so Explorer is not told
+/// and would show it full until the user opens it.
+pub fn refresh_recycle_bin_icon() {
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
+    };
+    #[link(name = "shell32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        /// Not in windows-sys.
+        fn SHUpdateRecycleBinIcon();
+    }
+    // On its own thread: it reads the bin of every drive, and one that is
+    // asleep would hold the window.
+    std::thread::spawn(|| {
+        // SAFETY: COM is released only if this thread initialised it; the
+        // shell call takes no arguments.
+        unsafe {
+            let com = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+            SHUpdateRecycleBinIcon();
+            if com >= 0 {
+                CoUninitialize();
+            }
+        }
+    });
+}
+
 // ---------------------------------------------------------------- time
 
 /// Unix seconds as local date and time, e.g. "11/12/2026 08:15".

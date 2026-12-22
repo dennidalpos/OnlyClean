@@ -873,6 +873,10 @@ impl App {
         // Notify runs that finished since the last look (not at startup).
         // The elevated window leaves it to the tray, which runs too.
         let started = s.last_run.as_ref().map(|r| r.started);
+        // At startup too: the startup clean may have ended before the tray.
+        if !self.admin_window && started.is_some() && started != self.last_seen_run {
+            win::refresh_recycle_bin_icon();
+        }
         if !self.first_status
             && !self.admin_window
             && started.is_some()

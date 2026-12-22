@@ -18,6 +18,8 @@ Starting the tray again, for example from the Start menu, opens the window of th
 
 When a clean ends while the tray is running, including automatic ones, a Windows notification shows the space freed, the number of files and the files skipped because they were in use. A clean that ended before the tray started, such as the startup clean before you sign in, shows only in the tooltip, on the **Overview** and in **History**.
 
+After each clean, and when it starts, the tray also updates the recycle bin icon on the desktop, because the service empties the bin without Explorer knowing. If the tray is not running, the icon may stay full until the bin is opened.
+
 ## Window
 
 ![Levels and categories](images/categories.png)
