@@ -48,4 +48,10 @@
      - The tray confirmation turns off when the settings change after a scan (verified in the tray window).
      - Logs always in English, no refused paths in the Event Log (verified with the console service).
    - Upgrade from 0.2.8 to 0.2.9 with the MSI: service, tray, configuration and a scan. ✅ (verified on a real machine)
-   - To verify on a real machine: a clean by the installed 0.2.9, at startup or on request, and its log.
+   - A clean on request by the installed service, and its Event Log entry. ✅ (0.3.0, verified on a real machine)
+   - To verify on a real machine: a clean at startup by the installed version, and `service.log`.
+10. **More applications:** caches and logs of programs other than browsers, chosen from what general cleaners offer. ✅ (0.3.0)
+   - Store apps built on WebView2 (WhatsApp, Teams), Thunderbird, npm, Explorer icons, OneDrive and Google Drive logs, NVIDIA installer downloads, `MEMORY.DMP`. ✅ (verified with tests and previews)
+   - Registry: entries of the user's PATH whose folder is gone. ✅ (verified with tests and a scan)
+   - Upgrade from 0.2.9 to 0.3.0 with the MSI, then a clean of the icon cache and of a closed Store app, whose data stayed. ✅ (verified on a real machine)
+   - To verify on a real machine: WhatsApp and Thunderbird closed, npm, and the user's PATH with its restore; Teams and the NVIDIA folders on a PC that has them.
