@@ -17,15 +17,19 @@ pub enum RegCategory {
     FileAssoc,
     /// Lists of recently used files and commands (privacy, not breakage).
     Mru,
+    /// Entries of the user's PATH whose folder is gone. The entry's `value`
+    /// is the PATH entry as written, not the name of a value.
+    UserPath,
 }
 
 impl RegCategory {
-    pub const ALL: [RegCategory; 5] = [
+    pub const ALL: [RegCategory; 6] = [
         RegCategory::Uninstall,
         RegCategory::AppPaths,
         RegCategory::SharedDlls,
         RegCategory::FileAssoc,
         RegCategory::Mru,
+        RegCategory::UserPath,
     ];
 
     /// Name shown to the user, in the current language.
@@ -37,6 +41,7 @@ impl RegCategory {
             RegCategory::SharedDlls => "SharedDLLs",
             RegCategory::FileAssoc => pick("Associazioni di file", "File associations"),
             RegCategory::Mru => pick("Cronologia recenti (MRU)", "Recent items history (MRU)"),
+            RegCategory::UserPath => pick("PATH dell'utente", "User PATH"),
         }
     }
 
@@ -47,6 +52,7 @@ impl RegCategory {
             RegCategory::SharedDlls => "shared_dlls",
             RegCategory::FileAssoc => "file_assoc",
             RegCategory::Mru => "mru",
+            RegCategory::UserPath => "user_path",
         }
     }
 

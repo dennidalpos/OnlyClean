@@ -9,6 +9,7 @@
 //! through the service.
 
 pub mod regfile;
+mod user_path;
 
 use onlyclean_core::{Hive, RegBackup, RegCategory, RegCleanResult, RegEntry};
 use onlyclean_i18n::{plural, t};
@@ -16,6 +17,7 @@ use regfile::{Section, Value};
 use std::collections::HashSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use user_path::{ENVIRONMENT, UserPath};
 use winreg::RegKey;
 use winreg::enums::{
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_READ, KEY_SET_VALUE, RegType,
@@ -101,7 +103,7 @@ fn below<'a>(path: &'a str, parent: &str) -> Option<&'a str> {
 #[cfg(test)]
 const TEST_PREFIX: &str = r"Software\OnlyClean-test-";
 
-/// The allow list: the only keys and values a clean may remove.
+/// The allow list: the only keys, values and PATH entries a clean may remove.
 pub fn allowed(e: &RegEntry) -> bool {
     #[cfg(test)]
     if e.hive == Hive::Hkcu && e.key.starts_with(TEST_PREFIX) {
@@ -132,6 +134,9 @@ pub fn allowed(e: &RegEntry) -> bool {
         (RegCategory::Mru, Hive::Hkcu, None) => MRU_LISTS
             .iter()
             .any(|(p, _, _)| eq(key, &format!(r"{EXPLORER}\{p}"))),
+        (RegCategory::UserPath, Hive::Hkcu, Some(segment)) => {
+            eq(key, ENVIRONMENT) && !segment.trim().is_empty() && !segment.contains(';')
+        }
         _ => false,
     }
 }
@@ -155,6 +160,7 @@ fn restorable(hive: Hive, path: &str) -> bool {
         .any(|b| under(b)),
         Hive::Hkcu => {
             under(UNINSTALL)
+                || eq(path, ENVIRONMENT)
                 || under(CLASSES)
                     && !CLASSES_SKIP
                         .iter()
@@ -509,6 +515,7 @@ pub fn scan(hive: Hive) -> Vec<RegEntry> {
             scan_uninstall(Hive::Hkcu, UNINSTALL, &mut out);
             scan_file_assoc(CLASSES, &mut out);
             scan_mru(EXPLORER, &mut out);
+            user_path::scan(ENVIRONMENT, &mut out);
         }
     }
     out.retain(allowed);
@@ -599,9 +606,19 @@ fn now_unix() -> u64 {
 }
 
 /// Writes the backup of `entries` into `dir` and returns its file name.
-fn write_backup(hive: Hive, entries: &[RegEntry], dir: &Path) -> io::Result<String> {
-    let mut sections = Vec::new();
-    for e in entries {
+/// `path` is the user's PATH, when some of them are entries of it: the whole
+/// value is saved, once.
+fn write_backup(
+    hive: Hive,
+    entries: &[RegEntry],
+    path: Option<&(String, UserPath)>,
+    dir: &Path,
+) -> io::Result<String> {
+    let mut sections: Vec<Section> = path.iter().map(|(key, p)| p.section(key)).collect();
+    for e in entries
+        .iter()
+        .filter(|e| e.category != RegCategory::UserPath)
+    {
         export_entry(e, &mut sections)?;
     }
     std::fs::create_dir_all(dir)?;
@@ -730,7 +747,28 @@ fn clean_entries(hive: Hive, entries: &[RegEntry], dir: &Path) -> io::Result<Reg
         return Ok(result);
     }
     let owned: Vec<RegEntry> = entries.iter().map(|e| (*e).clone()).collect();
-    result.backup = Some(write_backup(hive, &owned, dir)?);
+    let (in_path, entries): (Vec<&RegEntry>, Vec<&RegEntry>) = entries
+        .into_iter()
+        .partition(|e| e.category == RegCategory::UserPath);
+    let path = match in_path.first() {
+        Some(e) => {
+            let path = UserPath::read(&e.key)?.ok_or(io::ErrorKind::NotFound)?;
+            Some((e.key.clone(), path))
+        }
+        None => None,
+    };
+    result.backup = Some(write_backup(hive, &owned, path.as_ref(), dir)?);
+    if let Some((key, path)) = &path {
+        // All in one go: the value is written once.
+        let gone: Vec<&str> = in_path.iter().filter_map(|e| e.value.as_deref()).collect();
+        let outcome = user_path::remove(key, path, &gone);
+        for e in in_path {
+            match &outcome {
+                Ok(()) => result.removed.push(e.id()),
+                Err(err) => result.failed.push((e.id(), err.to_string())),
+            }
+        }
+    }
     for e in entries {
         match remove(e) {
             Ok(()) => result.removed.push(e.id()),
@@ -779,9 +817,18 @@ fn select(entries: Vec<RegEntry>, ids: &[String], categories: &[RegCategory]) ->
 
 // ------------------------------------------------------------------ restore
 
+/// Outcome of [`restore`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Restored {
+    /// Values written.
+    pub values: usize,
+    /// What the user should know, in the current language.
+    pub notes: Vec<String>,
+}
+
 /// Restores a backup of `hive` written by [`clean`]: recreates its keys and
-/// values. Returns how many values were written.
-pub fn restore(path: &Path, hive: Hive) -> io::Result<usize> {
+/// values.
+pub fn restore(path: &Path, hive: Hive) -> io::Result<Restored> {
     let invalid = |m: String| io::Error::new(io::ErrorKind::InvalidData, m);
     let text = regfile::decode(&std::fs::read(path)?).map_err(invalid)?;
     let sections = regfile::parse(&text).map_err(invalid)?;
@@ -795,8 +842,22 @@ pub fn restore(path: &Path, hive: Hive) -> io::Result<usize> {
             )));
         }
     }
-    let mut written = 0;
+    let mut restored = Restored::default();
     for s in &sections {
+        if user_path::is_environment(&s.path) {
+            for v in &s.values {
+                let added = user_path::restore(&s.path, v)?;
+                restored.values += 1;
+                if !added.is_empty() {
+                    restored.notes.push(t!(
+                        "Il PATH era cambiato dopo il backup: le voci aggiunte restano, in fondo: {}",
+                        "PATH had changed since the backup: the entries added stay, at the end: {}",
+                        added.join("; ")
+                    ));
+                }
+            }
+            continue;
+        }
         let (key, _) = root(s.hive).create_subkey(&s.path)?;
         for v in &s.values {
             key.set_raw_value(
@@ -806,10 +867,10 @@ pub fn restore(path: &Path, hive: Hive) -> io::Result<usize> {
                     vtype: reg_type(v.vtype),
                 },
             )?;
-            written += 1;
+            restored.values += 1;
         }
     }
-    Ok(written)
+    Ok(restored)
 }
 
 /// Folder of the HKCU backups: `%LOCALAPPDATA%\OnlyClean\backups`.
@@ -822,7 +883,7 @@ pub fn user_backup_dir() -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use winreg::enums::KEY_ALL_ACCESS;
 
@@ -893,16 +954,16 @@ mod tests {
     }
 
     /// A private tree under HKCU, removed at the end.
-    struct TestKey(String);
+    pub(crate) struct TestKey(pub String);
 
     impl TestKey {
-        fn new(tag: &str) -> TestKey {
+        pub fn new(tag: &str) -> TestKey {
             let path = format!("{TEST_PREFIX}{tag}-{}", std::process::id());
             let _ = root(Hive::Hkcu).delete_subkey_all(&path);
             root(Hive::Hkcu).create_subkey(&path).unwrap();
             TestKey(path)
         }
-        fn key(&self, sub: &str) -> RegKey {
+        pub fn key(&self, sub: &str) -> RegKey {
             root(Hive::Hkcu)
                 .create_subkey(format!(r"{}\{sub}", self.0))
                 .unwrap()
@@ -1063,7 +1124,7 @@ mod tests {
         assert_eq!(Some(&backups[0].name), result.backup.as_ref());
 
         let written = restore(&dir.path().join(&backups[0].name), Hive::Hkcu).unwrap();
-        assert_eq!(written, 8);
+        assert_eq!(written.values, 8);
         assert_eq!(dump(&tree), before, "keys back identical");
         assert_eq!(dump(&format!(r"{}\Shared", t.0)), before_shared);
     }

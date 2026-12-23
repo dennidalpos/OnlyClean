@@ -11,7 +11,10 @@ workspace = true
 [dependencies]
 onlyclean-core = { version = "0.2.9", path = "../core" }
 onlyclean-i18n = { version = "0.2.9", path = "../i18n" }
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Storage_FileSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
 winreg = "0.56.0"
 
 [dev-dependencies]

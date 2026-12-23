@@ -15,6 +15,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - New category **OneDrive and Google Drive logs**, from the Standard level: log files older than 30 days of the two programs. Synced files are never touched.
 - **Edge, Chrome and similar caches** now also removes the temporary usage statistics in `User Data\BrowserMetrics`, with the browser closed.
 - New category **NVIDIA installer downloads**, at the Deep level: driver packages downloaded by GeForce Experience or NVIDIA App, or extracted by the installer, more than 30 days ago. The installed driver is not touched.
+- Registry: new category **User PATH**, which proposes the entries of your PATH whose folder no longer exists. As for the rest of the registry it works only on request, with a preview and a backup. The machine's PATH is never touched.
 
 ## 0.2.9 (2026-12-23)
 

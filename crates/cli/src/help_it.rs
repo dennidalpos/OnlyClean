@@ -104,7 +104,9 @@ fn arg_help(id: &str) -> Option<&'static str> {
         "all_users" => "Tutti i profili utente e le categorie di sistema (amministratore)",
         "pick" => "Numeri mostrati da `registry scan`, separati da virgola",
         "id" => "Id delle voci (come in `registry scan --json`)",
-        "category" => "Categorie intere: uninstall, app_paths, shared_dlls, file_assoc, mru",
+        "category" => {
+            "Categorie intere: uninstall, app_paths, shared_dlls, file_assoc, mru, user_path"
+        }
         "all" => "Tutto ciò che propone l'analisi",
         _ => return None,
     })

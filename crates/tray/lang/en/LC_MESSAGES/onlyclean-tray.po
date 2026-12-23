@@ -401,8 +401,8 @@ msgstr "When off, cleans skip them."
 msgid "Torna al livello"
 msgstr "Back to the level"
 
-msgid "Trova voci di programmi disinstallati, collegamenti a programmi che non esistono più e la cronologia dei file recenti. Prima di rimuovere salva un backup che puoi ripristinare da qui."
-msgstr "Finds entries of uninstalled programs, links to programs that no longer exist and the history of recent files. Before removing, it saves a backup you can restore from here."
+msgid "Trova voci di programmi disinstallati, collegamenti a programmi che non esistono più, cartelle inesistenti nel PATH dell'utente e la cronologia dei file recenti. Prima di rimuovere salva un backup che puoi ripristinare da qui."
+msgstr "Finds entries of uninstalled programs, links to programs that no longer exist, missing folders in the user's PATH and the history of recent files. Before removing, it saves a backup you can restore from here."
 
 msgid "Tutte le pulizie passano dal servizio: controlla che sia installato e avviato."
 msgstr "Every clean goes through the service: check that it is installed and running."

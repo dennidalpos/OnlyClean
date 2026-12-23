@@ -711,7 +711,8 @@ impl App {
                     };
                 }
                 match onlyclean_registry::restore(&path, Hive::Hklm) {
-                    Ok(values) => {
+                    // The notes are about the user's PATH, never in HKLM.
+                    Ok(onlyclean_registry::Restored { values, .. }) => {
                         log::event(&format!(
                             "HKLM registry restored from {name} ({})",
                             caller.name

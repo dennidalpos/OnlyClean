@@ -1574,14 +1574,19 @@ impl App {
                     move || {
                         let path = onlyclean_registry::user_backup_dir().join(&backup.name);
                         onlyclean_registry::restore(&path, Hive::Hkcu)
-                            .map(|n| {
+                            .map(|restored| {
+                                let n = restored.values;
                                 let noun = plural(n, "value", "values");
                                 let valori = plural(n, "valore", "valori");
-                                t!(
+                                let done = t!(
                                     "Ripristinato {}: {n} {valori}.",
                                     "Restored {}: {n} {noun}.",
                                     backup.name
-                                )
+                                );
+                                std::iter::once(done)
+                                    .chain(restored.notes)
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
                             })
                             .map_err(|e| t!("Ripristino non riuscito: {e}", "Restore failed: {e}"))
                     },

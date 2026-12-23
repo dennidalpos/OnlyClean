@@ -124,7 +124,7 @@ enum RegistryAction {
         /// Entry ids (as in `registry scan --json`).
         #[arg(long)]
         id: Vec<String>,
-        /// Whole categories: uninstall, app_paths, shared_dlls, file_assoc, mru.
+        /// Whole categories: uninstall, app_paths, shared_dlls, file_assoc, mru, user_path.
         #[arg(long, value_delimiter = ',')]
         category: Vec<String>,
         /// Everything the scan proposes.
@@ -783,8 +783,9 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
         RegistryAction::Restore { name } => {
             if name.starts_with("registro-hkcu-") && !name.contains(['\\', '/']) {
                 let path = onlyclean_registry::user_backup_dir().join(&name);
-                let values = onlyclean_registry::restore(&path, Hive::Hkcu)
+                let restored = onlyclean_registry::restore(&path, Hive::Hkcu)
                     .with_context(|| path.display().to_string())?;
+                let values = restored.values;
                 let noun = plural(values, "value", "values");
                 let valori = plural(values, "valore", "valori");
                 println!(
@@ -794,6 +795,9 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
                         "Restored {name}: {values} {noun}."
                     )
                 );
+                for note in restored.notes {
+                    println!("{note}");
+                }
             } else if name.starts_with("registro-hklm-") {
                 match call(&Request::RegistryRestore { name: name.clone() })? {
                     Response::RegistryRestored { values } => {
