@@ -36,7 +36,7 @@ OnlyClean cleans them for you, in the background, without asking anyone to remem
 - Runs as a Windows service: nobody has to be signed in, nothing to keep open.
 - Notifications tell you how much was freed; the history keeps the last 500 cleans.
 
-### Three levels, 20 categories
+### Three levels, 21 categories
 
 - **Light**, **Standard** and **Deep**, each a superset of the one before.
 - Every category can be switched on or off on its own, with a description of what it touches.
@@ -70,7 +70,7 @@ OnlyClean cleans them for you, in the background, without asking anyone to remem
 | Level | Categories |
 |---|---|
 | **Light** | User temp, Windows temp, Explorer thumbnails |
-| **Standard** | + Windows Internet cache, Edge/Chrome/Brave/Vivaldi/Opera caches, Firefox and Thunderbird caches, GPU shader caches (DirectX, NVIDIA, AMD, Intel), Microsoft Store app caches, Remote Desktop cache, error reports, Delivery Optimization, system logs older than 30 days |
+| **Standard** | + Explorer icon cache, Windows Internet cache, Edge/Chrome/Brave/Vivaldi/Opera caches, Firefox and Thunderbird caches, GPU shader caches (DirectX, NVIDIA, AMD, Intel), Microsoft Store app caches, Remote Desktop cache, error reports, Delivery Optimization, system logs older than 30 days |
 | **Deep** | + crash dumps, Windows Update downloads older than 10 days, Recycle Bin |
 | **By hand only** | npm cache, Prefetch |
 

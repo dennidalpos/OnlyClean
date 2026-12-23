@@ -11,6 +11,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - New category **npm cache**, off at every level: it empties the package cache of npm (Node.js), often more than 1 GB on a developer's PC. npm downloads the packages again when it needs them.
 - New category **Thunderbird cache**, from the Standard level: it is skipped while Thunderbird is open, like a browser's, and never touches mail.
 - **Crash dumps (system)**, at the Deep level, now also removes `C:\Windows\MEMORY.DMP`, the full dump of the last blue screen, which can take several GB. The Windows folder itself stays protected.
+- New category **Icon cache**, from the Standard level: File Explorer's `iconcache_*.db` files, rebuilt by Windows. Those in use are skipped.
 
 ## 0.2.9 (2026-12-23)
 

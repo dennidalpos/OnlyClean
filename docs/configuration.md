@@ -15,7 +15,7 @@ Each level includes the categories of the levels below it.
 | Level | Adds |
 |---|---|
 | `light` | User temp, Windows temp, SYSTEM temp (`SystemTemp`) and service temp (older than 24 h), thumbnails |
-| `standard` (default) | Internet cache, browser caches (Edge, Chrome, Brave, Vivaldi, Opera, Firefox), Thunderbird cache, DirectX and video driver shader caches, Microsoft Store app caches (older than 24 h), Remote Desktop cache, error reports, Delivery Optimization, system logs older than 30 days |
+| `standard` (default) | Icon cache, Internet cache, browser caches (Edge, Chrome, Brave, Vivaldi, Opera, Firefox), Thunderbird cache, DirectX and video driver shader caches, Microsoft Store app caches (older than 24 h), Remote Desktop cache, error reports, Delivery Optimization, system logs older than 30 days |
 | `deep` | Windows Update downloads older than 10 days, crash dumps, recycle bin |
 
 `npm_cache` and `prefetch` are never enabled by a level, only by hand. Any category can be forced on or off in `[providers]`.
@@ -29,6 +29,7 @@ Each level includes the categories of the levels below it.
 | `user_temp` | User temp (Temp utente) | per user | light | `%LOCALAPPDATA%\Temp` | older than 24 h |
 | `windows_temp` | Windows temp (Temp di Windows) | system | light | `%WINDIR%\Temp`, `%WINDIR%\SystemTemp`, `ServiceProfiles\LocalService` and `NetworkService` `\AppData\Local\Temp` | older than 24 h |
 | `thumbnails` | Thumbnails (Miniature) | per user | light | `%LOCALAPPDATA%\Microsoft\Windows\Explorer` | `thumbcache_*.db` only |
+| `icon_cache` | Icon cache (Cache delle icone) | per user | standard | `%LOCALAPPDATA%\Microsoft\Windows\Explorer` | `iconcache_*.db` only. While the user is signed in Explorer holds most of them open, and they are skipped: the clean at startup gets them. |
 | `inet_cache` | Windows Internet cache (Cache Internet di Windows) | per user | standard | `%LOCALAPPDATA%\Microsoft\Windows\INetCache` | older than 24 h |
 | `browser_chromium` | Edge, Chrome and similar caches (Cache Edge, Chrome e simili) | per user | standard | `Cache`, `Code Cache`, `GPUCache` and Dawn caches of every profile, plus `GrShaderCache` and `ShaderCache`, for Edge and Chrome (stable, Beta, Dev, Canary), Brave and Vivaldi. For Opera only those below `%LOCALAPPDATA%`, in current versions `Cache`: the others are in its `%APPDATA%` profile and are left alone | everything; skipped while that browser is open |
 | `browser_firefox` | Firefox cache (Cache Firefox) | per user | standard | `cache2` and `startupCache` of every profile | everything; skipped while Firefox is open |

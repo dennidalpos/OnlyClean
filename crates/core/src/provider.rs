@@ -171,6 +171,17 @@ pub static CATEGORY_TEXTS: &[CategoryText] = &[
         ),
     },
     CategoryText {
+        id: "icon_cache",
+        it: (
+            "Cache delle icone",
+            "Cache delle icone di Esplora file (ricreata automaticamente). I file che Esplora file sta usando restano.",
+        ),
+        en: (
+            "Icon cache",
+            "File Explorer icon cache (rebuilt automatically). Files that File Explorer is using stay.",
+        ),
+    },
+    CategoryText {
         id: "inet_cache",
         it: (
             "Cache Internet di Windows",
@@ -528,6 +539,13 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
             ..B::folders("thumbnails", PerUser)
         },
         B {
+            roots: &[r"%LOCALAPPDATA%\Microsoft\Windows\Explorer"],
+            include: &["iconcache_*.db"],
+            recursive: false,
+            remove_empty_dirs: false,
+            ..B::folders("icon_cache", PerUser)
+        },
+        B {
             roots: &[r"%LOCALAPPDATA%\Microsoft\Windows\INetCache"],
             min_age_hours: DAY,
             ..B::folders("inet_cache", PerUser)
@@ -745,6 +763,18 @@ mod tests {
             }
         }
         assert!(builtin_files("custom:crash_dumps_system").is_empty());
+    }
+
+    /// Same folder, separate files and levels.
+    #[test]
+    fn icons_and_thumbnails_share_a_folder_but_no_file() {
+        let (icons, thumbs) = (provider("icon_cache"), provider("thumbnails"));
+        assert_eq!(icons.roots, thumbs.roots);
+        assert_eq!(icons.filter.include, ["iconcache_*.db"]);
+        assert_eq!(thumbs.filter.include, ["thumbcache_*.db"]);
+        assert!(!icons.filter.recursive);
+        assert_eq!(icons.min_level, Some(Level::Standard));
+        assert_eq!(thumbs.min_level, Some(Level::Light));
     }
 
     #[test]
