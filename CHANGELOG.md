@@ -14,6 +14,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - New category **Icon cache**, from the Standard level: File Explorer's `iconcache_*.db` files, rebuilt by Windows. Those in use are skipped.
 - New category **OneDrive and Google Drive logs**, from the Standard level: log files older than 30 days of the two programs. Synced files are never touched.
 - **Edge, Chrome and similar caches** now also removes the temporary usage statistics in `User Data\BrowserMetrics`, with the browser closed.
+- New category **NVIDIA installer downloads**, at the Deep level: driver packages downloaded by GeForce Experience or NVIDIA App, or extracted by the installer, more than 30 days ago. The installed driver is not touched.
 
 ## 0.2.9 (2026-12-23)
 

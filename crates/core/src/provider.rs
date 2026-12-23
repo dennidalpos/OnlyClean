@@ -347,6 +347,17 @@ pub static CATEGORY_TEXTS: &[CategoryText] = &[
         ),
     },
     CategoryText {
+        id: "nvidia_installers",
+        it: (
+            "Installer NVIDIA scaricati",
+            "Driver NVIDIA scaricati o estratti da più di 30 giorni. Il driver installato e i file per ripararlo o disinstallarlo non vengono toccati.",
+        ),
+        en: (
+            "NVIDIA installer downloads",
+            "NVIDIA drivers downloaded or extracted more than 30 days ago. The installed driver and the files to repair or uninstall it are not touched.",
+        ),
+    },
+    CategoryText {
         id: "recycle_bin",
         it: ("Cestino", "Svuota il cestino su tutti i dischi fissi."),
         en: (
@@ -679,6 +690,19 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
             min_level: Some(Level::Deep),
             ..B::folders("wu_download", System)
         },
+        // GeForce Experience, NVIDIA App and the installer's own extraction
+        // folder. Never `Installer2` in Program Files: repairing and removing
+        // the driver need it (and the guard refuses it).
+        B {
+            roots: &[
+                r"%PROGRAMDATA%\NVIDIA Corporation\Downloader\*",
+                r"%PROGRAMDATA%\NVIDIA Corporation\NVIDIA App\UpdateFramework\ota-artifacts",
+                r"%SYSTEMDRIVE%\NVIDIA\DisplayDriver",
+            ],
+            min_age_hours: 30 * DAY,
+            min_level: Some(Level::Deep),
+            ..B::folders("nvidia_installers", System)
+        },
         B {
             kind: Kind::RecycleBin,
             remove_empty_dirs: false,
@@ -823,6 +847,17 @@ mod tests {
                 .iter()
                 .all(|r| r.to_ascii_lowercase().ends_with(r"\logs"))
         );
+    }
+
+    #[test]
+    fn nvidia_installers_never_reach_the_installed_driver() {
+        let p = provider("nvidia_installers");
+        assert_eq!(p.min_level, Some(Level::Deep));
+        assert_eq!(p.filter.min_age_hours, 30 * 24);
+        for root in &p.roots {
+            assert!(!root.to_ascii_lowercase().contains("program files"));
+            assert!(!root.to_ascii_lowercase().contains("installer2"));
+        }
     }
 
     #[test]

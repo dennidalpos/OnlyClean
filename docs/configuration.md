@@ -16,7 +16,7 @@ Each level includes the categories of the levels below it.
 |---|---|
 | `light` | User temp, Windows temp, SYSTEM temp (`SystemTemp`) and service temp (older than 24 h), thumbnails |
 | `standard` (default) | Icon cache, Internet cache, browser caches (Edge, Chrome, Brave, Vivaldi, Opera, Firefox), Thunderbird cache, DirectX and video driver shader caches, Microsoft Store app caches (older than 24 h), Remote Desktop cache, error reports, Delivery Optimization, system logs and OneDrive/Google Drive logs older than 30 days |
-| `deep` | Windows Update downloads older than 10 days, crash dumps, recycle bin |
+| `deep` | Windows Update downloads older than 10 days, NVIDIA installer downloads older than 30 days, crash dumps, recycle bin |
 
 `npm_cache` and `prefetch` are never enabled by a level, only by hand. Any category can be forced on or off in `[providers]`.
 
@@ -45,6 +45,7 @@ Each level includes the categories of the levels below it.
 | `crash_dumps_user` | Crash dumps (user) (Dump arresti (utente)) | per user | deep | `%LOCALAPPDATA%\CrashDumps` | `*.dmp` |
 | `crash_dumps_system` | Crash dumps (system) (Dump arresti (sistema)) | system | deep | `%WINDIR%\Minidump`, `%WINDIR%\LiveKernelReports` and the file `%WINDIR%\MEMORY.DMP`, the full dump of the last blue screen; one that Windows is set to write elsewhere is not found | `*.dmp` |
 | `wu_download` | Windows Update downloads (Download di Windows Update) | system | deep | `%WINDIR%\SoftwareDistribution\Download` | older than 10 days; skipped while the Windows Update service is running |
+| `nvidia_installers` | NVIDIA installer downloads (Installer NVIDIA scaricati) | system | deep | the subfolders of `%PROGRAMDATA%\NVIDIA Corporation\Downloader`, `%PROGRAMDATA%\NVIDIA Corporation\NVIDIA App\UpdateFramework\ota-artifacts`, `%SYSTEMDRIVE%\NVIDIA\DisplayDriver`; never `Installer2` in Program Files, needed to repair or uninstall the driver | older than 30 days |
 | `recycle_bin` | Recycle bin (Cestino) | per user | deep | the recycle bin on every fixed drive | everything |
 | `npm_cache` | npm cache (Cache npm) | per user | by hand only | `%LOCALAPPDATA%\npm-cache\_cacache`, npm's default folder; a cache moved with `npm config set cache` is not found | everything. npm downloads the packages again when it needs them. |
 | `prefetch` | Prefetch | system | by hand only | `%WINDIR%\Prefetch` | `*.pf`. Not recommended: the first start of each application gets slower. |
