@@ -15,6 +15,7 @@ On request only, never automatic. Every change is previewed first and backed up 
 ## Protections
 
 - A file counts as missing only when Windows answers that it does not exist (not on "access denied"), on a local fixed disk, outside `%windir%` and `WindowsApps`. Removable and network drives never count.
+- A command without quotes counts as broken only when none of the programs Windows would try for it exists, and only when it names an `.exe`, `.com`, `.bat` or `.cmd` file. When in doubt it is not proposed.
 - Only an allow-list of keys is touched: never `HKLM\SYSTEM`, services, drivers or COM registrations.
 - Before removing an entry, a fresh scan must propose it again. Then the `.reg` backup is written; if that fails, nothing changes.
 - **HKCU** is changed by the user's own process, with backups in `%LOCALAPPDATA%\OnlyClean\backups`.

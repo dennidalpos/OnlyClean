@@ -197,23 +197,104 @@ fn expand(s: &str) -> String {
     out
 }
 
-/// The executable of a command line: `"C:\a b\x.exe" /S` or
-/// `C:\a b\x.exe /S`. Only absolute local paths (`X:\...`) count.
-pub fn command_exe(command: &str) -> Option<PathBuf> {
-    let command = expand(command.trim());
-    let path = if let Some(rest) = command.strip_prefix('"') {
-        rest.split('"').next()?.to_string()
-    } else {
-        let lower = command.to_ascii_lowercase();
-        match lower.find(".exe") {
-            Some(i) => command[..i + 4].to_string(),
-            None => command.split(' ').next()?.to_string(),
-        }
-    };
-    let path = path.trim().trim_end_matches(',').to_string();
+/// Extensions of a program: where one of them ends, its path may end.
+const PROGRAM_EXTENSIONS: [&str; 4] = [".exe", ".com", ".bat", ".cmd"];
+
+/// `path` when it is absolute and local (`X:\...`).
+fn local_path(path: &str) -> Option<PathBuf> {
+    let path = path.trim().trim_end_matches(',');
     let b = path.as_bytes();
     (b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\')
         .then(|| PathBuf::from(path))
+}
+
+/// Every path an unquoted command may run, shortest first: Windows tries
+/// each part that ends at a space. The flag marks those that end with a
+/// program's extension.
+fn unquoted_paths(command: &str) -> Vec<(&str, bool)> {
+    // ASCII lower case keeps the byte positions.
+    let lower = command.to_ascii_lowercase();
+    let mut ends: Vec<usize> = command.match_indices(' ').map(|(i, _)| i).collect();
+    ends.push(command.len());
+    for ext in PROGRAM_EXTENSIONS {
+        ends.extend(
+            lower
+                .match_indices(ext)
+                .map(|(i, _)| i + ext.len())
+                // Not in the middle of a name, as in `a.common\b.exe`.
+                .filter(|end| {
+                    !lower[*end..].starts_with(|c: char| c.is_alphanumeric() || c == '.')
+                }),
+        );
+    }
+    ends.sort_unstable();
+    ends.dedup();
+    ends.into_iter()
+        .map(|end| {
+            let program = PROGRAM_EXTENSIONS
+                .iter()
+                .any(|ext| lower[..end].ends_with(ext));
+            (&command[..end], program)
+        })
+        .collect()
+}
+
+/// The program of a command line: `"C:\a b\x.exe" /S` or
+/// `C:\a b\x.exe /S`. Only absolute local paths (`X:\...`) count. Without
+/// quotes the path ends at the first extension of a program; with none there
+/// is no telling where it ends, so the answer is `None`.
+fn command_exe(command: &str) -> Option<PathBuf> {
+    let command = expand(command.trim());
+    match command.strip_prefix('"') {
+        Some(rest) => local_path(rest.split('"').next()?),
+        None => unquoted_paths(&command)
+            .into_iter()
+            .find(|(_, program)| *program)
+            .and_then(|(path, _)| local_path(path)),
+    }
+}
+
+/// The program of `command` when it is certainly gone: nothing that the
+/// command could run exists. When in doubt, `None`.
+fn missing_program(command: &str) -> Option<PathBuf> {
+    let exe = command_exe(command)?;
+    if !missing_on_fixed_drive(&exe) {
+        return None;
+    }
+    // Windows adds .exe to a name without it.
+    let with_exe = |path: &Path| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".exe");
+        PathBuf::from(name)
+    };
+    let expanded = expand(command.trim());
+    let mut candidates = vec![exe.clone()];
+    if !expanded.starts_with('"') {
+        candidates.extend(
+            unquoted_paths(&expanded)
+                .into_iter()
+                .filter_map(|(path, _)| local_path(path)),
+        );
+    }
+    let gone = candidates
+        .iter()
+        .all(|path| !may_be_file(path) && !may_be_file(&with_exe(path)));
+    gone.then_some(exe)
+}
+
+/// Whether a file is there, or Windows does not let us tell. A folder is not
+/// a program: `C:\a b` does not make `C:\a b c.exe` exist.
+fn may_be_file(path: &Path) -> bool {
+    const ERROR_INVALID_NAME: i32 = 123;
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => !meta.is_dir(),
+        Err(e) => {
+            !matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) && e.raw_os_error() != Some(ERROR_INVALID_NAME)
+        }
+    }
 }
 
 /// Paths owned by Windows itself: what points there is left alone, even
@@ -282,12 +363,10 @@ fn scan_uninstall(hive: Hive, base: &str, out: &mut Vec<RegEntry>) {
         {
             continue;
         }
-        let Some(exe) = string_value(&k, "UninstallString").and_then(|c| command_exe(&c)) else {
+        let Some(exe) = string_value(&k, "UninstallString").and_then(|c| missing_program(&c))
+        else {
             continue;
         };
-        if !missing_on_fixed_drive(&exe) {
-            continue;
-        }
         if let Some(dir) = string_value(&k, "InstallLocation")
             && Path::new(&expand(&dir)).exists()
         {
@@ -317,19 +396,17 @@ fn scan_app_paths(base: &str, out: &mut Vec<RegEntry>) {
         let Ok(k) = parent.open_subkey_with_flags(&name, KEY_READ) else {
             continue;
         };
-        let Some(exe) = string_value(&k, "").and_then(|c| command_exe(&c)) else {
+        let Some(exe) = string_value(&k, "").and_then(|c| missing_program(&c)) else {
             continue;
         };
-        if missing_on_fixed_drive(&exe) {
-            out.push(RegEntry {
-                category: RegCategory::AppPaths,
-                hive: Hive::Hklm,
-                key: format!(r"{base}\{name}"),
-                value: None,
-                name,
-                reason: t!("{} non esiste", "{} does not exist", exe.display()),
-            });
-        }
+        out.push(RegEntry {
+            category: RegCategory::AppPaths,
+            hive: Hive::Hklm,
+            key: format!(r"{base}\{name}"),
+            value: None,
+            name,
+            reason: t!("{} non esiste", "{} does not exist", exe.display()),
+        });
     }
 }
 
@@ -377,19 +454,17 @@ fn scan_file_assoc(base: &str, out: &mut Vec<RegEntry>) {
             if string_value(&command, "DelegateExecute").is_some() {
                 continue;
             }
-            let Some(exe) = string_value(&command, "").and_then(|c| command_exe(&c)) else {
+            let Some(exe) = string_value(&command, "").and_then(|c| missing_program(&c)) else {
                 continue;
             };
-            if missing_on_fixed_drive(&exe) {
-                out.push(RegEntry {
-                    category: RegCategory::FileAssoc,
-                    hive: Hive::Hkcu,
-                    key: format!(r"{base}\{class}\shell\{verb}"),
-                    value: None,
-                    name: format!("{class} ({verb})"),
-                    reason: t!("{} non esiste", "{} does not exist", exe.display()),
-                });
-            }
+            out.push(RegEntry {
+                category: RegCategory::FileAssoc,
+                hive: Hive::Hkcu,
+                key: format!(r"{base}\{class}\shell\{verb}"),
+                value: None,
+                name: format!("{class} ({verb})"),
+                reason: t!("{} non esiste", "{} does not exist", exe.display()),
+            });
         }
     }
 }
@@ -1093,6 +1168,37 @@ mod tests {
         assert_eq!(command_exe(r"\\srv\x.exe"), None, "network");
         assert_eq!(command_exe(""), None);
         assert!(command_exe(r"%SystemRoot%\notepad.exe").is_some());
+    }
+
+    #[test]
+    fn commands_without_quotes() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("My App");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["remove.bat", "tool.exe", "odd name.v2"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        let d = dir.display();
+        for present in [
+            format!(r"{d}\remove.bat /S"),
+            format!(r"{d}\remove.bat C:\gone-onlyclean\x.exe"),
+            format!(r"{d}\tool /S"),
+            format!("\"{d}\\tool\" /S"),
+            format!(r"{d}\odd name.v2 C:\gone-onlyclean\x.exe"),
+        ] {
+            assert_eq!(missing_program(&present), None, "{present}");
+        }
+        for (command, gone) in [
+            (format!(r"{d}\gone.exe /S"), "gone.exe"),
+            (format!(r"{d}\gone.exe,1"), "gone.exe"),
+            (format!(r"{d}\gone.cmd C:\x y\z.exe"), "gone.cmd"),
+            (format!("\"{d}\\gone.exe\" \"%1\""), "gone.exe"),
+            (format!("{d}\\gone.exe \"%1\""), "gone.exe"),
+        ] {
+            assert_eq!(missing_program(&command), Some(dir.join(gone)), "{command}");
+        }
+        // No telling where the path ends.
+        assert_eq!(missing_program(&format!(r"{d}\gone tool /S")), None);
     }
 
     #[test]
