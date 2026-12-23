@@ -15,6 +15,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Command line, registry backups and custom rules: five error messages that were always in Italian now follow the language.
 - Service: when free space runs low during a pause, the clean now starts at the first check after the pause. Before, it could wait up to 6 more hours, and the log said it had started.
 - Service: emptying the recycle bin no longer leaves behind folders that contained a `desktop.ini` file, such as a deleted copy of Pictures.
+- Tray: after **Scan and clean...**, changing the level, the categories, the custom folders or **All users** turns the confirmation off until a new scan. Before, it stayed on and the clean could remove more than the scan had shown.
 
 ## 0.2.8 (2026-12-23)
 

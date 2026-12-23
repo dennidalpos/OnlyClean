@@ -36,6 +36,9 @@ struct App {
     last_seen_run: Option<u64>,
     first_status: bool,
     report: Option<Report>,
+    /// What the last scan looked at: a clean can be confirmed only while it
+    /// would clean the same.
+    scanned: Option<Vec<ProviderDef>>,
     reg_entries: Vec<RegEntry>,
     reg_backups: Vec<RegBackup>,
     jobs: u32,
@@ -189,6 +192,7 @@ pub fn run(mode: Mode) -> Result<(), slint::PlatformError> {
             last_seen_run: None,
             first_status: true,
             report: None,
+            scanned: None,
             reg_entries: Vec::new(),
             reg_backups: Vec::new(),
             jobs: 0,
@@ -717,6 +721,7 @@ impl App {
                             app.work = app.saved.clone();
                         }
                         app.push_config();
+                        app.push_scan_outdated();
                     }
                     // The changes the unprivileged window had not saved.
                     if let Some(carried) = app.carried.take() {
@@ -949,14 +954,31 @@ impl App {
         // The progress row says it is running.
         self.say("", false);
         self.start_running(pick("Analisi in corso...", "Scanning..."));
+        self.win.set_scanned_all_users(self.win.get_all_users());
         spawn(
             self,
-            move || call_streaming(&request, true),
-            |app, result| {
+            move || {
+                // Read before the scan: if it changes in between, the scan
+                // counts as outdated, never the other way round.
+                let config = match onlyclean_ipc::call(&Request::GetConfig) {
+                    Ok(Response::Config { config }) => Some(config),
+                    _ => None,
+                };
+                (config, call_streaming(&request, true))
+            },
+            |app, (config, result)| {
                 app.stop_running();
+                app.scanned = config.map(|c| cleaned_by(&c));
+                app.push_scan_outdated();
                 app.on_run_result(result, true);
             },
         );
+    }
+
+    /// Whether the settings changed what a clean would do since the scan.
+    fn push_scan_outdated(&self) {
+        self.win
+            .set_scan_outdated(is_outdated(self.scanned.as_deref(), &self.saved));
     }
 
     fn run_clean(&mut self) {
@@ -1313,6 +1335,7 @@ impl App {
                         if let Some(config) = saved_config {
                             app.saved = config;
                             app.push_config();
+                            app.push_scan_outdated();
                             app.say(pick("Impostazioni salvate.", "Settings saved."), false);
                             if std::mem::take(&mut app.close_after_save) {
                                 app.win.set_close_prompt(false);
@@ -1940,6 +1963,23 @@ fn is_complete(result: &Result<Response, IpcError>) -> bool {
     matches!(result, Ok(Response::Report(r)) if !r.cancelled)
 }
 
+/// What a clean with `config` looks at. Without names and descriptions, which
+/// follow the language.
+fn cleaned_by(config: &Config) -> Vec<ProviderDef> {
+    let mut providers = config.active_providers();
+    for p in &mut providers {
+        p.name.clear();
+        p.description.clear();
+    }
+    providers
+}
+
+/// A clean with `saved` would not clean what was `scanned`. Settings that do
+/// not change what is cleaned, such as the schedule, do not count.
+fn is_outdated(scanned: Option<&[ProviderDef]>, saved: &Config) -> bool {
+    scanned != Some(cleaned_by(saved).as_slice())
+}
+
 /// Free space below `percent` of the drive.
 fn is_low(free: u64, total: u64, percent: u8) -> bool {
     u128::from(free) * 100 < u128::from(total) * u128::from(percent)
@@ -2092,6 +2132,30 @@ fn sort_categories(categories: &mut [CategoryReport], sort: Option<SortBy>, clea
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scan_is_outdated_when_a_clean_would_differ() {
+        let config = Config::default();
+        let scanned = onlyclean_i18n::with_lang(onlyclean_i18n::Lang::It, || cleaned_by(&config));
+        onlyclean_i18n::with_lang(onlyclean_i18n::Lang::En, || {
+            assert!(!is_outdated(Some(&scanned), &config), "language only");
+        });
+        assert!(is_outdated(None, &config), "the settings could not be read");
+
+        let mut other = config.clone();
+        other.triggers.low_disk_free_percent = Some(20);
+        assert!(!is_outdated(Some(&scanned), &other), "schedule only");
+        other.level = Level::Deep;
+        assert!(is_outdated(Some(&scanned), &other));
+        other.level = config.level;
+        assert!(!is_outdated(Some(&scanned), &other), "changed back");
+        other.custom_rules.push(CustomRule {
+            name: "Logs".into(),
+            path: r"D:\app\logs".into(),
+            ..Default::default()
+        });
+        assert!(is_outdated(Some(&scanned), &other));
+    }
 
     #[test]
     fn a_rule_read_back_unchanged_is_not_pending() {

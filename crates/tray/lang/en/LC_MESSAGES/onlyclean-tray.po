@@ -281,6 +281,9 @@ msgstr "Scanning: you will be asked to confirm when it ends. Nothing is deleted 
 msgid "L'analisi non è arrivata in fondo, quindi non si può confermare. Premi Analizza per rifarla."
 msgstr "The scan did not finish, so it cannot be confirmed. Press Scan to run it again."
 
+msgid "Dopo l'analisi sono cambiate le impostazioni o gli utenti, quindi non si può confermare. Premi Analizza per rifarla."
+msgstr "The settings or the users changed after the scan, so it cannot be confirmed. Press Scan to run it again."
+
 msgid "Non c'è niente da pulire."
 msgstr "There is nothing to clean."
 
