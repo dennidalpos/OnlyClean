@@ -242,7 +242,30 @@ thread_local! {
     pub static BEFORE_DELETE: RefCell<Option<DeleteHook>> = RefCell::new(None);
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    fn new(
+        filter: &'a Filter,
+        matcher: &'a Matcher,
+        action: Action,
+        opts: &'a RunOptions,
+        report: &'a mut CategoryReport,
+        browser: Option<&'a BrowserLock>,
+    ) -> Walk<'a> {
+        Walk {
+            filter,
+            matcher,
+            action,
+            opts,
+            min_age: Duration::from_secs(filter.min_age_hours.saturating_mul(3600)),
+            now: SystemTime::now(),
+            report,
+            reboot_refused: false,
+            browser,
+            browser_checked: Instant::now(),
+            browser_open: false,
+        }
+    }
+
     /// Every folder is listed from a verified handle and every deletion goes
     /// through one (see [`handle`]): a path swapped for a link meanwhile is
     /// refused, never followed.
@@ -411,6 +434,39 @@ pub fn process_root(
     process_browser_root(root, filter, matcher, action, opts, report, None);
 }
 
+/// Scans or cleans one file whose folder is not a root. `file` must come
+/// from [`crate::guard::Guard::check_file`]. The folder is listed from a
+/// verified handle, as in a walk, and nothing else in it is touched. Returns
+/// false when the file is not there or is a link.
+pub fn process_file(
+    file: &Path,
+    filter: &Filter,
+    matcher: &Matcher,
+    action: Action,
+    opts: &RunOptions,
+    report: &mut CategoryReport,
+) -> bool {
+    let (Some(dir), Some(name)) = (file.parent(), file.file_name().and_then(|n| n.to_str())) else {
+        return false;
+    };
+    let entries = match handle::list_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            report.error(Msg::new(|| format!("{}: {e}", dir.display())));
+            return false;
+        }
+    };
+    let Some(entry) = entries
+        .into_iter()
+        .find(|e| e.name.eq_ignore_ascii_case(name) && !e.is_dir() && !e.is_link())
+    else {
+        return false;
+    };
+    let mut walk = Walk::new(filter, matcher, action, opts, report, None);
+    walk.file(&dir.join(&entry.name), &entry.name, &entry);
+    true
+}
+
 /// [`process_root`] for a folder that may belong to a browser: nothing is
 /// touched while it runs, and the walk stops if it starts meanwhile. Returns
 /// true when the browser was running.
@@ -426,19 +482,7 @@ pub fn process_browser_root(
     if browser.is_some_and(BrowserLock::held) {
         return true;
     }
-    let mut walk = Walk {
-        filter,
-        matcher,
-        action,
-        opts,
-        min_age: Duration::from_secs(filter.min_age_hours.saturating_mul(3600)),
-        now: SystemTime::now(),
-        report,
-        reboot_refused: false,
-        browser,
-        browser_checked: Instant::now(),
-        browser_open: false,
-    };
+    let mut walk = Walk::new(filter, matcher, action, opts, report, browser);
     walk.dir(root, "", 0);
     walk.browser_open
 }
@@ -533,6 +577,56 @@ mod tests {
         );
         assert_eq!(r.deleted_files, 0);
         assert!(t.path().join("a.tmp").exists());
+    }
+
+    /// Only the named file goes, whatever else its folder holds; a link in
+    /// its place is left alone with what it leads to.
+    #[test]
+    fn a_single_file_is_cleaned_alone() {
+        let t = tempfile::tempdir().unwrap();
+        let r = canonical(t.path());
+        fs::write(r.join("Memory.dmp"), vec![0u8; 100]).unwrap();
+        fs::write(r.join("other.dmp"), b"x").unwrap();
+        let filter = Filter {
+            include: vec!["*.dmp".into()],
+            ..Filter::default()
+        };
+        let m = Matcher::new(&filter).unwrap();
+        let go = |dry_run: bool| {
+            let mut report = CategoryReport::new("t", "t");
+            let opts = RunOptions {
+                dry_run,
+                schedule_locked_on_reboot: false,
+                impersonate_users: false,
+                cancel: Vec::new(),
+                ticker: None,
+            };
+            let file = r.join("MEMORY.DMP");
+            let found = process_file(&file, &filter, &m, Action::Delete, &opts, &mut report);
+            (found, report)
+        };
+        let (found, report) = go(true);
+        assert!(found && r.join("Memory.dmp").exists());
+        assert_eq!((report.files, report.bytes), (1, 100));
+        let (_, report) = go(false);
+        assert_eq!(report.deleted_files, 1, "{report:?}");
+        assert!(!r.join("Memory.dmp").exists() && r.join("other.dmp").exists());
+        // Gone: nothing to do and no error.
+        let (found, report) = go(false);
+        assert!(!found && report.errors.is_empty());
+
+        fs::create_dir(r.join("target")).unwrap();
+        fs::write(r.join("target/keep.dmp"), b"x").unwrap();
+        let ok = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(r.join("MEMORY.DMP"))
+            .arg(r.join("target"))
+            .output()
+            .unwrap();
+        assert!(ok.status.success());
+        let (found, report) = go(false);
+        assert!(!found && report.files == 0);
+        assert!(r.join("MEMORY.DMP").exists() && r.join("target/keep.dmp").exists());
     }
 
     #[test]

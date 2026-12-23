@@ -12,14 +12,15 @@ pub mod recycle;
 
 use browser::BrowserLock;
 pub use clean::ProgressFn;
-use clean::{Matcher, RunOptions, Ticker, process_browser_root, process_root};
+use clean::{Matcher, RunOptions, Ticker, process_browser_root, process_file, process_root};
 use context::{Profile, expand_template, resolve_wildcards};
 use guard::Guard;
+use onlyclean_core::provider::builtin_files;
 use onlyclean_core::{
     Action, CategoryReport, Filter, Kind, ProviderDef, Report, Scope, category_name,
 };
 use onlyclean_i18n::{Msg, pick, t};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -232,6 +233,27 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
                                 }
                             }
                             Err(reason) => cat.refused.push(reason),
+                        }
+                    }
+                    if provider.builtin {
+                        for template in builtin_files(&provider.id) {
+                            let file = expand_template(template, None)
+                                .and_then(|path| guard.check_file(Path::new(&path)));
+                            match file {
+                                Ok(file) => {
+                                    if process_file(
+                                        &file,
+                                        &provider.filter,
+                                        &matcher,
+                                        action,
+                                        &run_opts,
+                                        &mut cat,
+                                    ) {
+                                        cat.roots.push(file.display().to_string());
+                                    }
+                                }
+                                Err(reason) => cat.refused.push(reason),
+                            }
                         }
                     }
                     if !open_browsers.is_empty() {

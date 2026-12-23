@@ -7,6 +7,8 @@ OnlyClean deletes files as LocalSystem, in folders that ordinary users can write
 - A drive root, `C:\Windows`, `C:\Users`, `ProgramData`, `C:\Users\Public`, a user profile, `AppData\Local` or `AppData\Roaming`, `AppData\Local\Microsoft`, `AppData\Local\Packages`, Documents, Desktop, Pictures, Videos, Music, Favorites, Contacts, Saved Games, or any folder that contains one of them.
 - Anything inside `System32`, `SysWOW64`, `SysArm32`, `WinSxS`, `servicing`, `Installer`, `Boot`, `assembly`, `Microsoft.NET`, `Fonts`, `INF`, `CSC`, `Program Files`, `System Volume Information`, `Recovery`, or a synced folder (OneDrive, Dropbox, Google Drive, iCloud, Box).
 
+One file is cleaned without its folder being a target: the full memory dump `%WINDIR%\MEMORY.DMP`. Its path is in the code, no setting can add another, and it goes through the same checks on links as the rest.
+
 ## Links
 
 - Cleaning roots are canonicalized, and no component of their path may be a symlink, junction or mount point, except system folders that were moved (such as `C:\Users` on another disk).

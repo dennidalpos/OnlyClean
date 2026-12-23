@@ -172,6 +172,23 @@ impl Guard {
         Ok(canonical)
     }
 
+    /// Checks the folder of a single file listed in the code (see
+    /// `onlyclean_core::provider::builtin_files`) and returns the file's
+    /// path in its canonical form. The folder itself may be a protected one:
+    /// only that file is touched, never the rest. No link is accepted on the
+    /// way; whether the file is one is checked when it is opened.
+    pub fn check_file(&self, file: &Path) -> Result<PathBuf, Msg> {
+        let error = |e: std::io::Error| Msg::new(|| format!("{}: {e}", file.display()));
+        let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+            return Err(error(std::io::ErrorKind::InvalidInput.into()));
+        };
+        self.check_links(dir)?;
+        let dir = dunce::canonicalize(dir)
+            .map(without_verbatim)
+            .map_err(error)?;
+        Ok(dir.join(name))
+    }
+
     /// Refuses a symlink, junction or mount point in any component of `root`
     /// as written, unless that component is a relocatable system folder or
     /// one of its ancestors.
@@ -351,6 +368,24 @@ mod tests {
             err.contains("collegamento") || err.contains("link"),
             "{err}"
         );
+    }
+
+    /// A single file may be in a folder that stays refused as a root, but
+    /// not behind a link.
+    #[test]
+    fn single_files_do_not_open_their_folder() {
+        let g = guard();
+        let dump = g.check_file(&windir().join("MEMORY.DMP")).unwrap();
+        assert!(dump.ends_with("MEMORY.DMP"));
+        assert!(g.check_job(&windir(), None).is_err());
+
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        junction(&link, &real);
+        assert!(g.check_file(&real.join("a.dmp")).is_ok());
+        assert!(g.check_file(&link.join("a.dmp")).is_err());
     }
 
     #[test]

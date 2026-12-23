@@ -41,7 +41,7 @@ Each level includes the categories of the levels below it.
 | `delivery_optimization` | Delivery Optimization (Ottimizzazione recapito) | system | standard | Delivery Optimization cache of the NetworkService profile | everything |
 | `old_logs` | Old system logs (Log di sistema vecchi) | system | standard | `%WINDIR%\Logs\CBS`, `DISM`, `MoSetup`, `WindowsUpdate`, `waasmedic`, `SIH`, `NetSetup`, `DPX` | `*.log`, `*.cab`, `*.etl` older than 30 days |
 | `crash_dumps_user` | Crash dumps (user) (Dump arresti (utente)) | per user | deep | `%LOCALAPPDATA%\CrashDumps` | `*.dmp` |
-| `crash_dumps_system` | Crash dumps (system) (Dump arresti (sistema)) | system | deep | `%WINDIR%\Minidump`, `%WINDIR%\LiveKernelReports` | `*.dmp` |
+| `crash_dumps_system` | Crash dumps (system) (Dump arresti (sistema)) | system | deep | `%WINDIR%\Minidump`, `%WINDIR%\LiveKernelReports` and the file `%WINDIR%\MEMORY.DMP`, the full dump of the last blue screen; one that Windows is set to write elsewhere is not found | `*.dmp` |
 | `wu_download` | Windows Update downloads (Download di Windows Update) | system | deep | `%WINDIR%\SoftwareDistribution\Download` | older than 10 days; skipped while the Windows Update service is running |
 | `recycle_bin` | Recycle bin (Cestino) | per user | deep | the recycle bin on every fixed drive | everything |
 | `npm_cache` | npm cache (Cache npm) | per user | by hand only | `%LOCALAPPDATA%\npm-cache\_cacache`, npm's default folder; a cache moved with `npm config set cache` is not found | everything. npm downloads the packages again when it needs them. |

@@ -304,8 +304,14 @@ pub static CATEGORY_TEXTS: &[CategoryText] = &[
     },
     CategoryText {
         id: "crash_dumps_system",
-        it: ("Dump arresti (sistema)", "Minidump e report del kernel."),
-        en: ("Crash dumps (system)", "Kernel minidumps and reports."),
+        it: (
+            "Dump arresti (sistema)",
+            "Dump completo (MEMORY.DMP), minidump e report del kernel.",
+        ),
+        en: (
+            "Crash dumps (system)",
+            "Full dump (MEMORY.DMP), kernel minidumps and reports.",
+        ),
     },
     CategoryText {
         id: "wu_download",
@@ -425,6 +431,17 @@ impl B {
             builtin: true,
             allow_users: false,
         }
+    }
+}
+
+/// Single files at a fixed path that a built-in category cleans besides its
+/// folders. They sit in a folder that can never be a root, such as
+/// `%WINDIR%`, so they are listed here, in code: no configuration or custom
+/// rule can add one.
+pub fn builtin_files(id: &str) -> &'static [&'static str] {
+    match id {
+        "crash_dumps_system" => &[r"%WINDIR%\MEMORY.DMP"],
+        _ => &[],
     }
 }
 
@@ -713,6 +730,21 @@ mod tests {
             assert!(root.starts_with(r"%LOCALAPPDATA%\Thunderbird\Profiles\*\"));
             assert!(root.ends_with(r"\cache2") || root.ends_with(r"\startupCache"));
         }
+    }
+
+    /// The only single file is the full memory dump, machine-wide.
+    #[test]
+    fn single_files_are_only_the_memory_dump() {
+        for p in builtin_providers() {
+            let files = builtin_files(&p.id);
+            if p.id == "crash_dumps_system" {
+                assert_eq!(files, [r"%WINDIR%\MEMORY.DMP"]);
+                assert_eq!((p.scope, p.min_level), (Scope::System, Some(Level::Deep)));
+            } else {
+                assert!(files.is_empty(), "{}", p.id);
+            }
+        }
+        assert!(builtin_files("custom:crash_dumps_system").is_empty());
     }
 
     #[test]
