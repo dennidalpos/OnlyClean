@@ -107,7 +107,7 @@ OnlyClean does not replace component store cleanup (`DISM /StartComponentCleanup
 Download `OnlyClean-<version>-x64.msi` from the [latest release](https://github.com/dennidalpos/OnlyClean/releases/latest) and run it, or install it silently:
 
 ```powershell
-msiexec /i OnlyClean-0.2.8-x64.msi /qn LEVEL=standard LAUNCHTRAY=1
+msiexec /i OnlyClean-0.2.9-x64.msi /qn LEVEL=standard LAUNCHTRAY=1
 ```
 
 **Requirements:** Windows 10 1607 or later, Windows 11, or Windows Server 2016–2025, x64.

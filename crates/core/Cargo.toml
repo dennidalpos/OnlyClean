@@ -10,7 +10,7 @@ workspace = true
 
 
 [dependencies]
-onlyclean-i18n = { version = "0.2.8", path = "../i18n" }
+onlyclean-i18n = { version = "0.2.9", path = "../i18n" }
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 

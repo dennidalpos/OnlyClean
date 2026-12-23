@@ -1,6 +1,6 @@
 # Third-party credits
 
-OnlyClean's own code is released under the [MIT License](LICENSE). The components below keep their own licenses; this list covers the direct dependencies of the workspace as of version 0.2.8 (`Cargo.lock` has the full, exact dependency tree).
+OnlyClean's own code is released under the [MIT License](LICENSE). The components below keep their own licenses; this list covers the direct dependencies of the workspace as of version 0.2.9 (`Cargo.lock` has the full, exact dependency tree).
 
 ## User interface
 
