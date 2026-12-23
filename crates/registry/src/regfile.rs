@@ -175,7 +175,7 @@ fn parse_value(line: &str) -> Result<Value, String> {
     let data = rest
         .trim_start()
         .strip_prefix('=')
-        .ok_or_else(|| format!("manca '=': {line}"))?
+        .ok_or_else(|| t!("manca '=': {line}", "missing '=': {line}"))?
         .trim();
     let (vtype, bytes) = if let Some(s) = data.strip_prefix('"') {
         let (text, tail) = quoted(s)?;

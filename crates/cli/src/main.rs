@@ -739,7 +739,10 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
                         );
                         failed = true;
                     }
-                    other => bail!("risposta inattesa: {other:?}"),
+                    other => bail!(t!(
+                        "risposta inattesa: {other:?}",
+                        "unexpected answer: {other:?}"
+                    )),
                 }
             }
             if failed {
@@ -812,7 +815,10 @@ fn registry(action: RegistryAction) -> Result<ExitCode> {
                         return Ok(ExitCode::from(1));
                     }
                     Response::Error { message } => bail!(service_hint(&message)),
-                    other => bail!("risposta inattesa: {other:?}"),
+                    other => bail!(t!(
+                        "risposta inattesa: {other:?}",
+                        "unexpected answer: {other:?}"
+                    )),
                 }
             } else {
                 bail!(t!(

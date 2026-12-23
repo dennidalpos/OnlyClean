@@ -103,10 +103,17 @@ pub fn expand_vars(
             .ok_or_else(|| t!("'%' non chiuso in {template}", "unclosed '%' in {template}"))?;
         let name = after[..end].to_ascii_uppercase();
         if name.is_empty() {
-            return Err(format!("variabile vuota in {template}"));
+            return Err(t!(
+                "variabile vuota in {template}",
+                "empty variable in {template}"
+            ));
         }
-        let value =
-            lookup(&name).ok_or_else(|| format!("variabile sconosciuta %{name}% in {template}"))?;
+        let value = lookup(&name).ok_or_else(|| {
+            t!(
+                "variabile sconosciuta %{name}% in {template}",
+                "unknown variable %{name}% in {template}"
+            )
+        })?;
         out.push_str(&value);
         rest = &after[end + 1..];
     }
