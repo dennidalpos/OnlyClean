@@ -204,6 +204,17 @@ pub static CATEGORY_TEXTS: &[CategoryText] = &[
         ),
     },
     CategoryText {
+        id: "mail_thunderbird",
+        it: (
+            "Cache Thunderbird",
+            "Cache di Mozilla Thunderbird (tutti i profili), compresa la cache di avvio. Posta, rubriche, password e cookie non vengono toccati.",
+        ),
+        en: (
+            "Thunderbird cache",
+            "Mozilla Thunderbird cache (every profile), startup cache included. Mail, address books, passwords and cookies are not touched.",
+        ),
+    },
+    CategoryText {
         id: "shader_cache",
         it: (
             "Cache shader",
@@ -517,6 +528,13 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
         },
         B {
             roots: &[
+                r"%LOCALAPPDATA%\Thunderbird\Profiles\*\cache2",
+                r"%LOCALAPPDATA%\Thunderbird\Profiles\*\startupCache",
+            ],
+            ..B::folders("mail_thunderbird", PerUser)
+        },
+        B {
+            roots: &[
                 r"%LOCALAPPDATA%\D3DSCache",
                 r"%LOCALAPPDATA%\NVIDIA\DXCache",
                 r"%LOCALAPPDATA%\NVIDIA\GLCache",
@@ -684,6 +702,17 @@ mod tests {
         assert_eq!(p.roots, [r"%LOCALAPPDATA%\npm-cache\_cacache"]);
         assert_eq!(p.filter.min_age_hours, 0);
         assert!(p.filter.include.is_empty() && p.filter.recursive);
+    }
+
+    /// Mail lives in %APPDATA%: only the two cache folders are listed.
+    #[test]
+    fn thunderbird_roots_are_caches_only() {
+        let p = provider("mail_thunderbird");
+        assert_eq!(p.min_level, Some(Level::Standard));
+        for root in &p.roots {
+            assert!(root.starts_with(r"%LOCALAPPDATA%\Thunderbird\Profiles\*\"));
+            assert!(root.ends_with(r"\cache2") || root.ends_with(r"\startupCache"));
+        }
     }
 
     #[test]

@@ -9,6 +9,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 ## Unreleased
 
 - New category **npm cache**, off at every level: it empties the package cache of npm (Node.js), often more than 1 GB on a developer's PC. npm downloads the packages again when it needs them.
+- New category **Thunderbird cache**, from the Standard level: it is skipped while Thunderbird is open, like a browser's, and never touches mail.
 
 ## 0.2.9 (2026-12-23)
 

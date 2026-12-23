@@ -5,6 +5,8 @@
 //! browser holds a lock file open for as long as it uses a profile, so that
 //! file tells which user's browser, and which channel, is running. A process
 //! name would not: all the Chrome channels are `chrome.exe`.
+//!
+//! Thunderbird is built on Firefox and works the same way.
 
 use crate::context::Profile;
 use std::io::ErrorKind;
@@ -34,6 +36,14 @@ impl BrowserLock {
                 profile
                     .roaming_appdata
                     .join(r"Mozilla\Firefox\Profiles")
+                    .join(name)
+                    .join("parent.lock"),
+            ),
+            ("mail_thunderbird", ["Thunderbird", "Profiles", name, ..]) => (
+                "Thunderbird",
+                profile
+                    .roaming_appdata
+                    .join(r"Thunderbird\Profiles")
                     .join(name)
                     .join("parent.lock"),
             ),
@@ -160,6 +170,13 @@ mod tests {
                 r"AppData\Roaming\Mozilla\Firefox\Profiles\x.default\parent.lock"
             )
         );
+        assert_eq!(
+            lock("mail_thunderbird", r"Thunderbird\Profiles\x.default\cache2"),
+            some(
+                "Thunderbird",
+                r"AppData\Roaming\Thunderbird\Profiles\x.default\parent.lock"
+            )
+        );
         assert_eq!(lock("user_temp", "Temp"), None);
     }
 
@@ -167,7 +184,7 @@ mod tests {
     #[test]
     fn no_browser_folder_is_left_without_a_lock() {
         let p = profile(Path::new(r"C:\Users\a"));
-        for id in ["browser_chromium", "browser_firefox"] {
+        for id in ["browser_chromium", "browser_firefox", "mail_thunderbird"] {
             for root in provider(id).roots {
                 let root = crate::context::expand_template(&root, Some(&p)).unwrap();
                 assert!(
@@ -229,6 +246,33 @@ mod tests {
         drop(browser);
         let report = run(&providers, &options);
         assert!(!file.exists(), "{report:?}");
+        assert!(report.notes.is_empty(), "{:?}", report.notes);
+    }
+
+    #[test]
+    fn a_running_thunderbird_keeps_its_cache_and_mail_is_never_touched() {
+        let t = tempfile::tempdir().unwrap();
+        let p = profile(&dunce::canonicalize(t.path()).unwrap());
+        let name = r"Thunderbird\Profiles\x.default-release";
+        let file = write(p.local_appdata.join(name).join(r"cache2\entries\A1"));
+        let mail = write(p.roaming_appdata.join(name).join(r"Mail\Inbox"));
+        let program = hold(&p.roaming_appdata.join(name).join("parent.lock"));
+
+        let providers = [provider("mail_thunderbird")];
+        let options = Options::new(false, Target::Profiles(vec![p]));
+        let report = run(&providers, &options);
+        assert!(file.exists(), "{report:?}");
+        assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
+        assert!(
+            report.notes[0].contains("Thunderbird"),
+            "{:?}",
+            report.notes
+        );
+
+        // The lock file stays after Thunderbird closes, but nobody holds it.
+        drop(program);
+        let report = run(&providers, &options);
+        assert!(!file.exists() && mail.exists(), "{report:?}");
         assert!(report.notes.is_empty(), "{:?}", report.notes);
     }
 

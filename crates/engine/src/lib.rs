@@ -237,9 +237,9 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
                     if !open_browsers.is_empty() {
                         report.notes.push(Msg::new(|| {
                             t!(
-                                "Cache lasciate perché il browser è aperto: {}. Chiudilo e \
+                                "Cache lasciate perché il programma è aperto: {}. Chiudilo e \
                                  riprova.",
-                                "Caches left alone because the browser is open: {}. Close it \
+                                "Caches left alone because the program is open: {}. Close it \
                                  and try again.",
                                 open_browsers.join(", ")
                             )
