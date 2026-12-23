@@ -501,6 +501,17 @@ impl App {
         }
     }
 
+    /// Whether a clean for low space may start now. During a pause the wait
+    /// between two of them does not start, so the clean comes at the first
+    /// check after it.
+    fn low_disk_due(&self, now: u64) -> bool {
+        !self.is_paused()
+            && self
+                .state()
+                .last_low_disk_run
+                .is_none_or(|t| now.saturating_sub(t) >= LOW_DISK_COOLDOWN_SECS)
+    }
+
     fn periodic(&self) {
         let config = self.load_config();
         let now = now_unix();
@@ -520,22 +531,17 @@ impl App {
             if let Some((free, total)) = fsx::free_space(&PathBuf::from(format!("{drive}\\")))
                 && total > 0
                 && free * 100 / total < u64::from(threshold)
+                && self.low_disk_due(now)
             {
-                let recent = self
-                    .state()
-                    .last_low_disk_run
-                    .is_some_and(|t| now.saturating_sub(t) < LOW_DISK_COOLDOWN_SECS);
-                if !recent {
-                    log::warn(&format!(
-                        "free space on {drive} below {threshold}%: clean started"
-                    ));
-                    {
-                        let mut state = self.state();
-                        state.last_low_disk_run = Some(now);
-                        self.save_state(&state);
-                    }
-                    self.auto_run(Trigger::LowDisk, &config);
+                log::warn(&format!(
+                    "free space on {drive} below {threshold}%: clean started"
+                ));
+                {
+                    let mut state = self.state();
+                    state.last_low_disk_run = Some(now);
+                    self.save_state(&state);
                 }
+                self.auto_run(Trigger::LowDisk, &config);
             }
         }
     }
@@ -1292,6 +1298,34 @@ mod tests {
         app.start_interval_clock();
         let last = app.state().last_interval_run.unwrap();
         assert!(last >= before, "clock not restarted: {last}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pause_does_not_use_up_the_low_disk_wait() {
+        let dir =
+            std::env::temp_dir().join(format!("onlyclean-low-disk-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // The highest threshold: practically always below it. Nothing is
+        // cleaned here, as the checks run only while paused.
+        std::fs::write(
+            dir.join("config.toml"),
+            "level = \"light\"\n[triggers]\nlow_disk_free_percent = 90\n",
+        )
+        .unwrap();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let app = App::new(Paths::new(dir.clone()), false, tx).unwrap();
+        let now = now_unix();
+        app.state().paused_until = Some(now + 3600);
+        app.periodic();
+        assert_eq!(app.state().last_low_disk_run, None);
+        assert!(!app.low_disk_due(now));
+
+        app.state().paused_until = None;
+        assert!(app.low_disk_due(now), "at the first check after the pause");
+        app.state().last_low_disk_run = Some(now);
+        assert!(!app.low_disk_due(now + LOW_DISK_COOLDOWN_SECS - 1));
+        assert!(app.low_disk_due(now + LOW_DISK_COOLDOWN_SECS));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
