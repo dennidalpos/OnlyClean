@@ -227,6 +227,7 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
                                     browser.as_ref(),
                                 );
                                 if let Some(b) = browser.filter(|_| open)
+                                    && !b.name.is_empty()
                                     && !open_browsers.contains(&b.name)
                                 {
                                     open_browsers.push(b.name);

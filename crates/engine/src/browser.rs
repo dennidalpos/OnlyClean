@@ -6,7 +6,8 @@
 //! file tells which user's browser, and which channel, is running. A process
 //! name would not: all the Chrome channels are `chrome.exe`.
 //!
-//! Thunderbird is built on Firefox and works the same way.
+//! Thunderbird is built on Firefox and works the same way, and so do the
+//! Store apps that show their pages with WebView2, which is Edge.
 
 use crate::context::Profile;
 use std::io::ErrorKind;
@@ -19,7 +20,8 @@ use windows_sys::Win32::Storage::FileSystem::{
 /// The lock file of the browser that owns a cache folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserLock {
-    /// Name for the report, such as "Chrome" or "Edge Beta".
+    /// Name for the report, such as "Chrome" or "Edge Beta". Empty for a part
+    /// of Windows, which the user cannot close: not worth a note.
     pub name: String,
     file: PathBuf,
 }
@@ -55,6 +57,12 @@ impl BrowserLock {
                     .join(name)
                     .join("lockfile"),
             ),
+            ("webview_apps", ["Packages", package, ..]) => {
+                let data = parts.iter().position(|p| *p == "EBWebView")?;
+                let mut file = profile.local_appdata.clone();
+                file.extend(&parts[..=data]);
+                (package_name(package), file.join("lockfile"))
+            }
             ("browser_chromium", parts) => {
                 let data = parts.iter().position(|p| *p == "User Data")?;
                 let mut file = profile.local_appdata.clone();
@@ -82,6 +90,17 @@ impl BrowserLock {
             Ok(_) => false,
             Err(e) => e.kind() != ErrorKind::NotFound,
         }
+    }
+}
+
+/// `WhatsAppDesktop` for `5319275A.WhatsAppDesktop_cv1g1gvanyjgm`: a package
+/// folder is `<publisher>.<name>_<publisher id>`, the publisher being optional.
+fn package_name(folder: &str) -> &str {
+    let full = folder.split('_').next().unwrap_or(folder);
+    match full.split_once('.') {
+        Some(("MicrosoftWindows", _)) => "",
+        Some((_, name)) => name,
+        None => full,
     }
 }
 
@@ -191,7 +210,12 @@ mod tests {
     #[test]
     fn no_browser_folder_is_left_without_a_lock() {
         let p = profile(Path::new(r"C:\Users\a"));
-        for id in ["browser_chromium", "browser_firefox", "mail_thunderbird"] {
+        for id in [
+            "browser_chromium",
+            "browser_firefox",
+            "mail_thunderbird",
+            "webview_apps",
+        ] {
             for root in provider(id).roots {
                 let root = crate::context::expand_template(&root, Some(&p)).unwrap();
                 assert!(
@@ -280,6 +304,64 @@ mod tests {
         drop(program);
         let report = run(&providers, &options);
         assert!(!file.exists() && mail.exists(), "{report:?}");
+        assert!(report.notes.is_empty(), "{:?}", report.notes);
+    }
+
+    #[test]
+    fn package_names() {
+        for (folder, name) in [
+            ("5319275A.WhatsAppDesktop_cv1g1gvanyjgm", "WhatsAppDesktop"),
+            ("MSTeams_8wekyb3d8bbwe", "MSTeams"),
+            ("AxCrypt_r5dj3j3bka4dm", "AxCrypt"),
+            ("MicrosoftWindows.Client.CBS_cw5n1h2txyewy", ""),
+        ] {
+            assert_eq!(package_name(folder), name);
+        }
+    }
+
+    /// An open Store app keeps its caches, a closed one loses only those.
+    #[test]
+    fn store_apps_lose_caches_only_and_only_when_closed() {
+        let t = tempfile::tempdir().unwrap();
+        let p = profile(&dunce::canonicalize(t.path()).unwrap());
+        let packages = p.local_appdata.join("Packages");
+        let open = packages.join(r"5319275A.WhatsAppDesktop_x\LocalCache\EBWebView");
+        let shell = packages.join(r"MicrosoftWindows.Client.CBS_x\LocalState\EBWebView");
+        let teams = packages.join(r"MSTeams_x\LocalCache\Microsoft\MSTeams\EBWebView");
+        let kept = [
+            write(open.join(r"Default\Cache\Cache_Data\f_1")),
+            write(shell.join(r"Default\Code Cache\js\a")),
+            write(teams.join(r"WV2Profile_tfw\IndexedDB\x.leveldb\1.log")),
+            write(teams.join(r"WV2Profile_tfw\Service Worker\CacheStorage\a\1")),
+            write(teams.join(r"WV2Profile_tfw\Network\Cookies")),
+            write(teams.join("Local State")),
+            write(packages.join(r"MSTeams_x\LocalState\data.db")),
+        ];
+        let gone = [
+            write(teams.join(r"WV2Profile_tfw\Cache\Cache_Data\f_1")),
+            write(teams.join(r"WV2Profile_tfw\Code Cache\js\a")),
+            write(teams.join(r"GPUPersistentCache\DawnGraphiteCache\a\1")),
+            write(teams.join(r"ShaderCache\data_0")),
+        ];
+        let running = [hold(&open.join("lockfile")), hold(&shell.join("lockfile"))];
+
+        let providers = [provider("webview_apps")];
+        let options = Options::new(false, Target::Profiles(vec![p]));
+        let report = run(&providers, &options);
+        assert!(kept.iter().all(|f| f.exists()), "{report:?}");
+        assert!(gone.iter().all(|f| !f.exists()), "{report:?}");
+        // Windows' own component is left alone without a note.
+        assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
+        assert!(
+            report.notes[0].contains(": WhatsAppDesktop."),
+            "{:?}",
+            report.notes
+        );
+
+        drop(running);
+        let report = run(&providers, &options);
+        assert!(!kept[0].exists() && !kept[1].exists(), "{report:?}");
+        assert!(kept[2..].iter().all(|f| f.exists()), "{report:?}");
         assert!(report.notes.is_empty(), "{:?}", report.notes);
     }
 

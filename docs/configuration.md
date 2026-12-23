@@ -15,7 +15,7 @@ Each level includes the categories of the levels below it.
 | Level | Adds |
 |---|---|
 | `light` | User temp, Windows temp, SYSTEM temp (`SystemTemp`) and service temp (older than 24 h), thumbnails |
-| `standard` (default) | Icon cache, Internet cache, browser caches (Edge, Chrome, Brave, Vivaldi, Opera, Firefox), Thunderbird cache, DirectX and video driver shader caches, Microsoft Store app caches (older than 24 h), Remote Desktop cache, error reports, Delivery Optimization, system logs and OneDrive/Google Drive logs older than 30 days |
+| `standard` (default) | Icon cache, Internet cache, browser caches (Edge, Chrome, Brave, Vivaldi, Opera, Firefox), Thunderbird cache, DirectX and video driver shader caches, Microsoft Store app caches (older than 24 h) and web caches, Remote Desktop cache, error reports, Delivery Optimization, system logs and OneDrive/Google Drive logs older than 30 days |
 | `deep` | Windows Update downloads older than 10 days, NVIDIA installer downloads older than 30 days, crash dumps, recycle bin |
 
 `npm_cache` and `prefetch` are never enabled by a level, only by hand. Any category can be forced on or off in `[providers]`.
@@ -36,6 +36,7 @@ Each level includes the categories of the levels below it.
 | `mail_thunderbird` | Thunderbird cache (Cache Thunderbird) | per user | standard | `cache2` and `startupCache` of every profile below `%LOCALAPPDATA%\Thunderbird`; never mail, which is in `%APPDATA%` | everything; skipped while Thunderbird is open |
 | `shader_cache` | Shader cache (Cache shader) | per user | standard | `%LOCALAPPDATA%\D3DSCache`, NVIDIA `DXCache`/`GLCache`, AMD `DxCache`/`DxcCache`/`VkCache`/`GLCache`, Intel `LocalLow\Intel\ShaderCache` | everything |
 | `store_apps` | Microsoft Store app caches (Cache app di Microsoft Store) | per user | standard | `%LOCALAPPDATA%\Packages\*\AC\INetCache`, `AC\Temp`, `TempState` | older than 24 h |
+| `webview_apps` | Store app web caches (Cache web delle app dello Store) | per user | standard | in the packages of `%LOCALAPPDATA%\Packages`, the same caches as a Chromium browser below `LocalCache\EBWebView`, `LocalState\EBWebView` and, for Teams, `LocalCache\Microsoft\MSTeams\EBWebView`; never chats, sign-ins or other app data | everything; skipped while that app is open. Some parts of Windows use WebView2 too and are always open after sign-in: the clean at startup gets them. |
 | `rdp_cache` | Remote Desktop cache (Cache Desktop remoto) | per user | standard | `%LOCALAPPDATA%\Microsoft\Terminal Server Client\Cache` | everything |
 | `wer_user` | Error reporting (user) (Segnalazione errori (utente)) | per user | standard | `%LOCALAPPDATA%\Microsoft\Windows\WER` | everything |
 | `wer_system` | Error reporting (system) (Segnalazione errori (sistema)) | system | standard | `%PROGRAMDATA%\Microsoft\Windows\WER\ReportArchive`, `ReportQueue`, `Temp` | everything |
@@ -54,7 +55,7 @@ A file's age is the newest of its creation and modification times, so an old fil
 
 The recycle bin is emptied by the clean that runs: at startup the service empties it before you sign in. A file put in the bin afterwards stays until the next clean, for example one that a sync client such as Google Drive or OneDrive moves there when it syncs after sign-in. To check what a clean did, `logs\service.log` has one line per category, such as `Recycle bin: freed ...`, and one line naming the categories that found nothing (see [Service](service.md#data)).
 
-A browser that is open keeps its cache, in scans too, and the report names it: files deleted under a running browser could leave pages without styles or images. If it starts during a clean, the clean leaves the rest of its cache alone. Whether it is open is read from the lock file in its profile, for each user and channel, so a browser that stays in the background after its windows are closed counts as open. Thunderbird works the same way. Custom rules on these folders do not have this check.
+A browser that is open keeps its cache, in scans too, and the report names it: files deleted under a running browser could leave pages without styles or images. If it starts during a clean, the clean leaves the rest of its cache alone. Whether it is open is read from the lock file in its profile, for each user and channel, so a browser that stays in the background after its windows are closed counts as open. Thunderbird and the Store apps with web caches work the same way. Custom rules on these folders do not have this check.
 
 `onlyclean providers` lists the categories and whether each is active.
 

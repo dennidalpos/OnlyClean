@@ -248,6 +248,17 @@ pub static CATEGORY_TEXTS: &[CategoryText] = &[
         ),
     },
     CategoryText {
+        id: "webview_apps",
+        it: (
+            "Cache web delle app dello Store",
+            "Cache delle app di Microsoft Store basate su WebView2, come WhatsApp e Teams. Chat, accessi e altri dati non vengono toccati.",
+        ),
+        en: (
+            "Store app web caches",
+            "Caches of the Microsoft Store apps built on WebView2, such as WhatsApp and Teams. Chats, sign-ins and other data are not touched.",
+        ),
+    },
+    CategoryText {
         id: "rdp_cache",
         it: (
             "Cache Desktop remoto",
@@ -533,6 +544,30 @@ fn chromium_roots() -> Vec<String> {
     out
 }
 
+/// Where a Store app keeps the data of its WebView2, below its package.
+const WEBVIEW_FOLDERS: [&str; 3] = [
+    r"LocalCache\EBWebView",
+    r"LocalState\EBWebView",
+    // Teams.
+    r"LocalCache\Microsoft\MSTeams\EBWebView",
+];
+
+/// WebView2 is Edge inside an app: the same caches as a Chromium browser,
+/// next to the app's own data (IndexedDB, Service Worker...).
+fn webview_roots() -> Vec<String> {
+    let mut out = Vec::new();
+    for folder in WEBVIEW_FOLDERS {
+        let data = format!(r"%LOCALAPPDATA%\Packages\*\{folder}");
+        for cache in CHROMIUM_PROFILE_CACHES {
+            out.push(format!(r"{data}\*\{cache}"));
+        }
+        for cache in CHROMIUM_SHARED_CACHES.into_iter().chain([CHROMIUM_METRICS]) {
+            out.push(format!(r"{data}\{cache}"));
+        }
+    }
+    out
+}
+
 /// The built-in cleaning categories, in display order, with names and
 /// descriptions in the current language.
 pub fn builtin_providers() -> Vec<ProviderDef> {
@@ -614,6 +649,10 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
             ],
             min_age_hours: DAY,
             ..B::folders("store_apps", PerUser)
+        },
+        B {
+            more_roots: webview_roots(),
+            ..B::folders("webview_apps", PerUser)
         },
         B {
             roots: &[r"%LOCALAPPDATA%\Microsoft\Terminal Server Client\Cache"],
@@ -857,6 +896,21 @@ mod tests {
         for root in &p.roots {
             assert!(!root.to_ascii_lowercase().contains("program files"));
             assert!(!root.to_ascii_lowercase().contains("installer2"));
+        }
+    }
+
+    #[test]
+    fn webview_roots_are_caches_inside_a_package() {
+        let p = provider("webview_apps");
+        assert_eq!(p.min_level, Some(Level::Standard));
+        for root in &p.roots {
+            assert!(
+                root.starts_with(r"%LOCALAPPDATA%\Packages\*\Local"),
+                "{root}"
+            );
+            assert!(root.contains(r"\EBWebView\"), "{root}");
+            let last = root.rsplit('\\').next().unwrap();
+            assert!(last.contains("Cache") || last == CHROMIUM_METRICS, "{root}");
         }
     }
 
