@@ -316,6 +316,17 @@ pub static CATEGORY_TEXTS: &[CategoryText] = &[
         ),
     },
     CategoryText {
+        id: "npm_cache",
+        it: (
+            "Cache npm",
+            "Pacchetti scaricati da npm (Node.js), riscaricati alla prossima installazione. Meglio con npm fermo. Solo se attivata a mano.",
+        ),
+        en: (
+            "npm cache",
+            "Packages downloaded by npm (Node.js), downloaded again at the next install. Best while npm is not running. Only when enabled by hand.",
+        ),
+    },
+    CategoryText {
         id: "prefetch",
         it: (
             "Prefetch",
@@ -586,6 +597,13 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
             min_level: Some(Level::Deep),
             ..B::folders("recycle_bin", PerUser)
         },
+        // Whole, with no minimum age: its index must not point to packages
+        // that are gone.
+        B {
+            roots: &[r"%LOCALAPPDATA%\npm-cache\_cacache"],
+            min_level: None,
+            ..B::folders("npm_cache", PerUser)
+        },
         B {
             roots: &[r"%WINDIR%\Prefetch"],
             include: &["*.pf"],
@@ -649,6 +667,23 @@ mod tests {
             let last = root.rsplit('\\').next().unwrap();
             assert!(last.contains("Cache"), "{root}");
         }
+    }
+
+    fn provider(id: &str) -> ProviderDef {
+        builtin_providers()
+            .into_iter()
+            .find(|p| p.id == id)
+            .unwrap()
+    }
+
+    /// The whole package cache and nothing else of npm, only by hand.
+    #[test]
+    fn npm_cache_is_manual_and_whole() {
+        let p = provider("npm_cache");
+        assert_eq!(p.min_level, None);
+        assert_eq!(p.roots, [r"%LOCALAPPDATA%\npm-cache\_cacache"]);
+        assert_eq!(p.filter.min_age_hours, 0);
+        assert!(p.filter.include.is_empty() && p.filter.recursive);
     }
 
     #[test]

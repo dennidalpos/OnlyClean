@@ -6,6 +6,10 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 (Get-FileHash .\OnlyClean-<version>-x64.msi -Algorithm SHA256).Hash
 ```
 
+## Unreleased
+
+- New category **npm cache**, off at every level: it empties the package cache of npm (Node.js), often more than 1 GB on a developer's PC. npm downloads the packages again when it needs them.
+
 ## 0.2.9 (2026-12-23)
 
 - Service, command line: files and folders whose path is longer than about 260 characters, or whose name ends with a dot or a space, are now cleaned. Before, such files were counted as found but stayed on the disk, and deeper folders were not even listed, with no error.

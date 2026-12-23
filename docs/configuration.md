@@ -18,7 +18,7 @@ Each level includes the categories of the levels below it.
 | `standard` (default) | Internet cache, browser caches (Edge, Chrome, Brave, Vivaldi, Opera, Firefox), DirectX and video driver shader caches, Microsoft Store app caches (older than 24 h), Remote Desktop cache, error reports, Delivery Optimization, system logs older than 30 days |
 | `deep` | Windows Update downloads older than 10 days, crash dumps, recycle bin |
 
-`prefetch` is never enabled by a level, only by hand. Any category can be forced on or off in `[providers]`.
+`npm_cache` and `prefetch` are never enabled by a level, only by hand. Any category can be forced on or off in `[providers]`.
 
 ## Built-in categories
 
@@ -43,6 +43,7 @@ Each level includes the categories of the levels below it.
 | `crash_dumps_system` | Crash dumps (system) (Dump arresti (sistema)) | system | deep | `%WINDIR%\Minidump`, `%WINDIR%\LiveKernelReports` | `*.dmp` |
 | `wu_download` | Windows Update downloads (Download di Windows Update) | system | deep | `%WINDIR%\SoftwareDistribution\Download` | older than 10 days; skipped while the Windows Update service is running |
 | `recycle_bin` | Recycle bin (Cestino) | per user | deep | the recycle bin on every fixed drive | everything |
+| `npm_cache` | npm cache (Cache npm) | per user | by hand only | `%LOCALAPPDATA%\npm-cache\_cacache`, npm's default folder; a cache moved with `npm config set cache` is not found | everything. npm downloads the packages again when it needs them. |
 | `prefetch` | Prefetch | system | by hand only | `%WINDIR%\Prefetch` | `*.pf`. Not recommended: the first start of each application gets slower. |
 
 A file's age is the newest of its creation and modification times, so an old file just extracted into a temp folder is not deleted right away. Empty subfolders are removed in most categories, never the category's own folder.
