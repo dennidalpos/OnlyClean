@@ -104,6 +104,6 @@ Each `[[custom_rule]]` adds a folder with its own filter. Two names that differ 
 - **include / exclude:** case-insensitive glob patterns. A pattern without `\` or `/` matches the file name, otherwise the path relative to the folder. Empty `include` means every file.
 - **action:** `delete`, `recycle_bin` or `report_only` (the default: only count and list).
 
-`recycle_bin` works only when the clean runs without privileges, that is `onlyclean clean` from a normal prompt. From the service or an elevated process the rule only lists the files, because moving to the recycle bin goes by path and a link could redirect it. Use `delete` to free space through the service.
+`recycle_bin` works only when the clean runs without privileges, that is `onlyclean clean` from a normal prompt. From the service or an elevated process the rule only lists the files, because moving to the recycle bin goes by path and a link could redirect it. Where a file cannot go to the bin (network and many removable drives, a bin switched off, a file too large for it) Windows would delete it for good: OnlyClean leaves it where it is and reports an error. Use `delete` to free space through the service.
 
 The guard of the [security rules](security.md) applies to custom rules too: they can never point at a protected folder.

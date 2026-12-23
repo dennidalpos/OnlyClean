@@ -8,6 +8,7 @@ pub mod fsx;
 pub mod guard;
 pub mod handle;
 pub mod impersonate;
+pub mod recycle;
 
 use browser::BrowserLock;
 pub use clean::ProgressFn;

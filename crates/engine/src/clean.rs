@@ -201,7 +201,7 @@ fn age(entry: &Entry, now: SystemTime) -> Duration {
         .unwrap_or(Duration::ZERO)
 }
 
-fn is_locked(e: &std::io::Error) -> bool {
+pub(crate) fn is_locked(e: &std::io::Error) -> bool {
     // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_USER_MAPPED_FILE
     matches!(e.raw_os_error(), Some(32 | 33 | 1224))
 }
@@ -311,7 +311,7 @@ impl Walk<'_> {
         });
         let result = match self.action {
             Action::ReportOnly => return,
-            Action::RecycleBin => fsx::send_to_recycle_bin(path),
+            Action::RecycleBin => crate::recycle::send_to_recycle_bin(path),
             Action::Delete => handle::delete(path, false),
         };
         match result {
