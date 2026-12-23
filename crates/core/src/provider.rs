@@ -303,6 +303,17 @@ pub static CATEGORY_TEXTS: &[CategoryText] = &[
         ),
     },
     CategoryText {
+        id: "cloud_logs",
+        it: (
+            "Log di OneDrive e Google Drive",
+            "Log dei programmi OneDrive e Google Drive più vecchi di 30 giorni. I file sincronizzati non vengono toccati.",
+        ),
+        en: (
+            "OneDrive and Google Drive logs",
+            "Logs of the OneDrive and Google Drive programs older than 30 days. Synced files are not touched.",
+        ),
+    },
+    CategoryText {
         id: "crash_dumps_user",
         it: (
             "Dump arresti (utente)",
@@ -626,6 +637,27 @@ pub fn builtin_providers() -> Vec<ProviderDef> {
             remove_empty_dirs: false,
             ..B::folders("old_logs", System)
         },
+        // By name: the OneDrive folder also holds the keys that decode its
+        // logs and small databases, and Drive's logs have no extension.
+        B {
+            roots: &[
+                r"%LOCALAPPDATA%\Microsoft\OneDrive\logs",
+                r"%LOCALAPPDATA%\Microsoft\OneDrive\setup\logs",
+                r"%LOCALAPPDATA%\Google\DriveFS\Logs",
+            ],
+            include: &[
+                "*.odl",
+                "*.odlgz",
+                "*.odlsent",
+                "*.aodl",
+                "*.log",
+                "structured_log_*",
+                "drive_fs*.txt",
+            ],
+            min_age_hours: 30 * DAY,
+            remove_empty_dirs: false,
+            ..B::folders("cloud_logs", PerUser)
+        },
         B {
             roots: &[r"%LOCALAPPDATA%\CrashDumps"],
             include: &["*.dmp"],
@@ -775,6 +807,19 @@ mod tests {
         assert!(!icons.filter.recursive);
         assert_eq!(icons.min_level, Some(Level::Standard));
         assert_eq!(thumbs.min_level, Some(Level::Light));
+    }
+
+    #[test]
+    fn cloud_logs_are_old_log_files_only() {
+        let p = provider("cloud_logs");
+        assert_eq!(p.filter.min_age_hours, 30 * 24);
+        assert_eq!(p.min_level, Some(Level::Standard));
+        assert!(!p.filter.remove_empty_dirs);
+        assert!(
+            p.roots
+                .iter()
+                .all(|r| r.to_ascii_lowercase().ends_with(r"\logs"))
+        );
     }
 
     #[test]

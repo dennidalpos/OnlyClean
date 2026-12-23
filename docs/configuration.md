@@ -15,7 +15,7 @@ Each level includes the categories of the levels below it.
 | Level | Adds |
 |---|---|
 | `light` | User temp, Windows temp, SYSTEM temp (`SystemTemp`) and service temp (older than 24 h), thumbnails |
-| `standard` (default) | Icon cache, Internet cache, browser caches (Edge, Chrome, Brave, Vivaldi, Opera, Firefox), Thunderbird cache, DirectX and video driver shader caches, Microsoft Store app caches (older than 24 h), Remote Desktop cache, error reports, Delivery Optimization, system logs older than 30 days |
+| `standard` (default) | Icon cache, Internet cache, browser caches (Edge, Chrome, Brave, Vivaldi, Opera, Firefox), Thunderbird cache, DirectX and video driver shader caches, Microsoft Store app caches (older than 24 h), Remote Desktop cache, error reports, Delivery Optimization, system logs and OneDrive/Google Drive logs older than 30 days |
 | `deep` | Windows Update downloads older than 10 days, crash dumps, recycle bin |
 
 `npm_cache` and `prefetch` are never enabled by a level, only by hand. Any category can be forced on or off in `[providers]`.
@@ -41,6 +41,7 @@ Each level includes the categories of the levels below it.
 | `wer_system` | Error reporting (system) (Segnalazione errori (sistema)) | system | standard | `%PROGRAMDATA%\Microsoft\Windows\WER\ReportArchive`, `ReportQueue`, `Temp` | everything |
 | `delivery_optimization` | Delivery Optimization (Ottimizzazione recapito) | system | standard | Delivery Optimization cache of the NetworkService profile | everything |
 | `old_logs` | Old system logs (Log di sistema vecchi) | system | standard | `%WINDIR%\Logs\CBS`, `DISM`, `MoSetup`, `WindowsUpdate`, `waasmedic`, `SIH`, `NetSetup`, `DPX` | `*.log`, `*.cab`, `*.etl` older than 30 days |
+| `cloud_logs` | OneDrive and Google Drive logs (Log di OneDrive e Google Drive) | per user | standard | `%LOCALAPPDATA%\Microsoft\OneDrive\logs` and `setup\logs`, `%LOCALAPPDATA%\Google\DriveFS\Logs`; never the synced folders | `*.odl`, `*.odlgz`, `*.odlsent`, `*.aodl`, `*.log`, `structured_log_*`, `drive_fs*.txt` older than 30 days |
 | `crash_dumps_user` | Crash dumps (user) (Dump arresti (utente)) | per user | deep | `%LOCALAPPDATA%\CrashDumps` | `*.dmp` |
 | `crash_dumps_system` | Crash dumps (system) (Dump arresti (sistema)) | system | deep | `%WINDIR%\Minidump`, `%WINDIR%\LiveKernelReports` and the file `%WINDIR%\MEMORY.DMP`, the full dump of the last blue screen; one that Windows is set to write elsewhere is not found | `*.dmp` |
 | `wu_download` | Windows Update downloads (Download di Windows Update) | system | deep | `%WINDIR%\SoftwareDistribution\Download` | older than 10 days; skipped while the Windows Update service is running |

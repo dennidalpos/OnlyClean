@@ -12,6 +12,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - New category **Thunderbird cache**, from the Standard level: it is skipped while Thunderbird is open, like a browser's, and never touches mail.
 - **Crash dumps (system)**, at the Deep level, now also removes `C:\Windows\MEMORY.DMP`, the full dump of the last blue screen, which can take several GB. The Windows folder itself stays protected.
 - New category **Icon cache**, from the Standard level: File Explorer's `iconcache_*.db` files, rebuilt by Windows. Those in use are skipped.
+- New category **OneDrive and Google Drive logs**, from the Standard level: log files older than 30 days of the two programs. Synced files are never touched.
 
 ## 0.2.9 (2026-12-23)
 

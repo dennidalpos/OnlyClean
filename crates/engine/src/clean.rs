@@ -629,6 +629,36 @@ mod tests {
         assert!(r.join("MEMORY.DMP").exists() && r.join("target/keep.dmp").exists());
     }
 
+    /// The names found in the real folders of OneDrive and Google Drive.
+    #[test]
+    fn cloud_logs_leave_keys_and_databases() {
+        let p = onlyclean_core::builtin_providers()
+            .into_iter()
+            .find(|p| p.id == "cloud_logs")
+            .unwrap();
+        let m = Matcher::new(&p.filter).unwrap();
+        for name in [
+            "SyncEngine-2026-01-01.0101.1.1.odl",
+            "SyncEngine-2026-01-01.0101.1.1.odlgz",
+            "SyncEngine-2026-01-01.0101.1.1.aodl",
+            "Install.log",
+            "structured_log_global",
+            "drive_fs_1.txt",
+        ] {
+            assert!(m.included(name, &format!("Common/{name}")), "{name}");
+        }
+        for name in [
+            "general.keystore",
+            "SubmissionPayload.json",
+            "telemetry-dll-ramp-value.txt",
+            "microsoftNucleusTelemetryCache.otc",
+            "microsoftNucleusTelemetryCache.otc-shm",
+            "microsoftNucleusTelemetryCache.otc-wal",
+        ] {
+            assert!(!m.included(name, &format!("Common/{name}")), "{name}");
+        }
+    }
+
     #[test]
     fn dry_run_counts_without_deleting() {
         let t = tree();
