@@ -303,6 +303,20 @@ fn jobs(provider: &ProviderDef, profiles: &[Profile], cat: &mut CategoryReport) 
     out
 }
 
+/// Everything in a user's folder of `$Recycle.Bin` but its own desktop.ini,
+/// which makes Explorer show it as a bin. One inside a deleted folder goes
+/// with that folder.
+fn bin_filter() -> (Filter, Matcher) {
+    let filter = Filter {
+        remove_empty_dirs: true,
+        ..Filter::default()
+    };
+    let matcher = Matcher::new(&filter)
+        .expect("no patterns to be invalid")
+        .keep_in_root("desktop.ini");
+    (filter, matcher)
+}
+
 fn recycle_bin(
     target: &Target,
     profiles: &[Profile],
@@ -344,12 +358,7 @@ fn recycle_bin(
         return;
     }
     // All users: walk each profile's own folder in every drive's $Recycle.Bin.
-    let filter = Filter {
-        exclude: vec!["desktop.ini".into()],
-        remove_empty_dirs: true,
-        ..Filter::default()
-    };
-    let matcher = Matcher::new(&filter).expect("static patterns are valid");
+    let (filter, matcher) = bin_filter();
     for drive in fsx::fixed_drives() {
         for sid in profiles.iter().filter_map(|p| p.sid.as_deref()) {
             let root = drive.join("$Recycle.Bin").join(sid);
@@ -421,6 +430,41 @@ mod progress_tests {
                 .iter()
                 .any(|n| n.contains("Interrotto") || n.contains("Stopped"))
         );
+    }
+
+    #[test]
+    fn only_the_desktop_ini_of_the_bin_itself_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(t.path()).unwrap();
+        let root = handle::without_verbatim(root);
+        let deleted = root.join("$RABC123").join("Pictures");
+        std::fs::create_dir_all(&deleted).unwrap();
+        for file in [
+            root.join("Desktop.ini"),
+            root.join("$IABC123"),
+            root.join("$RABC123").join("desktop.ini"),
+            deleted.join("desktop.ini"),
+            deleted.join("a.jpg"),
+        ] {
+            std::fs::write(file, b"x").unwrap();
+        }
+        let (filter, matcher) = bin_filter();
+        let opts = RunOptions {
+            dry_run: false,
+            schedule_locked_on_reboot: false,
+            cancel: Vec::new(),
+            impersonate_users: false,
+            ticker: None,
+        };
+        let mut cat = CategoryReport::new("recycle_bin", "bin");
+        process_root(&root, &filter, &matcher, Action::Delete, &opts, &mut cat);
+        assert_eq!((cat.deleted_files, cat.error_count), (4, 0), "{cat:?}");
+        let left: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left, ["Desktop.ini"]);
     }
 
     #[test]

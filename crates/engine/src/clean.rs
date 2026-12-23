@@ -25,6 +25,8 @@ pub struct Matcher {
     has_include: bool,
     exclude_name: GlobSet,
     exclude_path: GlobSet,
+    /// A name kept only directly in the root, not deeper.
+    keep_in_root: Option<&'static str>,
 }
 
 fn build(patterns: &[String]) -> Result<(GlobSet, GlobSet), String> {
@@ -66,12 +68,24 @@ impl Matcher {
             include_path,
             exclude_name,
             exclude_path,
+            keep_in_root: None,
         })
+    }
+
+    /// Keeps the file `name` of the root itself; the same name further down
+    /// follows the filter.
+    pub fn keep_in_root(mut self, name: &'static str) -> Matcher {
+        self.keep_in_root = Some(name);
+        self
     }
 
     /// `rel` uses `/` separators and is relative to the root.
     pub fn excluded(&self, name: &str, rel: &str) -> bool {
-        self.exclude_name.is_match(name) || self.exclude_path.is_match(rel)
+        self.exclude_name.is_match(name)
+            || self.exclude_path.is_match(rel)
+            || self
+                .keep_in_root
+                .is_some_and(|kept| rel.eq_ignore_ascii_case(kept))
     }
 
     pub fn included(&self, name: &str, rel: &str) -> bool {
