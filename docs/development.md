@@ -84,11 +84,13 @@ pwsh scripts\build-msi.ps1     # -> artifacts\OnlyClean-<version>-x64.msi
 
 When you test an installed build, remember that the service runs the startup clean whenever it starts within 15 minutes of the Windows start, so also after an install or a restart of the service in that time.
 
+To compare with an older version without installing it, `msiexec /a <old msi> /qn TARGETDIR=<empty folder>` only unpacks its files; run the `onlyclean.exe` found there.
+
 WiX stays on v5 on purpose: from v6 its use requires accepting the "Open Source Maintenance Fee" license.
 
 ## Release
 
 1. Update the version in the workspace `Cargo.toml` (and the internal dependencies), then `cargo update --workspace --offline`.
-2. Turn `## Unreleased` in [CHANGELOG.md](../CHANGELOG.md) into `## X.Y.Z (date)`: the release notes are that section. Update the release badge and the MSI file names in the [README](../README.md) and the [installation guide](installation.md).
+2. Turn `## Unreleased` in [CHANGELOG.md](../CHANGELOG.md) into `## X.Y.Z (date)`: the release notes are that section. Update the MSI file names in the [README](../README.md) and the [installation guide](installation.md), and the version in [CREDITS](../CREDITS.md).
 3. Commit and push, build the MSI and test it on a real machine as administrator.
-4. `git tag vX.Y.Z` and `git push origin vX.Y.Z`. The `Release` workflow builds the MSI and publishes the release with its `.sha256` file and the notes.
+4. When CI is green on that commit, `git tag -a vX.Y.Z -m "OnlyClean X.Y.Z"` and `git push origin vX.Y.Z`. The `Release` workflow builds the MSI and publishes the release with its `.sha256` file and the notes.

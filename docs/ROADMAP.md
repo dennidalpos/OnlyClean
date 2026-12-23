@@ -40,3 +40,12 @@
    - On hold: Opera's caches below `%APPDATA%` (`Code Cache`, `GPUCache`, `ShaderCache`), not cleaned today.
    - Recycle bin icon updated by the tray after a clean. ✅ (0.2.8, verified with the MSI)
    - `cargo audit` in CI, with the accepted advisories in `.cargo/audit.toml`. ✅
+   - Second audit, nine fixes (0.2.9, see the changelog). ✅
+     - Paths over 260 characters and names ending with a dot or a space are cleaned.
+     - The `recycle_bin` action keeps the file where there is no bin (verified with the real bin and on a drive without one).
+     - Registry: commands without quotes are no longer taken for missing programs; key names with non-English letters.
+     - Low disk space during a pause; `desktop.ini` folders left in the recycle bin.
+     - The tray confirmation turns off when the settings change after a scan (verified in the tray window).
+     - Logs always in English, no refused paths in the Event Log (verified with the console service).
+   - Upgrade from 0.2.8 to 0.2.9 with the MSI: service, tray, configuration and a scan. ✅ (verified on a real machine)
+   - To verify on a real machine: a clean by the installed 0.2.9, at startup or on request, and its log.
