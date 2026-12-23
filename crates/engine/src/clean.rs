@@ -591,6 +591,36 @@ mod tests {
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), 0);
     }
 
+    /// Beyond 260 characters, or with a dot at the end, Windows finds a path
+    /// only in its `\\?\` form.
+    #[test]
+    fn long_and_odd_names_are_cleaned() {
+        let t = tempfile::tempdir().unwrap();
+        // std and the verbatim form, to create what the engine must find.
+        let base = fs::canonicalize(t.path()).unwrap();
+        let short = base.join("d".repeat(100));
+        let deep = base
+            .join("e".repeat(120))
+            .join("g".repeat(120))
+            .join("h".repeat(60));
+        fs::create_dir_all(&short).unwrap();
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(short.join("f".repeat(200)), b"12345").unwrap();
+        fs::write(deep.join("x.tmp"), b"12345").unwrap();
+        fs::write(base.join("odd."), b"12345").unwrap();
+        // A sibling that the name without its dot would hit.
+        fs::write(base.join("odd"), b"12345").unwrap();
+        let f = Filter {
+            remove_empty_dirs: true,
+            ..Filter::default()
+        };
+        assert_eq!(run(t.path(), &f, Action::Delete, true).files, 4);
+        let r = run(t.path(), &f, Action::Delete, false);
+        assert_eq!(r.error_count, 0, "{:?}", r.errors);
+        assert_eq!((r.files, r.deleted_files, r.removed_dirs), (4, 4, 4));
+        assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
+    }
+
     #[test]
     fn locked_files_are_skipped() {
         use std::os::windows::fs::OpenOptionsExt;

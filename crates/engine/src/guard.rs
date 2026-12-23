@@ -10,6 +10,7 @@
 //! protected place are caught too.
 
 use crate::context::Profile;
+use crate::handle::without_verbatim;
 use onlyclean_i18n::t;
 use std::path::{Path, PathBuf};
 
@@ -35,7 +36,8 @@ fn literal(path: &Path) -> String {
 }
 
 fn norm(path: &Path) -> String {
-    let canonical = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let canonical =
+        without_verbatim(dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
     let mut s = canonical
         .display()
         .to_string()
@@ -198,8 +200,9 @@ impl Guard {
 
     /// Returns the canonical root when it may be cleaned, or the reason why not.
     pub fn check_root(&self, root: &Path) -> Result<PathBuf, String> {
-        let canonical =
-            dunce::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?;
+        let canonical = dunce::canonicalize(root)
+            .map(without_verbatim)
+            .map_err(|e| format!("{}: {e}", root.display()))?;
         let n = norm(&canonical);
         let display = canonical.display();
         if canonical.parent().is_none() || n.len() <= 3 {
@@ -252,6 +255,24 @@ mod tests {
         assert!(is_same_or_ancestor(r"c:\a", r"c:\a"));
         assert!(!is_same_or_ancestor(r"c:\a", r"c:\ab"));
         assert!(is_same_or_ancestor(r"c:\", r"c:\a"));
+    }
+
+    /// A long root keeps the `\\?\` form when it is canonicalized: the rules
+    /// must see through it.
+    #[test]
+    fn long_roots_follow_the_same_rules() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(tmp.path()).unwrap();
+        let long = base.join("a".repeat(150)).join("b".repeat(150));
+        std::fs::create_dir_all(&long).unwrap();
+        let mut g = guard();
+        let root = g.check_root(&long).unwrap();
+        assert!(!root.display().to_string().starts_with(r"\\"), "{root:?}");
+        g.forbidden_subtrees.push(norm(&base));
+        assert!(g.check_root(&long).is_err());
+        g.forbidden_subtrees.pop();
+        g.protected.push(norm(&long));
+        assert!(g.check_root(&long).is_err());
     }
 
     #[test]

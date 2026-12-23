@@ -12,7 +12,7 @@ use onlyclean_i18n::t;
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows_sys::Wdk::Storage::FileSystem::{
     FILE_DISPOSITION_DELETE, FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE,
@@ -56,6 +56,34 @@ fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
 }
 
+/// `path` for Win32 calls, NUL-terminated and in the `\\?\` form when it
+/// starts with a drive. Without it Windows answers "not found" beyond 260
+/// characters and drops the dots and spaces at the end of a name, so existing
+/// files would look already gone.
+pub fn wide_verbatim(path: &Path) -> Vec<u16> {
+    let s = path.as_os_str();
+    let head: Vec<u16> = s.encode_wide().take(3).collect();
+    let drive = matches!(head[..], [d, 0x3A, 0x5C] if d < 0x80 && (d as u8).is_ascii_alphabetic());
+    if !drive {
+        return wide(s);
+    }
+    // In that form only `\` separates the components.
+    r"\\?\"
+        .encode_utf16()
+        .chain(s.encode_wide().map(|c| if c == 0x2F { 0x5C } else { c }))
+        .chain(Some(0))
+        .collect()
+}
+
+/// `\\?\C:\...`, as a long path comes out of canonicalization, in the usual
+/// `C:\...` form: the one every comparison of paths uses.
+pub fn without_verbatim(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1..3) == Some(br":\") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// The object was not where we expected it (a link appeared, or it moved).
 pub fn moved(path: &Path, actual: &str) -> io::Error {
     io::Error::other(t!(
@@ -78,7 +106,7 @@ impl Drop for Handle {
 /// deleted that a program still holds open fails with `ERROR_DELETE_PENDING`:
 /// Win32 would call it "access denied", like a real denial.
 fn open(path: &Path, access: u32, dir: bool) -> io::Result<Handle> {
-    let w = wide(path.as_os_str());
+    let w = wide_verbatim(path);
     let flags = FILE_FLAG_OPEN_REPARSE_POINT | if dir { FILE_FLAG_BACKUP_SEMANTICS } else { 0 };
     // SAFETY: NUL-terminated path; the handle is owned by `Handle`.
     let h = unsafe {

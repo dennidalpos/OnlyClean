@@ -1,5 +1,6 @@
 //! Thin wrappers around the Win32 calls the engine needs.
 
+use crate::handle::wide_verbatim;
 use std::ffi::OsStr;
 use std::fs::Metadata;
 use std::os::windows::ffi::OsStrExt;
@@ -62,7 +63,7 @@ pub fn is_elevated() -> bool {
 /// Asks Windows to delete a file at the next restart (needs elevation).
 pub fn delete_on_reboot(path: &Path) -> std::io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
-    let p = wide(path.as_os_str());
+    let p = wide_verbatim(path);
     // SAFETY: `p` is a NUL-terminated wide string that outlives the call.
     let ok = unsafe { MoveFileExW(p.as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
     if ok == 0 {
@@ -293,7 +294,7 @@ fn protected_object(path: &Path) -> bool {
     const ACCESS_ALLOWED_ACE_TYPE: u8 = 0x0;
     const ACCESS_ALLOWED_CALLBACK_ACE_TYPE: u8 = 0x9;
     const INHERIT_ONLY_ACE: u8 = 0x8;
-    let w = wide(path.as_os_str());
+    let w = wide_verbatim(path);
     let mut owner: PSID = std::ptr::null_mut();
     let mut dacl: *mut ACL = std::ptr::null_mut();
     let mut sd: *mut std::ffi::c_void = std::ptr::null_mut();
