@@ -96,3 +96,4 @@ WiX stays on v5 on purpose: from v6 its use requires accepting the "Open Source 
 2. Turn `## Unreleased` in [CHANGELOG.md](../CHANGELOG.md) into `## X.Y.Z (date)`: the release notes are that section. Update the MSI file names in the [README](../README.md) and the [installation guide](installation.md), and the version in [CREDITS](../CREDITS.md).
 3. Commit and push, build the MSI and test it on a real machine as administrator.
 4. When CI is green on that commit, `git tag -a vX.Y.Z -m "OnlyClean X.Y.Z"` and `git push origin vX.Y.Z`. The `Release` workflow builds the MSI and publishes the release with its `.sha256` file and the notes.
+5. Check the release page: the MSI, the notes, and the value in the `.sha256` file against the digest GitHub shows for the MSI. It differs from the hash of an MSI built locally from the same commit.

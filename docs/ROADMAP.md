@@ -13,7 +13,7 @@
    - Outcome of HKLM operations through UAC in the tray, and whole categories by name (no command-line length limit). ✅ (0.2.1)
 6. **MSI installer (WiX):** service, tray at sign-in, ACLs on `%ProgramData%\OnlyClean`, silent install with a level property, clean uninstall. ✅ (done before phase 4)
    - Silent upgrade (`/qn`) of an installed version: service and tray running again, configuration kept. ✅ (verified on a real machine)
-   - To verify on a real machine with the current package: clean install, uninstall, `/qn LEVEL=...` (install and uninstall were last done with 0.1.0).
+   - To verify on a real machine with the published package: clean install, uninstall, `/qn LEVEL=...` (install and uninstall were last done with 0.1.0).
    - Tray in the MSI with start at sign-in and a Start menu shortcut. ✅
    - Tray started right at the end of the installation (`LAUNCHTRAY`). ✅ (0.1.4)
    - Streaming progress and Cancel for scans and cleans (protocol 2). ✅ (0.2.0)
@@ -54,5 +54,7 @@
    - Store apps built on WebView2 (WhatsApp, Teams), Thunderbird, npm, Explorer icons, OneDrive and Google Drive logs, NVIDIA installer downloads, `MEMORY.DMP`. ✅ (verified with tests and previews)
    - Registry: entries of the user's PATH whose folder is gone. ✅ (verified with tests and a scan)
    - Upgrade from 0.2.9 to 0.3.0 with the MSI, then a clean of the icon cache and of a closed Store app, whose data stayed. ✅ (verified on a real machine)
+   - GitHub release 0.3.0 with the MSI, SHA-256 and notes. ✅
+   - Not covered: WebView2 programs installed outside the Store.
    - To decide: the level of the icon cache. With the user signed in, Explorer wrote it again at once, at the same size.
    - To verify on a real machine: WhatsApp and Thunderbird closed, npm, and the user's PATH with its restore; Teams and the NVIDIA folders on a PC that has them.
