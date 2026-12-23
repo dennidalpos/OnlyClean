@@ -16,6 +16,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Service: when free space runs low during a pause, the clean now starts at the first check after the pause. Before, it could wait up to 6 more hours, and the log said it had started.
 - Service: emptying the recycle bin no longer leaves behind folders that contained a `desktop.ini` file, such as a deleted copy of Pictures.
 - Tray: after **Scan and clean...**, changing the level, the categories, the custom folders or **All users** turns the confirmation off until a new scan. Before, it stayed on and the clean could remove more than the scan had shown.
+- Service: `service.log` and the Event Log are now always in English, including the notes and errors of a clean, which followed the language of whoever started it. Folders refused by the protection rules are no longer listed in the Event Log, which every user can read: it gives only their number, and `service.log` has the details.
 
 ## 0.2.8 (2026-12-23)
 

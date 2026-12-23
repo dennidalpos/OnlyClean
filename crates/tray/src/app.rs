@@ -1204,7 +1204,7 @@ impl App {
                 })
                 .collect(),
         ));
-        let mut notes: Vec<SharedString> = report.notes.iter().map(|n| n.into()).collect();
+        let mut notes: Vec<SharedString> = report.notes.iter().map(|n| (&**n).into()).collect();
         if !empty.is_empty() {
             let names = empty
                 .iter()
@@ -1853,8 +1853,7 @@ impl App {
                         report
                             .notes
                             .first()
-                            .cloned()
-                            .unwrap_or_else(|| pick("Nessun risultato.", "No result.").into())
+                            .map_or(pick("Nessun risultato.", "No result."), |n| n)
                             .into(),
                     );
                     return;

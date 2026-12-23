@@ -12,6 +12,9 @@
 //! Code-side strings are written with [`t!`], which holds both languages at
 //! the call site, or looked up by key in a static [`Entry`] table with [`tr`].
 
+mod msg;
+pub use msg::Msg;
+
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU8, Ordering};
 

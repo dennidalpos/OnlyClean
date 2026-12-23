@@ -11,7 +11,7 @@
 
 use crate::context::Profile;
 use crate::handle::without_verbatim;
-use onlyclean_i18n::t;
+use onlyclean_i18n::{Msg, t};
 use std::path::{Path, PathBuf};
 
 pub struct Guard {
@@ -152,19 +152,21 @@ impl Guard {
     /// (except on relocated system folders), then [`Guard::check_root`]. For a
     /// per-user category (`owner`), the root must also stay inside that
     /// user's profile once links are resolved.
-    pub fn check_job(&self, root: &Path, owner: Option<&Profile>) -> Result<PathBuf, String> {
+    pub fn check_job(&self, root: &Path, owner: Option<&Profile>) -> Result<PathBuf, Msg> {
         self.check_links(root)?;
         let canonical = self.check_root(root)?;
         if let Some(profile) = owner {
             let home = norm(&profile.dir);
             let n = norm(&canonical);
             if n == home || !is_same_or_ancestor(&home, &n) {
-                return Err(t!(
-                    "{}: fuori dal profilo {}",
-                    "{}: outside the profile {}",
-                    canonical.display(),
-                    profile.dir.display()
-                ));
+                return Err(Msg::new(|| {
+                    t!(
+                        "{}: fuori dal profilo {}",
+                        "{}: outside the profile {}",
+                        canonical.display(),
+                        profile.dir.display()
+                    )
+                }));
             }
         }
         Ok(canonical)
@@ -173,7 +175,7 @@ impl Guard {
     /// Refuses a symlink, junction or mount point in any component of `root`
     /// as written, unless that component is a relocatable system folder or
     /// one of its ancestors.
-    fn check_links(&self, root: &Path) -> Result<(), String> {
+    fn check_links(&self, root: &Path) -> Result<(), Msg> {
         let mut prefix = PathBuf::new();
         for component in root.components() {
             prefix.push(component);
@@ -186,12 +188,14 @@ impl Guard {
             if crate::fsx::is_reparse_point(&meta) {
                 let p = literal(&prefix);
                 if !self.relocatable.iter().any(|r| is_same_or_ancestor(&p, r)) {
-                    return Err(t!(
-                        "{}: il percorso passa per un collegamento ({})",
-                        "{}: the path goes through a link ({})",
-                        root.display(),
-                        prefix.display()
-                    ));
+                    return Err(Msg::new(|| {
+                        t!(
+                            "{}: il percorso passa per un collegamento ({})",
+                            "{}: the path goes through a link ({})",
+                            root.display(),
+                            prefix.display()
+                        )
+                    }));
                 }
             }
         }
@@ -199,38 +203,46 @@ impl Guard {
     }
 
     /// Returns the canonical root when it may be cleaned, or the reason why not.
-    pub fn check_root(&self, root: &Path) -> Result<PathBuf, String> {
+    pub fn check_root(&self, root: &Path) -> Result<PathBuf, Msg> {
         let canonical = dunce::canonicalize(root)
             .map(without_verbatim)
-            .map_err(|e| format!("{}: {e}", root.display()))?;
+            .map_err(|e| Msg::new(|| format!("{}: {e}", root.display())))?;
         let n = norm(&canonical);
         let display = canonical.display();
         if canonical.parent().is_none() || n.len() <= 3 {
-            return Err(t!(
-                "{display}: la radice di un disco non può essere pulita",
-                "{display}: the root of a drive cannot be cleaned"
-            ));
+            return Err(Msg::new(|| {
+                t!(
+                    "{display}: la radice di un disco non può essere pulita",
+                    "{display}: the root of a drive cannot be cleaned"
+                )
+            }));
         }
         if !canonical.is_absolute() {
-            return Err(t!(
-                "{display}: il percorso deve essere assoluto",
-                "{display}: the path must be absolute"
-            ));
+            return Err(Msg::new(|| {
+                t!(
+                    "{display}: il percorso deve essere assoluto",
+                    "{display}: the path must be absolute"
+                )
+            }));
         }
         for p in &self.protected {
             if is_same_or_ancestor(&n, p) {
-                return Err(t!(
-                    "{display}: cartella protetta (contiene o è {p})",
-                    "{display}: protected folder (holds or is {p})"
-                ));
+                return Err(Msg::new(|| {
+                    t!(
+                        "{display}: cartella protetta (contiene o è {p})",
+                        "{display}: protected folder (holds or is {p})"
+                    )
+                }));
             }
         }
         for s in &self.forbidden_subtrees {
             if is_same_or_ancestor(&n, s) || is_same_or_ancestor(s, &n) {
-                return Err(t!(
-                    "{display}: area di sistema o sincronizzata ({s})",
-                    "{display}: system or synced area ({s})"
-                ));
+                return Err(Msg::new(|| {
+                    t!(
+                        "{display}: area di sistema o sincronizzata ({s})",
+                        "{display}: system or synced area ({s})"
+                    )
+                }));
             }
         }
         Ok(canonical)

@@ -5,7 +5,7 @@
 //! success. `IFileOperation` says before each deletion whether the item is
 //! going to the bin: when it is not, the deletion is aborted there.
 
-use onlyclean_i18n::t;
+use onlyclean_i18n::{Msg, t};
 use std::ffi::c_void;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
@@ -282,20 +282,24 @@ pub fn send_to_recycle_bin(path: &Path) -> io::Result<()> {
         perform(operation.0)
     };
     if sink.refused.load(Ordering::SeqCst) {
-        return Err(io::Error::other(t!(
-            "il cestino non è disponibile per questo file, lasciato al suo posto",
-            "the recycle bin is not available for this file, left where it is"
-        )));
+        return Err(io::Error::other(Msg::new(|| {
+            t!(
+                "il cestino non è disponibile per questo file, lasciato al suo posto",
+                "the recycle bin is not available for this file, left where it is"
+            )
+        })));
     }
     check(sink.result.load(Ordering::SeqCst))?;
     check(performed)?;
     if sink.recycled.load(Ordering::SeqCst) {
         Ok(())
     } else {
-        Err(io::Error::other(t!(
-            "Windows non ha confermato lo spostamento nel cestino",
-            "Windows did not confirm the move to the recycle bin"
-        )))
+        Err(io::Error::other(Msg::new(|| {
+            t!(
+                "Windows non ha confermato lo spostamento nel cestino",
+                "Windows did not confirm the move to the recycle bin"
+            )
+        })))
     }
 }
 

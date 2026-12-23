@@ -1,4 +1,4 @@
-use onlyclean_i18n::{plural, t};
+use onlyclean_i18n::{Msg, plural, t};
 use serde::{Deserialize, Serialize};
 
 /// Result of one category, for a scan (preview) or a clean.
@@ -19,9 +19,9 @@ pub struct CategoryReport {
     pub locked_files: u64,
     pub scheduled_on_reboot: u64,
     /// Folders refused by the safety guard, with the reason.
-    pub refused: Vec<String>,
+    pub refused: Vec<Msg>,
     /// Other errors (access denied, ...), capped to keep reports small.
-    pub errors: Vec<String>,
+    pub errors: Vec<Msg>,
     pub error_count: u64,
     /// Largest matching files, for the preview.
     pub largest: Vec<(String, u64)>,
@@ -39,10 +39,10 @@ impl CategoryReport {
         }
     }
 
-    pub fn error(&mut self, message: String) {
+    pub fn error(&mut self, message: impl Into<Msg>) {
         self.error_count += 1;
         if self.errors.len() < MAX_ERRORS {
-            self.errors.push(message);
+            self.errors.push(message.into());
         }
     }
 
@@ -84,7 +84,7 @@ pub struct Report {
     pub dry_run: bool,
     pub categories: Vec<CategoryReport>,
     /// Notes such as "system categories skipped: not elevated".
-    pub notes: Vec<String>,
+    pub notes: Vec<Msg>,
     /// Stopped before the end (Cancel, service shutdown, client gone).
     /// Missing in reports from older services.
     #[serde(default)]

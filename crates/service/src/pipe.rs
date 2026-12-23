@@ -239,7 +239,11 @@ fn handle_client(app: &App, pipe: Handle) -> File {
             message: onlyclean_i18n::t!("richiesta non valida: {e}", "invalid request: {e}"),
         },
     });
-    if let Err(e) = write_response(&mut file, &response, RESPONSE_TIMEOUT) {
+    // Also the messages of a report, kept in both languages until here.
+    let sent = onlyclean_i18n::with_lang(lang, || {
+        write_response(&mut file, &response, RESPONSE_TIMEOUT)
+    });
+    if let Err(e) = sent {
         log::warn(&format!("answer to {}: {e}", caller.name));
     }
     file

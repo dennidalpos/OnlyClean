@@ -15,8 +15,10 @@ pub use clean::ProgressFn;
 use clean::{Matcher, RunOptions, Ticker, process_browser_root, process_root};
 use context::{Profile, expand_template, resolve_wildcards};
 use guard::Guard;
-use onlyclean_core::{Action, CategoryReport, Filter, Kind, ProviderDef, Report, Scope};
-use onlyclean_i18n::{pick, t};
+use onlyclean_core::{
+    Action, CategoryReport, Filter, Kind, ProviderDef, Report, Scope, category_name,
+};
+use onlyclean_i18n::{Msg, pick, t};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -114,13 +116,13 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
 
     let mut target = options.target.clone();
     if target == Target::AllUsers && !elevated {
-        report.notes.push(
-            pick(
-                "Tutti gli utenti richiede privilegi di amministratore: pulito solo l'utente corrente.",
-                "All users needs administrator rights: only the current user was cleaned.",
+        report.notes.push(Msg::new(|| {
+            t!(
+                "Tutti gli utenti richiede privilegi di amministratore: pulito solo l'utente \
+                 corrente.",
+                "All users needs administrator rights: only the current user was cleaned."
             )
-            .into(),
-        );
+        }));
         target = Target::CurrentUser;
     }
     let profiles: Vec<Profile> = match &target {
@@ -152,37 +154,44 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
         // Built-in system categories are pointless without elevation; custom
         // folders run with whatever access the caller has.
         if provider.builtin && provider.scope == Scope::System && !elevated {
-            skipped_system.push(provider.name.clone());
+            skipped_system.push(provider);
             continue;
         }
         if provider.scope == Scope::PerUser && profiles.is_empty() {
             continue;
         }
         if skip_while_service_active(provider, options.dry_run, fsx::service_active) {
-            report.notes.push(t!(
-                "{} saltata: il servizio Windows Update è attivo e potrebbe usare quei file. \
-                 Riprova più tardi.",
-                "{} skipped: the Windows Update service is running and may use those files. \
-                 Try again later.",
-                provider.name
-            ));
+            report.notes.push(Msg::new(|| {
+                t!(
+                    "{} saltata: il servizio Windows Update è attivo e potrebbe usare quei file. \
+                     Riprova più tardi.",
+                    "{} skipped: the Windows Update service is running and may use those files. \
+                     Try again later.",
+                    category_name(&provider.id, &provider.name)
+                )
+            }));
             continue;
         }
         let mut cat = CategoryReport::new(&provider.id, &provider.name);
         // Moving to the recycle bin goes by path through the shell: with
         // administrator or SYSTEM rights it could be redirected by a link,
         // so there the rule only reports.
-        let action = if provider.action == Action::RecycleBin && elevated && !options.dry_run {
-            report.notes.push(t!(
-                "{}: file solo elencati e lasciati al loro posto, perché dal servizio o con \
-                 privilegi di amministratore lo spostamento nel cestino non si esegue. Per \
-                 liberare spazio usa l'azione \"elimina\", oppure \"onlyclean clean\" senza \
-                 privilegi.",
-                "{}: files only listed and left where they are, because the service and \
-                 administrator rights never move to the recycle bin. To free space use the \
-                 \"delete\" action, or \"onlyclean clean\" without privileges.",
-                provider.name
-            ));
+        let only_lists = provider.action == Action::RecycleBin && elevated && !options.dry_run;
+        if only_lists {
+            report.notes.push(Msg::new(|| {
+                t!(
+                    "{}: file solo elencati e lasciati al loro posto, perché dal servizio o \
+                     con privilegi di amministratore lo spostamento nel cestino non si esegue. \
+                     Per liberare spazio usa l'azione \"elimina\", oppure \"onlyclean clean\" \
+                     senza privilegi.",
+                    "{}: files only listed and left where they are, because the service and \
+                     administrator rights never move to the recycle bin. To free space use the \
+                     \"delete\" action, or \"onlyclean clean\" without privileges.",
+                    category_name(&provider.id, &provider.name)
+                )
+            }));
+        }
+        let action = if only_lists {
             Action::ReportOnly
         } else {
             provider.action
@@ -226,12 +235,15 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
                         }
                     }
                     if !open_browsers.is_empty() {
-                        report.notes.push(t!(
-                            "Cache lasciate perché il browser è aperto: {}. Chiudilo e riprova.",
-                            "Caches left alone because the browser is open: {}. Close it and \
-                             try again.",
-                            open_browsers.join(", ")
-                        ));
+                        report.notes.push(Msg::new(|| {
+                            t!(
+                                "Cache lasciate perché il browser è aperto: {}. Chiudilo e \
+                                 riprova.",
+                                "Caches left alone because the browser is open: {}. Close it \
+                                 and try again.",
+                                open_browsers.join(", ")
+                            )
+                        }));
                     }
                 }
             },
@@ -243,16 +255,22 @@ pub fn run(providers: &[ProviderDef], options: &Options) -> Report {
     }
     if run_opts.cancelled() {
         report.cancelled = true;
-        report
-            .notes
-            .push(pick("Interrotto prima del termine.", "Stopped before the end.").into());
+        report.notes.push(Msg::new(|| {
+            pick("Interrotto prima del termine.", "Stopped before the end.").into()
+        }));
     }
     if !skipped_system.is_empty() {
-        report.notes.push(t!(
-            "Categorie di sistema saltate (servono privilegi di amministratore): {}.",
-            "System categories skipped (they need administrator rights): {}.",
-            skipped_system.join(", ")
-        ));
+        report.notes.push(Msg::new(|| {
+            t!(
+                "Categorie di sistema saltate (servono privilegi di amministratore): {}.",
+                "System categories skipped (they need administrator rights): {}.",
+                skipped_system
+                    .iter()
+                    .map(|p| category_name(&p.id, &p.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        }));
     }
     report
 }
@@ -333,13 +351,13 @@ fn recycle_bin(
             .into(),
         );
         let Some((bytes, items)) = fsx::recycle_bin_query() else {
-            return cat.error(
+            return cat.error(Msg::new(|| {
                 pick(
                     "impossibile leggere il cestino",
                     "cannot read the recycle bin",
                 )
-                .into(),
-            );
+                .into()
+            }));
         };
         cat.files = items;
         cat.bytes = bytes;
@@ -349,10 +367,9 @@ fn recycle_bin(
                     cat.deleted_files = items;
                     cat.deleted_bytes = bytes;
                 }
-                Err(e) => cat.error(t!(
-                    "svuotamento cestino: {e}",
-                    "emptying the recycle bin: {e}"
-                )),
+                Err(e) => cat.error(Msg::new(|| {
+                    t!("svuotamento cestino: {e}", "emptying the recycle bin: {e}")
+                })),
             }
         }
         return;

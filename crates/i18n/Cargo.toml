@@ -8,6 +8,9 @@ authors.workspace = true
 [lints]
 workspace = true
 
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Globalization"] }
 winreg = "0.56.0"

@@ -6,7 +6,7 @@ use onlyclean_core::report::format_bytes;
 use onlyclean_core::{Config, Hive, ProviderDef, Report, Scope};
 use onlyclean_engine::context::all_profiles;
 use onlyclean_engine::{Options, ProgressFn, Target, fsx};
-use onlyclean_i18n::{pick, plural, t};
+use onlyclean_i18n::{Msg, pick, plural, t};
 use onlyclean_ipc::ALL_USERS_SCOPE;
 use onlyclean_ipc::{
     PROTOCOL_VERSION, Request, Response, RunRequest, RunSummary, Status, Trigger, now_unix,
@@ -382,17 +382,14 @@ impl App {
             for line in en(|| category_lines(&report)) {
                 log::info(&line);
             }
-            for note in &report.notes {
-                log::info(note);
+            for line in en(|| note_lines(&report)) {
+                log::info(&line);
             }
-            for c in report.categories.iter().filter(|c| !c.refused.is_empty()) {
-                log::warn(&en(|| {
-                    format!(
-                        "{}: folders refused by the guard: {}",
-                        onlyclean_core::category_name(&c.id, &c.name),
-                        c.refused.join("; ")
-                    )
-                }));
+            if let Some(line) = refused_summary(&report) {
+                log::warn(&line);
+            }
+            for line in en(|| refused_lines(&report)) {
+                log::warn_file(&line);
             }
             for line in en(|| error_lines(&report)) {
                 log::warn_file(&line);
@@ -825,7 +822,7 @@ impl App {
                 if !caller.is_admin {
                     hide_system_paths(&mut report, &providers);
                 }
-                report.notes.extend(notes);
+                report.notes.extend(notes.into_iter().map(Msg::from));
                 Response::Report(report)
             }
         }
@@ -985,6 +982,34 @@ fn category_lines(report: &Report) -> Vec<String> {
     lines
 }
 
+fn note_lines(report: &Report) -> Vec<String> {
+    report.notes.iter().map(ToString::to_string).collect()
+}
+
+/// The folders the guard refused, for service.log only: the paths may name
+/// other users.
+fn refused_lines(report: &Report) -> Vec<String> {
+    let mut lines = Vec::new();
+    for c in &report.categories {
+        let name = onlyclean_core::category_name(&c.id, &c.name);
+        for reason in &c.refused {
+            lines.push(format!("{name}: folder refused by the guard: {reason}"));
+        }
+    }
+    lines
+}
+
+/// How many folders the guard refused, for the Event Log too: no paths.
+fn refused_summary(report: &Report) -> Option<String> {
+    let count: usize = report.categories.iter().map(|c| c.refused.len()).sum();
+    (count > 0).then(|| {
+        format!(
+            "{count} {} refused by the guard: see service.log",
+            plural(count, "folder", "folders")
+        )
+    })
+}
+
 /// The service.log lines for the errors of a clean: one per message kept in
 /// the report (at most `MAX_ERRORS` per category), plus a count of those not
 /// kept, so the logs say which files failed and why.
@@ -1059,6 +1084,44 @@ mod tests {
                 .ends_with(": 3 more errors not listed")
         );
         assert!(error_lines(&Report::default()).is_empty());
+    }
+
+    /// Logs in English while the client gets its own language, from the same
+    /// report; the Event Log line has no path.
+    #[test]
+    fn logs_are_english_and_answers_in_the_language_of_the_client() {
+        use onlyclean_i18n::{Lang, with_lang};
+        let bad = onlyclean_core::CustomRule {
+            name: "Regola".into(),
+            path: std::env::temp_dir().display().to_string(),
+            include: vec!["[".into()],
+            ..Default::default()
+        };
+        // A folder that holds a profile is always refused.
+        let users = onlyclean_core::CustomRule {
+            name: "Utenti".into(),
+            path: std::env::var("PUBLIC").unwrap(),
+            ..Default::default()
+        };
+        let options = Options::new(true, Target::SystemOnly);
+        let report = with_lang(Lang::It, || {
+            onlyclean_engine::run(&[bad.to_provider(), users.to_provider()], &options)
+        });
+
+        let logged = en(|| [refused_lines(&report), error_lines(&report)].concat()).join("\n");
+        assert!(logged.contains("protected folder"), "{logged}");
+        assert!(logged.contains("invalid pattern"), "{logged}");
+        assert!(!logged.contains("protetta"), "{logged}");
+        let sent = with_lang(Lang::It, || serde_json::to_string(&report)).unwrap();
+        assert!(sent.contains("cartella protetta"), "{sent}");
+        assert!(sent.contains("schema non valido"), "{sent}");
+        assert!(!sent.contains("protected folder"), "{sent}");
+
+        assert_eq!(
+            refused_summary(&report).as_deref(),
+            Some("1 folder refused by the guard: see service.log")
+        );
+        assert_eq!(refused_summary(&Report::default()), None);
     }
 
     #[test]

@@ -8,7 +8,7 @@
 //! is read back from the handle and compared with the path we expect inside
 //! the root, and only then is it listed or deleted, through that same handle.
 
-use onlyclean_i18n::t;
+use onlyclean_i18n::{Msg, t};
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
@@ -86,11 +86,13 @@ pub fn without_verbatim(path: PathBuf) -> PathBuf {
 
 /// The object was not where we expected it (a link appeared, or it moved).
 pub fn moved(path: &Path, actual: &str) -> io::Error {
-    io::Error::other(t!(
-        "{}: il percorso è cambiato durante la pulizia (ora porta a {actual}), non toccato",
-        "{}: the path changed during the clean (it now leads to {actual}), left alone",
-        path.display()
-    ))
+    io::Error::other(Msg::new(|| {
+        t!(
+            "{}: il percorso è cambiato durante la pulizia (ora porta a {actual}), non toccato",
+            "{}: the path changed during the clean (it now leads to {actual}), left alone",
+            path.display()
+        )
+    }))
 }
 
 struct Handle(HANDLE);
@@ -187,18 +189,22 @@ fn open_verified(expected: &Path, access: u32, want_dir: bool) -> io::Result<Han
     let h = open(expected, access, want_dir)?;
     let attrs = information(&h)?.dwFileAttributes;
     if attrs & LINK_LIKE != 0 {
-        return Err(io::Error::other(t!(
-            "{}: è un collegamento, non toccato",
-            "{}: it is a link, left alone",
-            expected.display()
-        )));
+        return Err(io::Error::other(Msg::new(|| {
+            t!(
+                "{}: è un collegamento, non toccato",
+                "{}: it is a link, left alone",
+                expected.display()
+            )
+        })));
     }
     if (attrs & FILE_ATTRIBUTE_DIRECTORY != 0) != want_dir {
-        return Err(io::Error::other(t!(
-            "{}: il tipo è cambiato durante la pulizia, non toccato",
-            "{}: its type changed during the clean, left alone",
-            expected.display()
-        )));
+        return Err(io::Error::other(Msg::new(|| {
+            t!(
+                "{}: il tipo è cambiato durante la pulizia, non toccato",
+                "{}: its type changed during the clean, left alone",
+                expected.display()
+            )
+        })));
     }
     let actual = final_path(&h)?;
     if !same_path(&actual, expected) {
@@ -334,11 +340,13 @@ fn delete_clearing_readonly(h: &Handle, expected: &Path, dir: bool) -> io::Resul
     let readonly = attrs & FILE_ATTRIBUTE_READONLY != 0;
     if readonly {
         if before.nNumberOfLinks > 1 {
-            return Err(io::Error::other(t!(
-                "{}: file di sola lettura con altri nomi (hard link), non toccato",
-                "{}: read-only file with other names (hard links), left alone",
-                expected.display()
-            )));
+            return Err(io::Error::other(Msg::new(|| {
+                t!(
+                    "{}: file di sola lettura con altri nomi (hard link), non toccato",
+                    "{}: read-only file with other names (hard links), left alone",
+                    expected.display()
+                )
+            })));
         }
         set_attributes(h, attrs & !FILE_ATTRIBUTE_READONLY)?;
     }

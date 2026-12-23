@@ -3199,6 +3199,7 @@ dependencies = [
 name = "onlyclean-i18n"
 version = "0.2.8"
 dependencies = [
+ "serde",
  "windows-sys 0.61.2",
  "winreg",
 ]

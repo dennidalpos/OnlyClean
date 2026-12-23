@@ -5,7 +5,7 @@ use crate::fsx;
 use crate::handle::{self, Entry};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use onlyclean_core::{Action, CategoryReport, Filter, Progress};
-use onlyclean_i18n::t;
+use onlyclean_i18n::{Msg, t};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::sync::Arc;
@@ -29,7 +29,7 @@ pub struct Matcher {
     keep_in_root: Option<&'static str>,
 }
 
-fn build(patterns: &[String]) -> Result<(GlobSet, GlobSet), String> {
+fn build(patterns: &[String]) -> Result<(GlobSet, GlobSet), Msg> {
     let mut names = GlobSetBuilder::new();
     let mut paths = GlobSetBuilder::new();
     for raw in patterns {
@@ -42,10 +42,12 @@ fn build(patterns: &[String]) -> Result<(GlobSet, GlobSet), String> {
             .literal_separator(true)
             .build()
             .map_err(|e| {
-                t!(
-                    "schema non valido \"{raw}\": {e}",
-                    "invalid pattern \"{raw}\": {e}"
-                )
+                Msg::new(|| {
+                    t!(
+                        "schema non valido \"{raw}\": {e}",
+                        "invalid pattern \"{raw}\": {e}"
+                    )
+                })
             })?;
         if pattern.contains('/') {
             paths.add(glob)
@@ -53,13 +55,13 @@ fn build(patterns: &[String]) -> Result<(GlobSet, GlobSet), String> {
             names.add(glob)
         };
     }
-    let names = names.build().map_err(|e| e.to_string())?;
-    let paths = paths.build().map_err(|e| e.to_string())?;
+    let names = names.build().map_err(|e| Msg::from(e.to_string()))?;
+    let paths = paths.build().map_err(|e| Msg::from(e.to_string()))?;
     Ok((names, paths))
 }
 
 impl Matcher {
-    pub fn new(filter: &Filter) -> Result<Matcher, String> {
+    pub fn new(filter: &Filter) -> Result<Matcher, Msg> {
         let (include_name, include_path) = build(&filter.include)?;
         let (exclude_name, exclude_path) = build(&filter.exclude)?;
         Ok(Matcher {
@@ -248,7 +250,11 @@ impl Walk<'_> {
         let mut entries = match handle::list_dir(dir) {
             Ok(e) => e,
             Err(e) if vanished(&e) || delete_pending(&e) => return,
-            Err(e) => return self.report.error(format!("{}: {e}", dir.display())),
+            Err(e) => {
+                return self
+                    .report
+                    .error(Msg::new(|| format!("{}: {e}", dir.display())));
+            }
         };
         if self.browser.is_some() {
             // The index first: if the browser starts halfway, without it the
@@ -344,27 +350,33 @@ impl Walk<'_> {
                     if fsx::replaceable_by_users(path) {
                         if !self.reboot_refused {
                             self.reboot_refused = true;
-                            self.report.error(t!(
-                                "{}: eliminazione al riavvio non pianificata, la cartella è \
+                            self.report.error(Msg::new(|| {
+                                t!(
+                                    "{}: eliminazione al riavvio non pianificata, la cartella è \
                                  modificabile da utenti non amministratori",
-                                "{}: deletion at restart not scheduled, the folder can be \
+                                    "{}: deletion at restart not scheduled, the folder can be \
                                  changed by non-administrators",
-                                path.display()
-                            ));
+                                    path.display()
+                                )
+                            }));
                         }
                         return;
                     }
                     match fsx::delete_on_reboot(path) {
                         Ok(()) => self.report.scheduled_on_reboot += 1,
-                        Err(e) => self.report.error(t!(
-                            "{}: pianificazione al riavvio: {e}",
-                            "{}: scheduling at restart: {e}",
-                            path.display()
-                        )),
+                        Err(e) => self.report.error(Msg::new(|| {
+                            t!(
+                                "{}: pianificazione al riavvio: {e}",
+                                "{}: scheduling at restart: {e}",
+                                path.display()
+                            )
+                        })),
                     }
                 }
             }
-            Err(e) => self.report.error(format!("{}: {e}", path.display())),
+            Err(e) => self
+                .report
+                .error(Msg::new(|| format!("{}: {e}", path.display()))),
         }
     }
 

@@ -1,6 +1,6 @@
 //! Who and where we clean: user profiles, `%VAR%` expansion and `*` segments.
 
-use onlyclean_i18n::t;
+use onlyclean_i18n::{Msg, t};
 use std::path::{Path, PathBuf};
 
 /// A user profile whose per-user categories are cleaned.
@@ -89,30 +89,31 @@ fn expand_env(text: &str) -> String {
 
 /// Replaces every `%NAME%` using `lookup`. Unknown variables are an error so
 /// that a typo never turns into a different, unintended folder.
-pub fn expand_vars(
-    template: &str,
-    lookup: &dyn Fn(&str) -> Option<String>,
-) -> Result<String, String> {
+pub fn expand_vars(template: &str, lookup: &dyn Fn(&str) -> Option<String>) -> Result<String, Msg> {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
     while let Some(start) = rest.find('%') {
         out.push_str(&rest[..start]);
         let after = &rest[start + 1..];
-        let end = after
-            .find('%')
-            .ok_or_else(|| t!("'%' non chiuso in {template}", "unclosed '%' in {template}"))?;
+        let end = after.find('%').ok_or_else(|| {
+            Msg::new(|| t!("'%' non chiuso in {template}", "unclosed '%' in {template}"))
+        })?;
         let name = after[..end].to_ascii_uppercase();
         if name.is_empty() {
-            return Err(t!(
-                "variabile vuota in {template}",
-                "empty variable in {template}"
-            ));
+            return Err(Msg::new(|| {
+                t!(
+                    "variabile vuota in {template}",
+                    "empty variable in {template}"
+                )
+            }));
         }
         let value = lookup(&name).ok_or_else(|| {
-            t!(
-                "variabile sconosciuta %{name}% in {template}",
-                "unknown variable %{name}% in {template}"
-            )
+            Msg::new(|| {
+                t!(
+                    "variabile sconosciuta %{name}% in {template}",
+                    "unknown variable %{name}% in {template}"
+                )
+            })
         })?;
         out.push_str(&value);
         rest = &after[end + 1..];
@@ -122,7 +123,7 @@ pub fn expand_vars(
 }
 
 /// Expands a path template for a profile (or for the machine when `None`).
-pub fn expand_template(template: &str, profile: Option<&Profile>) -> Result<String, String> {
+pub fn expand_template(template: &str, profile: Option<&Profile>) -> Result<String, Msg> {
     expand_vars(template, &|name| {
         if onlyclean_core::provider::PER_USER_VARS.contains(&name) {
             profile.and_then(|p| p.var(name))
