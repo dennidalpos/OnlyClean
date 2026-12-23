@@ -74,6 +74,8 @@ pwsh scripts\tray-uia-check.ps1   # every page, the disk bar, a scan from the Ov
 
 `-Language it`, `-Theme dark` (capture), `-OutDir <folder>` (capture) and `-NoBuild` change the defaults. The window takes the Windows accent colour, and the Preview's Scan button may show its keyboard focus outline. Start them from PowerShell, not Git Bash, whose own `whoami` makes the **Unlock settings** check fail. Run them without administrator rights, as for the published screenshots: the system categories are then listed as skipped.
 
+Look at `preview.png` before publishing it: it lists the largest files of the first category, and when that is **User temp** it shows the names of your own temporary files.
+
 ## Build the MSI
 
 Needs the .NET SDK for WiX v5, installed as a local tool from `dotnet-tools.json`.

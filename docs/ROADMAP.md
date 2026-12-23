@@ -54,4 +54,5 @@
    - Store apps built on WebView2 (WhatsApp, Teams), Thunderbird, npm, Explorer icons, OneDrive and Google Drive logs, NVIDIA installer downloads, `MEMORY.DMP`. ✅ (verified with tests and previews)
    - Registry: entries of the user's PATH whose folder is gone. ✅ (verified with tests and a scan)
    - Upgrade from 0.2.9 to 0.3.0 with the MSI, then a clean of the icon cache and of a closed Store app, whose data stayed. ✅ (verified on a real machine)
+   - To decide: the level of the icon cache. With the user signed in, Explorer wrote it again at once, at the same size.
    - To verify on a real machine: WhatsApp and Thunderbird closed, npm, and the user's PATH with its restore; Teams and the NVIDIA folders on a PC that has them.
