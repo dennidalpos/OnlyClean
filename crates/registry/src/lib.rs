@@ -86,10 +86,15 @@ fn eq(a: &str, b: &str) -> bool {
 
 /// `path` is `parent\<one component>`, case-insensitive.
 fn child_of(path: &str, parent: &str) -> bool {
-    path.len() > parent.len() + 1
-        && eq(&path[..parent.len()], parent)
-        && path.as_bytes()[parent.len()] == b'\\'
-        && !path[parent.len() + 1..].contains('\\')
+    below(path, parent).is_some_and(|name| !name.is_empty() && !name.contains('\\'))
+}
+
+/// What follows `parent\` in `path`, case-insensitive. A key name may hold any
+/// character, so the cut must not fall inside one.
+fn below<'a>(path: &'a str, parent: &str) -> Option<&'a str> {
+    let head = path.get(..parent.len())?;
+    let tail = path[parent.len()..].strip_prefix('\\')?;
+    eq(head, parent).then_some(tail)
 }
 
 /// Prefix used by the tests for their own keys under HKCU.
@@ -137,11 +142,7 @@ fn restorable(hive: Hive, path: &str) -> bool {
     if hive == Hive::Hkcu && path.starts_with(TEST_PREFIX) {
         return true;
     }
-    let under = |base: &str| {
-        path.len() >= base.len()
-            && eq(&path[..base.len()], base)
-            && (path.len() == base.len() || path.as_bytes()[base.len()] == b'\\')
-    };
+    let under = |base: &str| eq(path, base) || below(path, base).is_some();
     match hive {
         Hive::Hklm => [
             UNINSTALL,
@@ -1152,6 +1153,39 @@ mod tests {
         assert!(!restorable(Hklm, r"SYSTEM\CurrentControlSet"));
         assert!(restorable(Hklm, &format!(r"{UNINSTALL}\Foo\Sub")));
         assert!(!restorable(Hkcu, r"Software\Classes\CLSID\{x}"));
+    }
+
+    /// Names outside ASCII, with a character across the length of one of the
+    /// allowed keys: the check must answer, not panic.
+    #[test]
+    fn key_names_outside_ascii() {
+        use Hive::*;
+        assert!(restorable(Hkcu, r"Software\Classes\caffè.doc\shell\open"));
+        assert!(restorable(Hklm, &format!(r"{APP_PATHS}\è.exe")));
+        for base in [
+            UNINSTALL,
+            UNINSTALL_WOW,
+            APP_PATHS,
+            SHARED_DLLS,
+            SHARED_DLLS_WOW,
+            CLASSES,
+        ] {
+            // An "è" (two bytes) at every position around the end of the key.
+            for cut in base.len() - 3..=base.len() {
+                let odd = format!("{}èèè", &base[..cut]);
+                assert!(!restorable(Hklm, &odd), "{odd}");
+                assert!(!child_of(&odd, base), "{odd}");
+            }
+            for n in 0..80 {
+                let name = format!(r"{APP_PATHS}\{}è.exe", "a".repeat(n));
+                assert!(restorable(Hklm, &name), "{name}");
+                child_of(&name, base);
+                let class = format!(r"{CLASSES}\{}è\shell\open", "a".repeat(n));
+                assert!(restorable(Hkcu, &class), "{class}");
+                assert!(!restorable(Hklm, &class), "{class}");
+            }
+        }
+        assert!(!restorable(Hkcu, r"Software\Classes\CLSID\è"));
     }
 
     #[test]

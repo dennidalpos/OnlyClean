@@ -11,6 +11,7 @@ The notes of each GitHub release are the section of its version. The MSIs are no
 - Service, command line: files and folders whose path is longer than about 260 characters, or whose name ends with a dot or a space, are now cleaned. Before, such files were counted as found but stayed on the disk, and deeper folders were not even listed, with no error.
 - Command line: a custom rule with the `recycle_bin` action never deletes a file for good any more. On a drive without a recycle bin, such as a network or USB drive, or when the file is too large for the bin, Windows deleted it permanently and the clean reported it as moved. Now the file stays and the report shows an error.
 - Registry: installed programs are no longer proposed as orphans when their command has no quotes and its folder has a space in the name (for example `C:\Program Files\App\remove.bat /S`). When it is not clear which file a command runs, the entry is not proposed.
+- Registry: restoring a backup, or cleaning, no longer stops on some key names with accented or other non-English letters.
 
 ## 0.2.8 (2026-12-23)
 
