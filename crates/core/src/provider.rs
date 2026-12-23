@@ -196,11 +196,11 @@ pub static CATEGORY_TEXTS: &[CategoryText] = &[
         id: "browser_chromium",
         it: (
             "Cache Edge, Chrome e simili",
-            "Cache di Edge, Chrome, Brave, Vivaldi e Opera (tutti i profili e i canali Beta/Dev/Canary), comprese quelle degli shader. Cronologia, password e cookie non vengono toccati.",
+            "Cache di Edge, Chrome, Brave, Vivaldi e Opera (tutti i profili e i canali Beta/Dev/Canary), comprese quelle degli shader, e statistiche d'uso temporanee. Cronologia, password e cookie non vengono toccati.",
         ),
         en: (
             "Edge, Chrome and similar caches",
-            "Caches of Edge, Chrome, Brave, Vivaldi and Opera (every profile and the Beta/Dev/Canary channels), shader caches included. History, passwords and cookies are not touched.",
+            "Caches of Edge, Chrome, Brave, Vivaldi and Opera (every profile and the Beta/Dev/Canary channels), shader caches included, and temporary usage statistics. History, passwords and cookies are not touched.",
         ),
     },
     CategoryText {
@@ -497,6 +497,9 @@ const CHROMIUM_PROFILE_CACHES: [&str; 6] = [
 /// GPU shader caches shared by all the profiles of a Chromium browser.
 const CHROMIUM_SHARED_CACHES: [&str; 2] = ["GrShaderCache", "ShaderCache"];
 
+/// Usage statistics a Chromium browser has yet to send, next to the profiles.
+const CHROMIUM_METRICS: &str = "BrowserMetrics";
+
 fn chromium_roots() -> Vec<String> {
     let mut out = Vec::new();
     for browser in CHROMIUM_BROWSERS {
@@ -504,7 +507,7 @@ fn chromium_roots() -> Vec<String> {
         for cache in CHROMIUM_PROFILE_CACHES {
             out.push(format!(r"{data}\*\{cache}"));
         }
-        for cache in CHROMIUM_SHARED_CACHES {
+        for cache in CHROMIUM_SHARED_CACHES.into_iter().chain([CHROMIUM_METRICS]) {
             out.push(format!(r"{data}\{cache}"));
         }
     }
@@ -747,10 +750,10 @@ mod tests {
         }
         let unique: HashSet<_> = p.roots.iter().collect();
         assert_eq!(unique.len(), p.roots.len(), "no duplicate roots");
-        // Every root ends in a cache folder, never a profile or User Data.
+        // Every root ends in a cache or metrics folder, never a profile or User Data.
         for root in &p.roots {
             let last = root.rsplit('\\').next().unwrap();
-            assert!(last.contains("Cache"), "{root}");
+            assert!(last.contains("Cache") || last == CHROMIUM_METRICS, "{root}");
         }
     }
 

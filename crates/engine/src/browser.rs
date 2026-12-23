@@ -144,6 +144,13 @@ mod tests {
             )
         );
         assert_eq!(
+            lock(
+                "browser_chromium",
+                r"Google\Chrome\User Data\BrowserMetrics"
+            ),
+            some("Chrome", r"AppData\Local\Google\Chrome\User Data\lockfile")
+        );
+        assert_eq!(
             lock("browser_chromium", r"Opera Software\Opera Stable\Cache"),
             some(
                 "Opera Stable",
